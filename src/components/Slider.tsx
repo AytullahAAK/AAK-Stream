@@ -301,14 +301,16 @@ const Slider = ({
             style={{
               alignItems: 'center',
               backgroundColor: colors.surfaceContainerHigh,
+              borderColor: 'rgba(255, 255, 255, 0.08)',
               borderRadius: 18,
+              borderWidth: 1,
               flexShrink: 0,
               justifyContent: 'center',
-              minHeight: 36,
+              minHeight: 34,
               // The chevron glyph has ~6dp of empty space on its right, so
               // less right padding makes both sides look even.
-              paddingLeft: 14,
-              paddingRight: 8,
+              paddingLeft: 13,
+              paddingRight: 7,
             }}>
             <View
               style={{
@@ -336,7 +338,17 @@ const Slider = ({
       {deferPosts ? (
         // One static placeholder instead of mounting animated skeletons and
         // native text/image cells for every incoming row in the same commit.
-        <View accessibilityLabel={title + ' loading'} style={{height: 243, marginHorizontal: 20, borderRadius: 18, backgroundColor: colors.surfaceContainerHigh}} />
+        <View
+          accessibilityLabel={title + ' loading'}
+          style={{
+            height: 243,
+            marginHorizontal: 20,
+            borderRadius: 18,
+            backgroundColor: colors.surfaceContainerLow,
+            borderWidth: 1,
+            borderColor: 'rgba(255, 255, 255, 0.05)',
+          }}
+        />
       ) : isLoading ? (
         <View className="flex flex-row gap-2 overflow-hidden">
           {Array.from({length: skeletonCount}).map((_, index) => (

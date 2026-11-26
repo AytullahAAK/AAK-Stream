@@ -678,7 +678,9 @@ const Extensions = ({navigation, route}: Props) => {
               alignItems: 'center',
               justifyContent: 'center',
               backgroundColor: colors.surfaceContainerHigh,
+              borderColor: 'rgba(255, 255, 255, 0.08)',
               borderRadius: 16,
+              borderWidth: 1,
             }}>
             <FontAwesome6 name="arrow-left" size={20} color={colors.onSurface} />
           </TVFocusable>

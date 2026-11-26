@@ -21,6 +21,7 @@ import android.view.View
 import android.view.ViewTreeObserver.OnPreDrawListener
 import android.view.WindowManager
 import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.annotation.RequiresApi
@@ -36,15 +37,15 @@ import com.facebook.react.uimanager.ViewManager
 import com.zoontek.rnbootsplash.R as BootSplashR
 
 /**
- * Plays the API 31+ animated splash vector in a full-screen Dialog after the
- * launcher transition completes, then fades out once both the animation and JS
- * hide request have completed.
+ * Plays the API 31+ animated splash reveal (either AnimatedVectorDrawable or
+ * AAK emblem spring fade/scale) in a full-screen Dialog after the launcher
+ * transition completes, then fades out once JS hide is requested.
  */
 internal object AnimatedSplashHandoff {
-    private const val DRAW_DURATION_MS = 1100L
+    private const val DRAW_DURATION_MS = 480L
     private const val ENTER_ANIMATION_FALLBACK_MS = 650L
-    private const val ANIMATION_END_BUFFER_MS = 300L
-    private const val FADE_OUT_DURATION_MS = 200L
+    private const val ANIMATION_END_BUFFER_MS = 220L
+    private const val FADE_OUT_DURATION_MS = 220L
     private const val HARD_CAP_MS = 3500L
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -55,6 +56,8 @@ internal object AnimatedSplashHandoff {
     private var lifecycleCallbacks: Application.ActivityLifecycleCallbacks? = null
     private var dialog: AnimatedSplashDialog? = null
     private var container: FrameLayout? = null
+    private var logoView: ImageView? = null
+    private var splashDrawable: Drawable? = null
     private var animatedDrawable: AnimatedVectorDrawable? = null
     private var animationCallback: Animatable2.AnimationCallback? = null
 
@@ -87,7 +90,7 @@ internal object AnimatedSplashHandoff {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
         if (!ValueAnimator.areAnimatorsEnabled()) return false
 
-        val avd = loadAnimatedDrawable(activity, bootTheme) ?: return false
+        val loaded = loadSplashDrawable(activity, bootTheme) ?: return false
         val backgroundColor = resolveBackgroundColor(activity, bootTheme)
 
         finishAndCleanup()
@@ -97,7 +100,8 @@ internal object AnimatedSplashHandoff {
 
         active = true
         currentActivity = activity
-        animatedDrawable = avd
+        splashDrawable = loaded
+        animatedDrawable = loaded as? AnimatedVectorDrawable
         dialogShown = false
         enterAnimationCompleted = false
         animationStarted = false
@@ -109,7 +113,7 @@ internal object AnimatedSplashHandoff {
         holdFirstFrameUntilDialogShown(activity)
         registerDestroyCleanup(activity)
 
-        val splashContainer = createSplashContainer(activity, backgroundColor, avd)
+        val splashContainer = createSplashContainer(activity, backgroundColor, loaded)
         val splashDialog = AnimatedSplashDialog(activity, bootTheme, splashContainer)
         container = splashContainer
         dialog = splashDialog
@@ -192,34 +196,36 @@ internal object AnimatedSplashHandoff {
         return ContextCompat.getColor(activity, R.color.bootsplash_background)
     }
 
-    private fun loadAnimatedDrawable(
+    private fun loadSplashDrawable(
         activity: Activity,
         @StyleRes bootTheme: Int,
-    ): AnimatedVectorDrawable? {
+    ): Drawable? {
         val drawableRes = when (bootTheme) {
-            R.style.BootTheme_Tomato -> R.drawable.bootsplash_animated_tomato
-            R.style.BootTheme_Gray -> R.drawable.bootsplash_animated_gray
-            R.style.BootTheme_Blue -> R.drawable.bootsplash_animated_blue
-            R.style.BootTheme_Lavender -> R.drawable.bootsplash_animated_lavender
-            else -> R.drawable.bootsplash_animated_white
+            R.style.BootTheme_Tomato -> R.drawable.bootsplash_logo_tomato
+            R.style.BootTheme_Gray -> R.drawable.bootsplash_logo_gray
+            R.style.BootTheme_Blue -> R.drawable.bootsplash_logo_blue
+            R.style.BootTheme_Lavender -> R.drawable.bootsplash_logo_lavender
+            else -> R.drawable.bootsplash_logo_white
         }
-        return ContextCompat.getDrawable(activity, drawableRes)?.mutate() as? AnimatedVectorDrawable
+        return ContextCompat.getDrawable(activity, drawableRes)?.mutate()
     }
 
     private fun createSplashContainer(
         activity: Activity,
         backgroundColor: Int,
-        avd: AnimatedVectorDrawable,
+        drawable: Drawable,
     ): FrameLayout {
+        val density = activity.resources.displayMetrics.density
+        val maxLogoPx = (240f * density).toInt()
         val imageView = ImageView(activity).apply {
-            setImageDrawable(avd)
-            scaleType = ImageView.ScaleType.CENTER
+            setImageDrawable(drawable)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            scaleX = 0.94f
+            scaleY = 0.94f
+            alpha = 0.78f
         }
-        val logoParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.CENTER,
-        )
+        logoView = imageView
+        val logoParams = FrameLayout.LayoutParams(maxLogoPx, maxLogoPx, Gravity.CENTER)
         return FrameLayout(activity).apply {
             setBackgroundColor(backgroundColor)
             addView(imageView, logoParams)
@@ -259,22 +265,41 @@ internal object AnimatedSplashHandoff {
 
     private fun startAnimationIfReady() {
         if (!active || !dialogShown || animationStarted) return
-        val avd = animatedDrawable ?: run {
-            onAnimationFinished()
-            return
-        }
         animationStarted = true
         mainHandler.removeCallbacks(enterFallbackRunnable)
 
-        val callback = object : Animatable2.AnimationCallback() {
-            override fun onAnimationEnd(drawable: Drawable?) {
-                mainHandler.post { onAnimationFinished() }
+        val avd = animatedDrawable
+        if (avd != null) {
+            logoView?.apply {
+                scaleX = 1f
+                scaleY = 1f
+                alpha = 1f
             }
+            val callback = object : Animatable2.AnimationCallback() {
+                override fun onAnimationEnd(drawable: Drawable?) {
+                    mainHandler.post { onAnimationFinished() }
+                }
+            }
+            animationCallback = callback
+            avd.registerAnimationCallback(callback)
+            mainHandler.postDelayed(animationEndFallbackRunnable, DRAW_DURATION_MS + ANIMATION_END_BUFFER_MS)
+            avd.start()
+            return
         }
-        animationCallback = callback
-        avd.registerAnimationCallback(callback)
+
+        val view = logoView ?: run {
+            onAnimationFinished()
+            return
+        }
         mainHandler.postDelayed(animationEndFallbackRunnable, DRAW_DURATION_MS + ANIMATION_END_BUFFER_MS)
-        avd.start()
+        view.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .alpha(1f)
+            .setDuration(DRAW_DURATION_MS)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction { onAnimationFinished() }
+            .start()
     }
 
     private fun onAnimationFinished() {
@@ -317,6 +342,9 @@ internal object AnimatedSplashHandoff {
         }
         animationCallback = null
         animatedDrawable = null
+        splashDrawable = null
+        logoView?.animate()?.cancel()
+        logoView = null
 
         container?.animate()?.cancel()
         container = null

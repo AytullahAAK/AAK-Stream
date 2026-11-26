@@ -80,8 +80,12 @@ const SuggestionItem = memo(
           backgroundColor: isFocused
             ? colors.surfaceContainerHigh
             : colors.surfaceContainerLow,
-          borderWidth: 2.5,
-          borderColor: isFocused ? focusBorderColor : 'transparent',
+          borderWidth: isTV ? 2.5 : 1,
+          borderColor: isFocused
+            ? focusBorderColor
+            : isTV
+              ? 'transparent'
+              : 'rgba(255, 255, 255, 0.06)',
         }}>
         <MaterialCommunityIcons
           name={item.type === 'tv' ? 'television' : 'filmstrip'}

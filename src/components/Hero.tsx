@@ -48,6 +48,8 @@ import useNavigationPreferencesStore from '../lib/zustand/navigationPreferencesS
 import LibraryCollectionDialog from './library/LibraryCollectionDialog';
 import {useM3Colors} from '../theme/M3PaletteContext';
 import {mixHex} from '../theme/seeds';
+import {AAK_GLASS} from '../theme/tokens';
+import AakBrandMark from './AakBrandMark';
 import {
   fetchIMDbSuggestions,
   type IMDbSuggestion,
@@ -164,8 +166,8 @@ const HeroTopButton = React.forwardRef<
           focusBorderColor={focusBorderColor}
           style={{
             alignItems: 'center',
-            backgroundColor: filled ? '#282828' : 'rgba(0, 0, 0, 0.45)',
-            borderColor: filled ? '#404040' : 'rgba(255, 255, 255, 0.15)',
+            backgroundColor: filled ? AAK_GLASS.fillStrong : AAK_GLASS.fill,
+            borderColor: filled ? AAK_GLASS.borderStrong : AAK_GLASS.border,
             borderRadius: 24,
             borderWidth: 1,
             height: 48,
@@ -192,22 +194,22 @@ const HeroTopButton = React.forwardRef<
         accessibilityRole="button"
         disabled={disabled}
         onPress={onPress}
-        android_ripple={{color: filled ? 'rgba(0,0,0,0.16)' : 'rgba(255,255,255,0.18)', borderless: false}}
+        android_ripple={{color: filled ? 'rgba(245,243,238,0.16)' : 'rgba(245,243,238,0.18)', borderless: false}}
         style={{
-          backgroundColor: filled ? '#282828' : undefined,
-          borderRadius: filled ? 24 : undefined,
-          borderColor: filled ? '#404040' : undefined,
-          borderWidth: filled ? 1 : 0,
+          backgroundColor: filled ? AAK_GLASS.fillStrong : AAK_GLASS.fill,
+          borderRadius: 22,
+          borderColor: filled ? AAK_GLASS.borderStrong : AAK_GLASS.border,
+          borderWidth: 1,
           alignItems: 'center',
-          height: 48,
+          height: 44,
           justifyContent: 'center',
           opacity: disabled ? 0 : 1,
           overflow: 'hidden',
-          width: 48,
+          width: 44,
         }}>
         <MaterialCommunityIcons
           name={icon}
-          size={filled ? 26 : 30}
+          size={filled ? 23 : 24}
           color={filled ? '#FFFFFF' : iconColor}
         />
       </Pressable>
@@ -585,9 +587,9 @@ const Hero = memo(
 
           <LinearGradient
             colors={[
-              'rgba(0,0,0,0.2)',
-              'rgba(0,0,0,0.08)',
-              'rgba(0,0,0,0.72)',
+              AAK_GLASS.scrimTop,
+              'rgba(7, 8, 11, 0.14)',
+              'rgba(7, 8, 11, 0.78)',
               colors.background,
             ]}
             locations={[0, 0.28, 0.7, 1]}
@@ -616,7 +618,9 @@ const Hero = memo(
                 style={{
                   width: posterSize.width,
                   height: posterSize.height,
-                  borderRadius: 12,
+                  borderRadius: 14,
+                  borderWidth: 1,
+                  borderColor: AAK_GLASS.border,
                   elevation: 12,
                   overflow: 'hidden',
                 }}>
@@ -655,6 +659,33 @@ const Hero = memo(
               nextFocusUp={hamburgerNode ?? undefined}
               onPress={onOpenDrawer}
             />
+            {!isTV ? (
+              <View
+                pointerEvents="none"
+                style={{
+                  alignItems: 'center',
+                  backgroundColor: AAK_GLASS.pillFill,
+                  borderColor: AAK_GLASS.border,
+                  borderRadius: 999,
+                  borderWidth: 1,
+                  flexDirection: 'row',
+                  gap: 6,
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                }}>
+                <AakBrandMark size="xs" showWordmark={false} />
+                <AppText
+                  role="labelSmallEmphasized"
+                  style={{
+                    color: '#F5F3EE',
+                    fontSize: 10.5,
+                    fontWeight: '700',
+                    letterSpacing: 1.4,
+                  }}>
+                  AAK STREAM
+                </AppText>
+              </View>
+            ) : null}
             <HeroTopButton
               ref={searchRef}
               onLayout={updateSearchNode}
@@ -727,12 +758,12 @@ const Hero = memo(
                       <View
                         key={genre}
                         style={{
-                          backgroundColor: 'rgba(32, 28, 28, 0.82)',
-                          borderColor: 'rgba(255,255,255,0.24)',
-                          borderRadius: 12,
+                          backgroundColor: AAK_GLASS.pillFill,
+                          borderColor: AAK_GLASS.border,
+                          borderRadius: 999,
                           borderWidth: 1,
-                          paddingHorizontal: posterLike ? 8 : 10,
-                          paddingVertical: posterLike ? 3 : 6,
+                          paddingHorizontal: posterLike ? 10 : 12,
+                          paddingVertical: posterLike ? 3 : 5,
                         }}>
                         <AppText
                           role={
@@ -802,11 +833,11 @@ const Hero = memo(
                     style={{
                       backgroundColor:
                         index === activeIndex
-                          ? '#FFFFFF'
-                          : 'rgba(255,255,255,0.4)',
+                          ? '#F5F3EE'
+                          : 'rgba(245,243,238,0.28)',
                       borderRadius: 3,
-                      height: 6,
-                      width: index === activeIndex ? 18 : 6,
+                      height: 5,
+                      width: index === activeIndex ? 20 : 5,
                     }}
                   />
                 ) : null,

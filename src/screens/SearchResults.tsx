@@ -16,6 +16,7 @@ import Button from '../components/ui/Button';
 import {TVFocusGuide, TVFocusable} from '../components/tv';
 import {isTV} from '../lib/tv';
 import {useM3Colors} from '../theme/M3PaletteContext';
+import {AAK_GLASS} from '../theme/tokens';
 import {runProviderSearches} from '../lib/search/runProviderSearches';
 import type {ProviderExtension} from '../lib/storage/extensionStorage';
 import {useFloatingTabBarInset} from '../components/navigation/FloatingTabBarInsetContext';
@@ -325,8 +326,18 @@ const SearchResults = ({route, navigation}: Props): React.ReactElement => {
               accessibilityHint="Providers with no results or search errors"
               accessibilityState={{expanded: showEmptyResults}}
               onPress={() => setShowEmptyResults(previous => !previous)}
-              style={{minHeight: 48, padding: 14, marginVertical: 12, borderRadius: 16,
-                backgroundColor: colors.surfaceContainer, flexDirection: 'row', alignItems: 'center', gap: 12}}>
+              style={{
+                minHeight: 48,
+                padding: 14,
+                marginVertical: 12,
+                borderRadius: 16,
+                backgroundColor: colors.surfaceContainer,
+                borderWidth: 1,
+                borderColor: AAK_GLASS.border,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 12,
+              }}>
               <AppText role="labelLarge" style={{flex: 1, color: colors.primary}}>
                 {showEmptyResults ? 'Hide empty results' : 'Show empty results'} ({emptyCount})
               </AppText>
@@ -341,10 +352,28 @@ const SearchResults = ({route, navigation}: Props): React.ReactElement => {
         </TVFocusGuide>
 
         {isAllLoaded && searchData.every(d => !d.Posts || d.Posts.length === 0) && (
-          <View className="items-center justify-center py-20 px-8">
+          <View
+            style={{
+              alignItems: 'center',
+              backgroundColor: colors.surfaceContainerLow,
+              borderColor: AAK_GLASS.border,
+              borderRadius: 24,
+              borderWidth: 1,
+              justifyContent: 'center',
+              marginHorizontal: 20,
+              marginTop: 28,
+              paddingHorizontal: 24,
+              paddingVertical: 40,
+            }}>
+            <MaterialCommunityIcons
+              name={failed.length > 0 && failed.length === loading.length ? 'alert-circle-outline' : 'magnify-close'}
+              size={38}
+              color={colors.onSurfaceVariant}
+              style={{marginBottom: 14}}
+            />
             <AppText
               role="titleLargeEmphasized"
-              className="text-center text-m3-on-surface-variant">
+              className="text-center text-m3-on-surface">
               {failed.length > 0 && failed.length === loading.length
                 ? 'Could not search for'
                 : 'No results found for'}{' '}

@@ -392,7 +392,7 @@ const Home = ({}: Props) => {
                   style={{
                     width: 340,
                     height: '100%',
-                    backgroundColor: '#121214',
+                    backgroundColor: colors.surfaceContainerLow,
                   }}>
                   <ProviderDrawer onClose={() => setIsDrawerOpen(false)} />
                 </View>

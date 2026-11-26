@@ -166,7 +166,8 @@ const CastRemotePlayer = ({
       source={artwork ? {uri: artwork} : undefined}
       resizeMode="cover"
       resizeMethod="resize"
-      className="flex-1 bg-black">
+      style={{backgroundColor: '#07080B'}}
+      className="flex-1">
       <View className="absolute inset-0 bg-black/70" />
 
       <View className="absolute top-5 left-5 right-5 z-20 flex-row items-center justify-between">
@@ -179,7 +180,7 @@ const CastRemotePlayer = ({
           </TouchableOpacity>
           <View className="flex-1">
             <Text className="text-white text-lg font-semibold" numberOfLines={1}>
-              {title || 'Vega'}
+              {title || 'AAK Stream'}
             </Text>
             {!!subtitle && (
               <Text className="text-white/65 text-xs mt-0.5" numberOfLines={1}>

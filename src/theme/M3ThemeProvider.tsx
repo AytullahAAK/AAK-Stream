@@ -4,10 +4,11 @@ import {vars} from 'nativewind';
 import {getMaterialColors} from '@expo/ui/jetpack-compose';
 import {M3_COLOR_ROLES, roleToCssVar} from './colors';
 import {
+  AAK_SURFACE_ROLES,
   createCoherentAccentRoles,
   DEFAULT_SEED,
-  LEGACY_NEUTRAL_SURFACE_ROLES,
 } from './seeds';
+import {AAK_SURFACES} from './tokens';
 import {M3HostThemeContext, M3PaletteContext} from './M3PaletteContext';
 import useThemeStore from '../lib/zustand/themeStore';
 
@@ -28,13 +29,13 @@ export const M3ThemeProvider = ({children}: {children: React.ReactNode}) => {
     return {
       ...generatedPalette,
       ...customAccentRoles,
-      ...LEGACY_NEUTRAL_SURFACE_ROLES,
-      background: '#000000',
-      onBackground: '#F2F2F2',
-      onSurface: '#F2F2F2',
-      onSurfaceVariant: '#C4C4C4',
-      outline: '#909090',
-      outlineVariant: '#454545',
+      ...AAK_SURFACE_ROLES,
+      background: AAK_SURFACES.canvas,
+      onBackground: AAK_SURFACES.inkPrimary,
+      onSurface: AAK_SURFACES.inkPrimary,
+      onSurfaceVariant: AAK_SURFACES.inkSecondary,
+      outline: AAK_SURFACES.outline,
+      outlineVariant: AAK_SURFACES.outlineHairline,
     } as const;
   }, [primary, source]);
   const hostTheme = useMemo(

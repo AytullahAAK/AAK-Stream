@@ -1,6 +1,7 @@
 import React from 'react';
 import {View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {AAK_GLASS} from '../../theme/tokens';
 
 const StatusBarScrim = ({visible}: {visible: boolean}) => {
   const insets = useSafeAreaInsets();
@@ -9,7 +10,7 @@ const StatusBarScrim = ({visible}: {visible: boolean}) => {
     <View
       pointerEvents="none"
       style={{
-        backgroundColor: visible ? '#000000' : 'transparent',
+        backgroundColor: visible ? AAK_GLASS.fillStrong : 'transparent',
         height: insets.top,
         left: 0,
         position: 'absolute',

@@ -16,11 +16,11 @@ import {isTV} from '../../../lib/tv';
 
 const LAUNCHER_ICONS: Array<{id: LauncherIcon; label: string; color: string}> =
   [
-    {id: 'white', label: 'White', color: '#FFFFFF'},
-    {id: 'tomato', label: 'Tomato', color: '#FF6347'},
-    {id: 'gray', label: 'Gray', color: '#9E9E9E'},
-    {id: 'blue', label: 'Blue', color: '#2196F3'},
-    {id: 'lavender', label: 'Lavender', color: '#B2A4D4'},
+    {id: 'white', label: 'Bone', color: '#F5F3EE'},
+    {id: 'tomato', label: 'Crimson', color: '#E5484D'},
+    {id: 'gray', label: 'Obsidian', color: '#8E96A8'},
+    {id: 'blue', label: 'Steel', color: '#4E92F9'},
+    {id: 'lavender', label: 'Twilight', color: '#B2A4D4'},
   ];
 
 const AppearancePreference = () => {
@@ -97,7 +97,7 @@ const AppearancePreference = () => {
             </AppText>
           </SettingsSearchAnchor>
           <AppText role="bodySmall" className="mt-1 text-m3-on-surface-variant">
-            Choose a curated seed for Vega's dark palette
+            Choose a curated seed for AAK Stream's dark palette
           </AppText>
           <View className="mt-4 flex-row flex-wrap gap-3">
             {M3_SEEDS.map(seed => {
@@ -152,7 +152,7 @@ const AppearancePreference = () => {
               role="bodySmall"
               className="mt-1 text-m3-on-surface-variant">
               {isTV
-                ? 'Choose the icon color shown on your home screen. It applies after you leave Vega.'
+                ? 'Choose the icon color shown on your home screen. It applies after you leave AAK Stream.'
                 : 'Choose the icon color shown on your home screen'}
             </AppText>
             <View className="mt-4 flex-row gap-3">
@@ -187,7 +187,7 @@ const AppearancePreference = () => {
                       width: 52,
                     }}>
                     <MaterialCommunityIcons
-                      name={isSelected ? 'check' : 'rocket-launch-outline'}
+                      name={isSelected ? 'check' : 'palette-outline'}
                       size={22}
                       color={
                         isSelected

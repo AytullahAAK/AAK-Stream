@@ -1,6 +1,7 @@
 import React from 'react';
-import {View, ViewProps} from 'react-native';
+import {StyleSheet, View, ViewProps} from 'react-native';
 import {useM3Colors} from '../../theme/M3PaletteContext';
+import {AAK_GLASS, AAK_RADII} from '../../theme/tokens';
 import {isTV} from '../../lib/tv';
 
 type SurfaceLevel = 'lowest' | 'low' | 'default' | 'high' | 'highest';
@@ -34,9 +35,9 @@ const Surface = ({
       style={[
         {
           backgroundColor: backgrounds[level],
-          borderRadius: isTV ? 24 : 28,
-          borderWidth: outlined ? 1 : 0,
-          borderColor: outlined ? colors.outline : undefined,
+          borderRadius: isTV ? AAK_RADII.xl : 22,
+          borderWidth: outlined ? 1 : StyleSheet.hairlineWidth,
+          borderColor: outlined ? colors.outline : AAK_GLASS.border,
         },
         style,
       ]}

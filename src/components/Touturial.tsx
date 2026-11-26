@@ -13,6 +13,9 @@ import {settingsStorage} from '../lib/storage';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import {RootStackParamList} from '../App';
 import {useM3Colors} from '../theme/M3PaletteContext';
+import {AAK_GLASS, AAK_SURFACES} from '../theme/tokens';
+import AakBrandMark from './AakBrandMark';
+import AppText from './ui/Text';
 import * as DocumentPicker from 'expo-document-picker';
 import {TVFocusable} from './tv';
 import {isTV} from '../lib/tv/constants';
@@ -64,11 +67,11 @@ const Tutorial = () => {
   // Handle status bar color
   useFocusEffect(
     React.useCallback(() => {
-      StatusBar.setBackgroundColor('#121212');
+      StatusBar.setBackgroundColor(AAK_SURFACES.canvas);
       StatusBar.setBarStyle('light-content');
 
       return () => {
-        StatusBar.setBackgroundColor('#121212');
+        StatusBar.setBackgroundColor(AAK_SURFACES.canvas);
         StatusBar.setBarStyle('light-content');
       };
     }, []),
@@ -129,53 +132,87 @@ const Tutorial = () => {
         flex: 1,
         width: '100%',
         height: '100%',
-        backgroundColor: colors.background || '#121212',
+        backgroundColor: colors.background || AAK_SURFACES.canvas,
         justifyContent: 'center',
         alignItems: 'center',
+        paddingHorizontal: 24,
       }}
       className="z-50">
       <Animated.View
-        entering={FadeInRight.duration(500)}
-        className="rounded-2xl p-6 w-full max-w-sm items-center">
-        <MaterialCommunityIcons
-          name="package-variant-closed"
-          size={64}
-          color={colors.onSurfaceVariant}
-          style={{marginBottom: 16}}
-        />
-        <Text
+        entering={FadeInRight.duration(420)}
+        style={{
+          width: '100%',
+          maxWidth: 400,
+          borderRadius: 28,
+          padding: 28,
+          alignItems: 'center',
+          backgroundColor: colors.surfaceContainerLow,
+          borderWidth: 1,
+          borderColor: AAK_GLASS.border,
+        }}>
+        <View style={{marginBottom: 18}}>
+          <AakBrandMark size="xl" showWordmark={false} />
+        </View>
+        <View
+          style={{
+            paddingHorizontal: 12,
+            paddingVertical: 4,
+            borderRadius: 999,
+            backgroundColor: AAK_GLASS.pillFill,
+            borderWidth: 1,
+            borderColor: AAK_GLASS.border,
+            marginBottom: 14,
+          }}>
+          <AppText
+            role="labelSmall"
+            style={{
+              color: colors.onSurfaceVariant,
+              letterSpacing: 1.5,
+              textTransform: 'uppercase',
+            }}>
+            AAK Stream
+          </AppText>
+        </View>
+        <AppText
+          role="headlineSmall"
           style={{
             color: colors.onSurface,
-            fontSize: 24,
-            fontWeight: '700',
             textAlign: 'center',
-            marginBottom: 16,
+            marginBottom: 10,
+            fontWeight: '700',
           }}>
           No Provider Installed
-        </Text>
-        <Text
+        </AppText>
+        <AppText
+          role="bodyMedium"
           style={{
             color: colors.onSurfaceVariant,
-            fontSize: 16,
             textAlign: 'center',
             marginBottom: 24,
-            lineHeight: 24,
+            lineHeight: 22,
           }}>
-          Connect your cloud provider to play network streams or play local
-          content.
-        </Text>
+          Connect a streaming provider to browse catalogs, or play a video stored on your device.
+        </AppText>
         <TVFocusable
           ref={installButtonRef}
           onPress={handleGoToExtensions}
           hasTVPreferredFocus={true}
           accessibilityLabel="Install Cloud Providers"
           accessibilityRole="button"
-          borderRadius={12}
+          borderRadius={16}
           focusBorderColor={colors.onPrimary}
           style={{width: '100%'}}>
           <View
-            className="px-6 py-3 rounded-xl w-full flex-row items-center justify-center"
-            style={{backgroundColor: colors.primary}}>
+            style={{
+              backgroundColor: colors.primary,
+              borderRadius: 16,
+              paddingHorizontal: 20,
+              paddingVertical: 14,
+              width: '100%',
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}>
             <MaterialCommunityIcons
               name="download"
               size={20}
@@ -184,9 +221,10 @@ const Tutorial = () => {
             <Text
               style={{
                 color: colors.onPrimary,
-                fontSize: 16,
-                fontWeight: '600',
+                fontSize: 15,
+                fontWeight: '700',
                 marginLeft: 8,
+                letterSpacing: 0.2,
               }}>
               Install Cloud Providers
             </Text>
@@ -196,24 +234,30 @@ const Tutorial = () => {
           onPress={handlePlayLocalFile}
           accessibilityLabel="Play local file"
           accessibilityRole="button"
-          borderRadius={12}
+          borderRadius={16}
           style={{width: '100%', marginTop: 12}}>
           <View
-            className="px-6 py-3 rounded-xl w-full flex-row items-center justify-center"
             style={{
-              backgroundColor: colors.secondaryContainer,
-              borderColor: colors.outline,
+              backgroundColor: colors.surfaceContainerHigh,
+              borderColor: colors.outlineVariant,
               borderWidth: 1,
+              borderRadius: 16,
+              paddingHorizontal: 20,
+              paddingVertical: 13,
+              width: '100%',
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
             }}>
             <MaterialCommunityIcons
               name="play-circle-outline"
               size={20}
-              color={colors.onSecondaryContainer}
+              color={colors.onSurface}
             />
             <Text
               style={{
-                color: colors.onSecondaryContainer,
-                fontSize: 16,
+                color: colors.onSurface,
+                fontSize: 15,
                 fontWeight: '600',
                 marginLeft: 8,
               }}>

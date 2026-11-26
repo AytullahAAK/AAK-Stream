@@ -145,9 +145,9 @@ module.exports = () => {
   ];
   return {
     expo: {
-      name: 'Vega',
+      name: 'AAK Stream',
       scheme: [APP_SCHEME, 'vega-cast'],
-      displayName: 'Vega',
+      displayName: 'AAK Stream',
       jsEngine: 'hermes',
       newArchEnabled: true,
       autolinking: {exclude: ['expo-splash-screen']},
@@ -200,7 +200,7 @@ module.exports = () => {
         allowBackup: true,
         adaptiveIcon: {
           foregroundImage: './assets/adaptive_icon.png',
-          backgroundColor: '#000000',
+          backgroundColor: '#07080B',
         },
         launchMode: 'singleTask',
         supportsPictureInPicture: true,

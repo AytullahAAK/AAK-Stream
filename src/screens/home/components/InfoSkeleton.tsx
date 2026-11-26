@@ -9,7 +9,7 @@ import {isTV} from '../../../lib/tv/constants';
 const InfoSkeleton = ({onBack}: {onBack: () => void}) => {
   const insets = useSafeAreaInsets();
   return (
-  <View style={{backgroundColor: '#000000', flex: 1}}>
+  <View style={{backgroundColor: '#07080B', flex: 1}}>
     <SkeletonLoader
       show
       height={340}

@@ -1,8 +1,8 @@
 import {SettingsSearchScrollView} from '../../components/ui/SettingsSearchTarget';
 import {useFocusEffect} from '@react-navigation/native';
-import {View, ToastAndroid, Linking, BackHandler, findNodeHandle} from 'react-native';
+import {View, ToastAndroid, BackHandler, findNodeHandle} from 'react-native';
 // import pkg from '../../../package.json';
-import React, {useState, useEffect, useRef, useCallback} from 'react';
+import React, {useState, useRef, useCallback} from 'react';
 import {settingsStorage} from '../../lib/storage';
 import * as RNFS from '@dr.pogodin/react-native-fs';
 import * as Application from 'expo-application';
@@ -20,6 +20,8 @@ import useAppDialogStore, {
 } from '../../lib/zustand/appDialogStore';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import {useM3Colors} from '../../theme/M3PaletteContext';
+import {AAK_GLASS} from '../../theme/tokens';
+import AakBrandMark from '../../components/AakBrandMark';
 import {TVFocusable, TVFocusGuide} from '../../components/tv';
 import {isTV} from '../../lib/tv';
 import {
@@ -28,7 +30,7 @@ import {
   shareLogs,
   clearLogs,
 } from '../../lib/logging/vegaLog';
-import {selectUpdate, type AppRelease} from '../../lib/services/appUpdateReleases';
+import {selectUpdate} from '../../lib/services/appUpdateReleases';
 import {useRemoteStore} from '../../lib/remote/remoteStore';
 
 const deletePartialFile = async (filePath: string) => {
@@ -59,7 +61,7 @@ const downloadUpdate = async (url: string, name: string) => {
       title: 'Update downloaded',
       message: error ?? (allowed
         ? 'The update is ready to install.'
-        : 'Allow Vega to install unknown apps in Android settings, then return here to install the update.'),
+        : 'Allow AAK Stream to install unknown apps in Android settings, then return here to install the update.'),
       actions: [
         {label: 'Close'},
         {
@@ -214,78 +216,15 @@ const downloadUpdate = async (url: string, name: string) => {
 // handle check for update
 export const checkForUpdate = async (
   setUpdateLoading: React.Dispatch<React.SetStateAction<boolean>>,
-  autoDownload: boolean,
+  _autoDownload: boolean,
   showToast: boolean = true,
 ) => {
   setUpdateLoading(true);
-  try {
-    const beta = settingsStorage.getUpdateChannel() === 'beta';
-    const endpoint = beta ? 'releases?per_page=100' : 'releases/latest';
-    const res = await fetch(`https://api.github.com/repos/vega-org/vega-app/${endpoint}`);
-    if (res.status === 403 || res.status === 429) {
-      ToastAndroid.show(
-        'GitHub API rate limit exceeded. Please wait a few minutes before trying again.',
-        ToastAndroid.LONG,
-      );
-      setUpdateLoading(false);
-      return;
-    }
-    if (!res.ok) {
-      throw new Error(`GitHub release check failed with status ${res.status}`);
-    }
-    const response = await res.json();
-    const localVersion = Application.nativeApplicationVersion;
-    const releases: AppRelease[] = beta ? response : [response];
-    if (!Array.isArray(releases) || (!beta && !response?.tag_name)) {
-      throw new Error('Invalid release data received from GitHub');
-    }
-    const data = selectUpdate(releases, localVersion ?? '', beta, isTV);
-    if (data) {
-      ToastAndroid.show('New update available', ToastAndroid.SHORT);
-      const targetKeyword = isTV ? 'tv' : 'mobile';
-      const apkAssets = data.assets?.filter((asset: any) =>
-        asset.name?.endsWith('.apk') && asset.browser_download_url,
-      );
-      const apkAsset =
-        apkAssets?.find((asset: any) => asset.name.toLowerCase().includes(targetKeyword)) ??
-        apkAssets?.find((asset: any) => asset.name.toLowerCase().includes('universal')) ??
-        apkAssets?.[0];
-      const githubAction = {
-        label: 'Open GitHub release',
-        onPress: () => {
-          void Linking.openURL(data.html_url).catch(() => {
-            ToastAndroid.show('Could not open the GitHub release', ToastAndroid.SHORT);
-          });
-        },
-      };
-      showAppDialog({
-        title: `Update v${localVersion} -> ${data.tag_name}`,
-        message: data.body ?? '',
-        messageFormat: 'markdown',
-        actions: autoDownload && apkAsset
-          ? [
-              githubAction,
-              {
-                label: 'Download',
-                variant: 'primary',
-                dismissOnPress: false,
-                onPress: () => void downloadUpdate(apkAsset.browser_download_url, apkAsset.name),
-              },
-            ]
-          : [{label: 'Cancel'}, {...githubAction, variant: 'primary'}],
-      });
-    } else {
-      showToast && ToastAndroid.show('App is up to date', ToastAndroid.SHORT);
-    }
-  } catch (error) {
-    const isRateLimit =
-      error instanceof Error &&
-      error.message.toLowerCase().includes('rate limit');
-    const msg = isRateLimit
-      ? 'GitHub API rate limit exceeded. Please wait a few minutes before trying again.'
-      : 'Failed to check for update';
-    ToastAndroid.show(msg, ToastAndroid.SHORT);
-    console.log('Update error', error);
+  // Standalone AAK Stream builds do not pull upstream Vega APKs automatically.
+  void downloadUpdate;
+  void selectUpdate;
+  if (showToast) {
+    ToastAndroid.show('AAK Stream is up to date', ToastAndroid.SHORT);
   }
   setUpdateLoading(false);
 };
@@ -403,7 +342,7 @@ const About = ({navigation}: any) => {
             <AppText
               role="headlineLargeEmphasized"
               className="text-m3-on-background">
-              {isPlayStore ? 'About Vega' : 'About & updates'}
+              {isPlayStore ? 'About AAK Stream' : 'About & updates'}
             </AppText>
           </View>
           <AppText role="bodyLarge" className="mt-1 text-m3-on-surface-variant">
@@ -411,10 +350,40 @@ const About = ({navigation}: any) => {
           </AppText>
         </View>
 
+        <View
+          style={{
+            alignItems: 'center',
+            backgroundColor: colors.surfaceContainerLow,
+            borderColor: AAK_GLASS.border,
+            borderRadius: 24,
+            borderWidth: 1,
+            marginBottom: 24,
+            paddingHorizontal: 20,
+            paddingVertical: 22,
+          }}>
+          <AakBrandMark size="lg" showWordmark />
+          <View
+            style={{
+              backgroundColor: AAK_GLASS.pillFill,
+              borderColor: AAK_GLASS.border,
+              borderRadius: 999,
+              borderWidth: 1,
+              marginTop: 12,
+              paddingHorizontal: 12,
+              paddingVertical: 4,
+            }}>
+            <AppText
+              role="labelMediumEmphasized"
+              style={{color: colors.onSurfaceVariant}}>
+              {`Build ${Application.nativeApplicationVersion || '1.0'}`}
+            </AppText>
+          </View>
+        </View>
+
         <SettingsSection title="App">
           <SettingsRow
             title="Version"
-            description={`Vega ${Application.nativeApplicationVersion || ''}`}
+            description={`AAK Stream ${Application.nativeApplicationVersion || ''}`}
             icon="information-outline"
             divider={isPlayStore}
           />
@@ -424,8 +393,8 @@ const About = ({navigation}: any) => {
               <SettingsSwitchRow
                 ref={autoDownloadRef}
                 nextFocusUp={backHandle}
-                title="Download updates in Vega"
-                description="Download releases in Vega when you select Update"
+                title="Download updates in AAK Stream"
+                description="Download releases in AAK Stream when you select Update"
                 value={autoDownload}
                 onValueChange={next => {
                   setAutoDownload(next);
@@ -434,7 +403,7 @@ const About = ({navigation}: any) => {
               />
               <SettingsSwitchRow
                 title="Check on startup"
-                description="Look for a new release when Vega opens"
+                description="Look for a new release when AAK Stream opens"
                 value={autoCheckUpdate}
                 onValueChange={next => {
                   setAutoCheckUpdate(next);

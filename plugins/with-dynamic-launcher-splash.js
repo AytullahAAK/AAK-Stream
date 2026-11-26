@@ -1,6 +1,5 @@
 const fs = require('fs');
 const {addVideoPlayerAlias} = require('./video-player-intents');
-const {writeSplashVectorResources} = require('./splash-vector-resources');
 const path = require('path');
 const {
   withAndroidManifest,
@@ -10,11 +9,11 @@ const {
 } = require('expo/config-plugins');
 
 const variants = [
-  {id: 'White', color: '#FFFFFFFF', enabled: false},
-  {id: 'Tomato', color: '#FFFF6347', enabled: false},
-  {id: 'Gray', color: '#FF9E9E9E', enabled: false},
-  {id: 'Blue', color: '#FF2196F3', enabled: false},
-  {id: 'Lavender', color: '#FFB2A4D4', enabled: false},
+  {id: 'White', color: '#FFF5F3EE', bgStart: '#12151C', bgEnd: '#07080B', enabled: false},
+  {id: 'Tomato', color: '#FFE5484D', bgStart: '#3A0F13', bgEnd: '#150709', enabled: false},
+  {id: 'Gray', color: '#FFA6ACB8', bgStart: '#242831', bgEnd: '#0F1116', enabled: false},
+  {id: 'Blue', color: '#FF4E92F9', bgStart: '#102444', bgEnd: '#070F1C', enabled: false},
+  {id: 'Lavender', color: '#FFB2A4D4', bgStart: '#2A2142', bgEnd: '#100C1A', enabled: false},
 ];
 
 const setStyleItem = (style, name, value) => {
@@ -215,23 +214,92 @@ const writeLauncherResources = resRoot => {
   for (const variant of variants) {
     const id = variant.id.toLowerCase();
     fs.writeFileSync(
+      path.join(drawable, `ic_launcher_background_${id}.xml`),
+      `<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient
+        android:angle="270"
+        android:startColor="${variant.bgStart}"
+        android:endColor="${variant.bgEnd}" />
+</shape>\n`,
+    );
+    fs.writeFileSync(
       path.join(drawable, `ic_launcher_foreground_${id}.xml`),
       `<inset xmlns:android="http://schemas.android.com/apk/res/android"
-    android:inset="3%">
+    android:inset="2%">
     <bitmap
         android:gravity="fill"
-        android:src="@mipmap/ic_launcher_foreground"
-        android:tint="${variant.color}"
-        android:tintMode="src_in" />
+        android:src="@mipmap/ic_launcher_foreground" />
 </inset>\n`,
     );
     fs.writeFileSync(
       path.join(drawableV26, `ic_launcher_${id}.xml`),
       `<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/iconBackground" />
+    <background android:drawable="@drawable/ic_launcher_background_${id}" />
     <foreground android:drawable="@drawable/ic_launcher_foreground_${id}" />
 </adaptive-icon>\n`,
     );
+  }
+};
+
+const writeAakSplashResources = (projectRoot, resRoot) => {
+  const androidXml = '<?xml version="1.0" encoding="utf-8"?>\n';
+  const drawable = path.join(resRoot, 'drawable');
+  const valuesV31 = path.join(resRoot, 'values-v31');
+  fs.mkdirSync(drawable, {recursive: true});
+  fs.mkdirSync(valuesV31, {recursive: true});
+
+  fs.writeFileSync(
+    path.join(drawable, 'vega_bootsplash_background.xml'),
+    `${androidXml}<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+  <item android:drawable="?attr/bootSplashBackground" />
+  <item android:drawable="?attr/bootSplashLogo" android:gravity="center" />
+</layer-list>\n`,
+  );
+
+  fs.writeFileSync(
+    path.join(valuesV31, 'vega_splash.xml'),
+    `${androidXml}<resources>
+${variants
+  .map(
+    variant => `  <style name="BootTheme.${variant.id}" parent="BootTheme.Base">
+    <item name="bootSplashLogo">@drawable/bootsplash_logo_${variant.id.toLowerCase()}</item>
+    <item name="android:windowSplashScreenAnimatedIcon">@drawable/bootsplash_logo_${variant.id.toLowerCase()}</item>
+  </style>`,
+  )
+  .join('\n')}
+</resources>\n`,
+  );
+
+  for (const density of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
+    const bucket = `drawable-${density}`;
+    const srcBucket = path.join(projectRoot, 'assets', 'bootsplash', 'android', bucket);
+    const dstBucket = path.join(resRoot, bucket);
+    if (!fs.existsSync(srcBucket)) continue;
+    fs.mkdirSync(dstBucket, {recursive: true});
+    for (const file of fs.readdirSync(srcBucket)) {
+      if (!file.endsWith('.png')) continue;
+      fs.copyFileSync(path.join(srcBucket, file), path.join(dstBucket, file));
+    }
+  }
+
+  for (const variant of variants) {
+    const id = variant.id.toLowerCase();
+    for (const stale of [
+      `bootsplash_logo_${id}.xml`,
+      `bootsplash_motion_${id}.xml`,
+      `bootsplash_animated_${id}.xml`,
+    ]) {
+      const target = path.join(drawable, stale);
+      if (fs.existsSync(target)) fs.unlinkSync(target);
+    }
+  }
+  const animatorDir = path.join(resRoot, 'animator');
+  if (fs.existsSync(animatorDir)) {
+    for (const file of fs.readdirSync(animatorDir)) {
+      if (/^bootsplash_.*\.xml$/.test(file)) {
+        fs.unlinkSync(path.join(animatorDir, file));
+      }
+    }
   }
 };
 
@@ -279,7 +347,7 @@ const withLauncherResources = config =>
       );
       writeLauncherResources(resRoot);
       copyTvBannerResources(projectRoot, resRoot);
-      writeSplashVectorResources(projectRoot, resRoot, variants);
+      writeAakSplashResources(projectRoot, resRoot);
       patchGeneratedBootSplashFiles(
         projectRoot,
         modConfig.android?.package || 'com.vega',

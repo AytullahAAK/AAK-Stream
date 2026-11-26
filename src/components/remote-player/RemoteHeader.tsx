@@ -78,7 +78,9 @@ export const RemoteHeader: React.FC<RemoteHeaderProps> = ({
         style={{
           alignItems: 'center',
           backgroundColor: colors.surfaceContainerHigh,
+          borderColor: 'rgba(245, 243, 238, 0.1)',
           borderRadius: 20,
+          borderWidth: 1,
           flexDirection: 'row',
           gap: 8,
           height: 40,
@@ -134,7 +136,7 @@ export const RemoteHeader: React.FC<RemoteHeaderProps> = ({
         <MenuRow
           icon="volume-vibrate"
           title="Volume keys control the TV"
-          detail="Phone volume buttons change the receiver volume while Vega is open."
+          detail="Phone volume buttons change the receiver volume while AAK Stream is open."
           onPress={() => toggleVolumeKeys(!volumeKeys)}
           right={<M3Switch value={volumeKeys} onChange={toggleVolumeKeys} />}
         />

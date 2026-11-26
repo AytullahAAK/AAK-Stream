@@ -73,12 +73,14 @@ const ProviderCard = ({
         marginHorizontal: 16,
         marginBottom: 12,
         overflow: 'hidden',
-        backgroundColor: colors.surfaceContainerHigh,
+        backgroundColor: active
+          ? colors.surfaceContainerHigh
+          : colors.surfaceContainerLow,
         borderColor: isCardFocused
           ? focusBorderColor
           : active && !isTV
             ? colors.primary
-            : colors.outlineVariant,
+            : 'rgba(255, 255, 255, 0.08)',
         borderRadius: 24,
         borderWidth: isCardFocused ? 3 : active && !isTV ? 2 : 1,
         transform: [{scale: isCardFocused && !isTV ? 1.02 : 1}],

@@ -47,7 +47,7 @@ const releaseShimmer = () => {
 };
 
 const LIGHT_COLORS = ['#E0E0E0', '#F5F5F5', '#E0E0E0'];
-const DARK_COLORS = ['#333333', '#444', '#333333'];
+const DARK_COLORS = ['#13161E', '#202634', '#13161E'];
 const GRADIENT_START = {x: 0, y: 0.5};
 const GRADIENT_END = {x: 1, y: 0.5};
 
@@ -118,9 +118,9 @@ const SkeletonLoader = ({
 const styles = StyleSheet.create({
   skeleton: {
     overflow: 'hidden',
-    borderRadius: 5,
+    borderRadius: 10,
     // based on dark mode
-    backgroundColor: '#333',
+    backgroundColor: '#13161E',
   },
   shimmer: {
     flex: 1,

@@ -56,12 +56,16 @@ const SettingsRowContent = ({
       }}>
       {icon ? (
         <View
-          className="mr-4 h-10 w-10 items-center justify-center rounded-full"
-          style={{backgroundColor: colors.secondaryContainer}}>
+          className="mr-4 h-10 w-10 items-center justify-center rounded-xl"
+          style={{
+            backgroundColor: colors.surfaceContainerHigh,
+            borderColor: colors.outlineVariant,
+            borderWidth: 1,
+          }}>
           <MaterialCommunityIcons
             name={icon}
-            size={21}
-            color={colors.onSecondaryContainer}
+            size={20}
+            color={colors.primary}
             pointerEvents="none"
           />
         </View>

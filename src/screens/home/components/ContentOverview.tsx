@@ -6,6 +6,7 @@ import React, {useEffect, useMemo, useState} from 'react';
 import {Image, Linking, View, findNodeHandle, useWindowDimensions} from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import {useM3Colors} from '../../../theme/M3PaletteContext';
+import {AAK_GLASS} from '../../../theme/tokens';
 import SkeletonLoader from '../../../components/Skeleton';
 import AppText from '../../../components/ui/Text';
 import SynopsisText from './SynopsisText';
@@ -80,11 +81,15 @@ const HeaderIconButton = ({
       onPress={onPress}
       style={{
         alignItems: 'center',
+        backgroundColor: AAK_GLASS.fill,
+        borderColor: AAK_GLASS.border,
+        borderRadius: 22,
+        borderWidth: 1,
         height: 44,
         justifyContent: 'center',
         width: 44,
       }}>
-      <MaterialCommunityIcons name={icon} size={28} color={colors.primary} />
+      <MaterialCommunityIcons name={icon} size={24} color={colors.primary} />
     </TVFocusable>
   );
 };
@@ -117,19 +122,24 @@ const InfoAction = ({
       onPress={onPress}
       style={{
         alignItems: 'center',
+        backgroundColor: colors.surfaceContainerLow,
+        borderColor: 'rgba(255, 255, 255, 0.06)',
+        borderRadius: 16,
+        borderWidth: 1,
         flex: 1,
-        justifyContent: 'flex-start',
-        minHeight: 76,
-        paddingHorizontal: 4,
-        paddingVertical: 8,
+        justifyContent: 'center',
+        marginHorizontal: 4,
+        minHeight: 72,
+        paddingHorizontal: 6,
+        paddingVertical: 10,
       }}>
-      <MaterialCommunityIcons name={icon} size={30} color={colors.primary} />
+      <MaterialCommunityIcons name={icon} size={24} color={colors.primary} />
       <AppText
         role="labelMediumEmphasized"
         numberOfLines={2}
         style={{
           color: colors.onSurfaceVariant,
-          marginTop: 9,
+          marginTop: 7,
           textAlign: 'center',
         }}>
         {label}
@@ -144,9 +154,11 @@ const CompactChip = ({label}: {label: string}) => {
   return (
     <View
       style={{
-        backgroundColor: '#171717',
-        borderRadius: 8,
-        paddingHorizontal: 9,
+        backgroundColor: colors.surfaceContainerHigh,
+        borderColor: 'rgba(255, 255, 255, 0.08)',
+        borderRadius: 10,
+        borderWidth: 1,
+        paddingHorizontal: 10,
         paddingVertical: 5,
       }}>
       <AppText role="labelMediumEmphasized" style={{color: colors.primary}}>
@@ -213,7 +225,7 @@ const ContentOverview = ({
           width: '100%',
         }}>
         <LinearGradient
-          colors={['rgba(0,0,0,0.12)', 'rgba(0,0,0,0.1)', colors.background]}
+          colors={[AAK_GLASS.scrimTop, AAK_GLASS.scrimMid, colors.background]}
           locations={[0, 0.58, 1]}
           style={{
             height: 340,
@@ -240,7 +252,9 @@ const ContentOverview = ({
               style={{
                 width: artworkSize.width,
                 height: artworkSize.height,
-                borderRadius: 12,
+                borderRadius: 14,
+                borderWidth: 1,
+                borderColor: AAK_GLASS.border,
                 elevation: 12,
                 overflow: 'hidden',
               }}>
@@ -350,15 +364,25 @@ const ContentOverview = ({
           <View style={{alignItems: 'center', flexDirection: 'row', flex: 1}}>
             <AppText
               role="titleLargeEmphasized"
-              style={{color: colors.onBackground, marginRight: 12}}>
+              style={{color: colors.onBackground, marginRight: 10}}>
               Synopsis
             </AppText>
-            <AppText
-              role="labelLargeEmphasized"
-              numberOfLines={1}
-              style={{color: colors.primary}}>
-              {providerName}
-            </AppText>
+            <View
+              style={{
+                backgroundColor: colors.surfaceContainerHigh,
+                borderColor: colors.outlineVariant,
+                borderRadius: 999,
+                borderWidth: 1,
+                paddingHorizontal: 10,
+                paddingVertical: 3,
+              }}>
+              <AppText
+                role="labelMediumEmphasized"
+                numberOfLines={1}
+                style={{color: colors.primary}}>
+                {providerName}
+              </AppText>
+            </View>
           </View>
         </View>
 

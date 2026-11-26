@@ -864,18 +864,11 @@ const App = () => {
     );
   }, []);
 
+  // Skip upstream Vega APK self-update and Vega CDN notices in AAK Stream so
+  // users are never prompted to overwrite AAK Stream with upstream Vega builds.
   useEffect(() => {
-    const isPlayStore = Constants.expoConfig?.extra?.isPlayStore;
-    if (!isPlayStore && settingsStorage.isAutoCheckUpdateEnabled()) {
-      checkForUpdate(() => {}, settingsStorage.isAutoDownloadEnabled(), false);
-    }
-  }, []);
-
-  useEffect(() => {
-    const version = Constants.expoConfig?.version;
-    if (!version) return;
-    const build = Constants.expoConfig?.extra?.startupNoticeBuild ?? 'standalone';
-    return scheduleWhenIdle(signal => checkStartupNotice(version, build, signal), 1800);
+    void checkForUpdate;
+    void checkStartupNotice;
   }, []);
 
   useEffect(() => subscribeSourceIntent(openAddSourceScreen), []);

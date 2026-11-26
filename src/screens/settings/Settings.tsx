@@ -3,6 +3,7 @@ import ProviderAdultBadge from '../../components/ProviderAdultBadge';
 import {useBrowsingProvider, useVisibleInstalledProviders} from '../../lib/hooks/useVisibleProviders';
 import {
   View,
+  Image,
   ScrollView,
   findNodeHandle,
   Keyboard,
@@ -32,7 +33,32 @@ function ProviderItemContent({
 }) {
   return (
     <View className="flex-col items-center justify-center h-full p-3">
-      <RenderProviderFlagIcon type={item.type} />
+      <View
+        style={{
+          alignItems: 'center',
+          backgroundColor: colors.surfaceContainerLow,
+          borderColor: 'rgba(245, 243, 238, 0.08)',
+          borderRadius: 10,
+          borderWidth: 1,
+          height: 32,
+          justifyContent: 'center',
+          overflow: 'hidden',
+          width: 32,
+        }}>
+        {item.icon ? (
+          <Image
+            source={{uri: item.icon}}
+            style={{height: 32, width: 32}}
+            resizeMode="cover"
+          />
+        ) : (
+          <MaterialIcons
+            name="extension"
+            size={18}
+            color={isSelected ? colors.primary : colors.onSurfaceVariant}
+          />
+        )}
+      </View>
       {item.adult === true && (
         <View style={{position: 'absolute', left: 4, top: 6}}>
           <ProviderAdultBadge />
@@ -42,8 +68,8 @@ function ProviderItemContent({
         numberOfLines={1}
         role="labelMediumEmphasized"
         style={{
-          color: isSelected ? colors.onSecondaryContainer : colors.onSurface,
-          marginTop: 9,
+          color: colors.onSurface,
+          marginTop: 8,
           textAlign: 'center',
         }}>
         {item.display_name}
@@ -53,7 +79,7 @@ function ProviderItemContent({
           <MaterialIcons
             name="check-circle"
             size={18}
-            color={colors.onSecondaryContainer}
+            color={colors.primary}
           />
         </View>
       )}
@@ -106,8 +132,8 @@ const TVProviderItem = ({
         focusScale={1.08}
         style={{
           flex: 1,
-          backgroundColor: isSelected ? colors.secondaryContainer : '#2A2A2A',
-          borderColor: isSelected ? colors.primary : '#5A5A5A',
+          backgroundColor: isSelected ? colors.surfaceContainerHighest : colors.surfaceContainerLow,
+          borderColor: isSelected ? colors.primary : colors.outlineVariant,
           borderRadius: 20,
           borderWidth: isSelected ? 2 : 1,
         }}>
@@ -138,8 +164,8 @@ const MobileProviderItem = ({
       borderRadius={20}
       style={{
         flex: 1,
-        backgroundColor: isSelected ? colors.secondaryContainer : '#2A2A2A',
-        borderColor: isSelected ? colors.primary : '#5A5A5A',
+        backgroundColor: isSelected ? colors.surfaceContainerHighest : colors.surfaceContainerLow,
+        borderColor: isSelected ? colors.primary : colors.outlineVariant,
         borderRadius: 20,
         borderWidth: isSelected ? 2 : 1,
       }}>
@@ -171,11 +197,10 @@ import {
   useIsFocused,
   useNavigation,
 } from '@react-navigation/native';
-import RenderProviderFlagIcon from '../../components/RenderProviderFLagIcon';
 import useNavigationPreferencesStore from '../../lib/zustand/navigationPreferencesStore';
 import useFollowedShowsStore from '../../lib/zustand/followedShowsStore';
 import {getEpisodeUpdateIntervalLabel} from '../../lib/storage/FollowedShowsStorage';
-import GitHubStarButton from './components/GitHubStarButton';
+import AakBrandMark from '../../components/AakBrandMark';
 import DnsPreference from './components/DnsPreference';
 import Button from '../../components/ui/Button';
 import SettingsRow from '../../components/ui/SettingsRow';
@@ -408,7 +433,7 @@ const Settings = ({navigation}: Props) => {
                             navigation.navigate(result.route);
                             break;
                           default:
-                            navigation.navigate(result.route, {setting: result.target ?? (result.label === result.page || result.page === 'Vega' ? undefined : result.label)});
+                            navigation.navigate(result.route, {setting: result.target ?? (result.label === result.page || result.page === 'AAK Stream' ? undefined : result.label)});
                         }
                       }}
                     />
@@ -554,13 +579,34 @@ const Settings = ({navigation}: Props) => {
                       />
                     </SettingsSection>
 
-                    <SettingsSection title="Vega">
+                    <SettingsSection title="AAK Stream">
                       <SettingsRow
-                        title={isPlayStore ? 'About Vega' : 'About & updates'}
+                        title={isPlayStore ? 'About AAK Stream' : 'About & updates'}
                         icon="information-outline"
                         onPress={() => navigation.navigate('About')}
                       />
-                      <GitHubStarButton primary={colors.primary} />
+                      <View
+                        style={{
+                          alignItems: 'center',
+                          flexDirection: 'row',
+                          gap: 14,
+                          paddingHorizontal: 16,
+                          paddingVertical: 14,
+                        }}>
+                        <AakBrandMark size="sm" showWordmark={false} />
+                        <View style={{flex: 1}}>
+                          <AppText
+                            role="bodyLargeEmphasized"
+                            style={{color: colors.onSurface}}>
+                            AAK Stream Studio
+                          </AppText>
+                          <AppText
+                            role="bodySmall"
+                            style={{color: colors.onSurfaceVariant, marginTop: 2}}>
+                            Obsidian Cinema Interface · Providers & Local Player
+                          </AppText>
+                        </View>
+                      </View>
                     </SettingsSection>
                   </>
                 ) : null}

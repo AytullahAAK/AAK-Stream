@@ -52,6 +52,7 @@ import {useM3Colors} from '../theme/M3PaletteContext';
 import MaterialDialogSurface from './ui/MaterialDialogSurface';
 import LoadingIndicator from './ui/LoadingIndicator';
 import {LEGACY_TERTIARY_BACKGROUND} from '../theme/seeds';
+import {AAK_SURFACES} from '../theme/tokens';
 import Text from './ui/Text';
 import EpisodeRowContent from './EpisodeRowContent';
 import EpisodeDetailsDialog from './EpisodeDetailsDialog';
@@ -249,9 +250,9 @@ export const EpisodeCardRow: React.FC<EpisodeCardRowProps> = ({
           className="min-h-[76px] flex-row w-full items-center px-3 py-2"
           style={{
             backgroundColor: LEGACY_TERTIARY_BACKGROUND,
-            borderRadius: 14,
+            borderRadius: 16,
             borderWidth: 1,
-            borderColor: 'rgba(255,255,255,0.08)',
+            borderColor: 'rgba(245, 243, 238, 0.08)',
           }}>
           <TouchableOpacity
             accessibilityRole="button"
@@ -319,13 +320,13 @@ export const EpisodeCardRow: React.FC<EpisodeCardRowProps> = ({
             paddingHorizontal: 12,
             paddingVertical: 10,
             backgroundColor: LEGACY_TERTIARY_BACKGROUND,
-            borderRadius: 14,
+            borderRadius: 16,
             borderWidth: 1,
-            borderColor: 'rgba(255, 255, 255, 0.08)',
+            borderColor: 'rgba(245, 243, 238, 0.08)',
             gap: 12,
           }}
           focusedStyle={{
-            backgroundColor: '#262626',
+            backgroundColor: AAK_SURFACES.highest,
           }}>
           <EpisodeRowContent
             title={displayTitle}

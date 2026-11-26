@@ -14,6 +14,7 @@ import useNavigationPreferencesStore from '../../lib/zustand/navigationPreferenc
 import {useTabVisibilityStore} from '../../lib/zustand/tabVisibilityStore';
 import {useM3Colors} from '../../theme/M3PaletteContext';
 import AppText from '../ui/Text';
+import AakBrandMark from '../AakBrandMark';
 import {AnimatedTabIcon, type AnimatedTabIconName} from './AnimatedTabIcon';
 import {isTabRouteOnSubpage} from './FloatingTabBarInsetContext';
 import {GlassTabBar, type GlassTabItem} from './GlassTabBar';
@@ -351,6 +352,8 @@ const StreamingTabBar = ({
         backgroundColor: colors.surfaceContainerHigh,
         borderRightColor: isNavigationRail ? colors.outlineVariant : undefined,
         borderRightWidth: isNavigationRail ? StyleSheet.hairlineWidth : 0,
+        borderTopColor: !isNavigationRail ? colors.outlineVariant : undefined,
+        borderTopWidth: !isNavigationRail ? StyleSheet.hairlineWidth : 0,
         height: isNavigationRail ? '100%' : undefined,
         paddingBottom: isNavigationRail
           ? Math.max(insets.bottom, 12)
@@ -360,6 +363,18 @@ const StreamingTabBar = ({
         paddingTop: isNavigationRail ? Math.max(insets.top, 16) : 6,
         width: isNavigationRail ? 96 + insets.left : undefined,
       }}>
+      {isNavigationRail ? (
+        <View
+          style={{
+            alignItems: 'center',
+            borderBottomColor: colors.outlineVariant,
+            borderBottomWidth: StyleSheet.hairlineWidth,
+            marginBottom: 14,
+            paddingBottom: 14,
+          }}>
+          <AakBrandMark size="sm" showWordmark={false} />
+        </View>
+      ) : null}
       <View
         style={{
           alignItems: isNavigationRail ? 'center' : undefined,

@@ -385,7 +385,9 @@ const Downloads = () => {
                     style={{
                       alignItems: 'center',
                       backgroundColor: colors.surfaceContainerHigh,
+                      borderColor: 'rgba(255, 255, 255, 0.08)',
                       borderRadius: 18,
+                      borderWidth: 1,
                       flexDirection: 'row',
                       gap: 6,
                       justifyContent: 'center',

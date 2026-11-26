@@ -148,7 +148,7 @@ const ScrollListCard = memo(({
           source={{
             uri:
               item.image ||
-              'https://placehold.jp/24/363636/ffffff/100x150.png?text=Vega',
+              'https://placehold.jp/24/0D0F14/F5F3EE/100x150.png?text=AAK',
           }}
           resizeMode="cover"
           resizeMethod="resize"

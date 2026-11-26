@@ -11,7 +11,7 @@ export const Error = ({error}: ErrorProps) => {
   if (error) {
     return (
       <View style={styles.container}>
-        <MaterialIcons name="error-outline" size={48} color="tomato" />
+        <MaterialIcons name="error-outline" size={48} color="#E5484D" />
         <Text style={styles.text}>Video unavailable</Text>
       </View>
     );

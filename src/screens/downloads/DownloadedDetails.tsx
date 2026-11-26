@@ -241,11 +241,11 @@ const DownloadedFileDetails = ({navigation, route}: DownloadedDetailsProps) => {
   const backgroundImage =
     metadata.background ||
     metadata.poster ||
-    'https://placehold.jp/24/171717/ffffff/800x450.png?text=Vega';
+    'https://placehold.jp/24/0D0F14/F5F3EE/800x450.png?text=AAK';
   const hasArtwork = !!(metadata.background || metadata.poster);
 
   return (
-    <TVFocusGuide autoFocus={true} trapFocusRight={true} style={{flex: 1, backgroundColor: '#000000'}}>
+    <TVFocusGuide autoFocus={true} trapFocusRight={true} style={{flex: 1, backgroundColor: colors.background}}>
       <StatusBar translucent backgroundColor="transparent" />
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{paddingBottom: selecting ? 120 : 0}}>
         <DetailsHero
@@ -276,7 +276,7 @@ const DownloadedFileDetails = ({navigation, route}: DownloadedDetailsProps) => {
           onBack={() => navigation.goBack()}
         />
 
-        <View className={`bg-black px-5 pb-6 ${metadata.synopsis ? '' : 'pt-3'}`}>
+        <View style={{backgroundColor: colors.background}} className={`px-5 pb-6 ${metadata.synopsis ? '' : 'pt-3'}`}>
           {seasonOptions.length > 0 ? (
             <DropdownField
               options={seasonOptions}

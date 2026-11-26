@@ -42,10 +42,12 @@ interface GlassTabBarProps {
   onSelect: (index: number, options?: {skipHaptic?: boolean}) => boolean;
 }
 
+import {AAK_GLASS} from '../../theme/tokens';
+
 const SUBPAGE_TRANSITION_MS = 200;
 const GLASS_GRADIENT_COLORS = [
-  'rgba(44, 44, 48, 0.46)',
-  'rgba(22, 22, 26, 0.46)',
+  'rgba(22, 26, 35, 0.76)',
+  'rgba(10, 12, 17, 0.84)',
 ];
 
 const GlassTabBarBackdrop = React.memo(function GlassTabBarBackdrop({
@@ -306,7 +308,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexDirection: 'row',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.09)',
+    borderColor: AAK_GLASS.borderStrong,
     overflow: 'hidden',
   },
   glassSelection: {
@@ -315,12 +317,12 @@ const styles = StyleSheet.create({
     bottom: GLASS_BAR_PADDING,
     start: GLASS_BAR_PADDING,
     borderWidth: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
-    borderColor: 'rgba(255, 255, 255, 0.06)',
+    backgroundColor: AAK_GLASS.selectionFill,
+    borderColor: AAK_GLASS.border,
   },
   glassSelectionHighlight: {
     borderWidth: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(255, 255, 255, 0.07)',
-    borderColor: 'rgba(255, 255, 255, 0.22)',
+    backgroundColor: AAK_GLASS.selectionHighlight,
+    borderColor: AAK_GLASS.borderStrong,
   },
 });

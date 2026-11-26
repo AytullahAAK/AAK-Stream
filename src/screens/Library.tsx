@@ -37,6 +37,7 @@ import useWatchListStore from '../lib/zustand/watchListStore';
 import useLocalContentStore from '../lib/zustand/localContentStore';
 import {localLibraryItem} from '../lib/localContent/library';
 import {useM3Colors} from '../theme/M3PaletteContext';
+import {AAK_GLASS} from '../theme/tokens';
 import {isTV} from '../lib/tv';
 import {TVFocusable, TVFocusGuide} from '../components/tv';
 import {useTVFocusBorderColor} from '../lib/tv/useTVFocusBorderColor';
@@ -655,6 +656,8 @@ const Library = () => {
                     padding: 8,
                     borderRadius: 18,
                     backgroundColor: colors.surfaceContainerHigh,
+                    borderColor: 'rgba(255, 255, 255, 0.08)',
+                    borderWidth: 1,
                   }}>
                   <MaterialCommunityIcons name="sort" size={22} color={colors.primary} />
                 </TVFocusable>
@@ -664,7 +667,13 @@ const Library = () => {
                   onPress={() => navigation.navigate('LocalContent', {collectionId: activeCollection?.id})}
                   borderRadius={18}
                   focusBorderColor={focusBorderColor}
-                  style={{padding: 8, borderRadius: 18, backgroundColor: colors.surfaceContainerHigh}}>
+                  style={{
+                    padding: 8,
+                    borderRadius: 18,
+                    backgroundColor: colors.surfaceContainerHigh,
+                    borderColor: 'rgba(255, 255, 255, 0.08)',
+                    borderWidth: 1,
+                  }}>
                   <MaterialCommunityIcons name="folder-play-outline" size={22} color={colors.primary} />
                 </TVFocusable>
                 {editableCollection ? (
@@ -680,7 +689,9 @@ const Library = () => {
                     style={{
                       alignItems: 'center',
                       backgroundColor: colors.surfaceContainerHigh,
+                      borderColor: 'rgba(255, 255, 255, 0.08)',
                       borderRadius: 18,
+                      borderWidth: 1,
                       height: 36,
                       justifyContent: 'center',
                       width: 36,
@@ -711,7 +722,9 @@ const Library = () => {
                     style={{
                       alignItems: 'center',
                       backgroundColor: colors.surfaceContainerHigh,
+                      borderColor: 'rgba(255, 255, 255, 0.08)',
                       borderRadius: 18,
+                      borderWidth: 1,
                       flexDirection: 'row',
                       gap: 6,
                       justifyContent: 'center',
@@ -781,11 +794,22 @@ const Library = () => {
                   tile
                 />
               ) : (
-                <MaterialCommunityIcons
-                  name="bookmark-off-outline"
-                  size={72}
-                  color={colors.onSurfaceVariant}
-                />
+                <View
+                  style={{
+                    alignItems: 'center',
+                    backgroundColor: colors.surfaceContainerLow,
+                    borderColor: AAK_GLASS.border,
+                    borderRadius: 28,
+                    borderWidth: 1,
+                    justifyContent: 'center',
+                    padding: 22,
+                  }}>
+                  <MaterialCommunityIcons
+                    name="bookmark-off-outline"
+                    size={52}
+                    color={colors.onSurfaceVariant}
+                  />
+                </View>
               )}
               <AppText
                 role="titleMedium"
@@ -818,8 +842,8 @@ const Library = () => {
           <View
             style={{
               alignItems: 'center',
-              backgroundColor: colors.surfaceContainerHighest,
-              borderColor: colors.outlineVariant,
+              backgroundColor: AAK_GLASS.fillStrong,
+              borderColor: AAK_GLASS.borderStrong,
               borderRadius: 24,
               borderWidth: 1,
               elevation: 8,

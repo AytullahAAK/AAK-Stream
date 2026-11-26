@@ -18,6 +18,8 @@ import IconButton from '../components/ui/IconButton';
 import AppText from '../components/ui/Text';
 import SearchField, {type SearchFieldRef} from '../components/ui/SearchField';
 import {useM3Colors} from '../theme/M3PaletteContext';
+import {AAK_GLASS} from '../theme/tokens';
+import AakBrandMark from '../components/AakBrandMark';
 import {TVFocusable, TVFocusGuide} from '../components/tv';
 import {isTV} from '../lib/tv';
 import {useFloatingTabBarInset} from '../components/navigation/FloatingTabBarInsetContext';
@@ -48,7 +50,9 @@ const SearchResultItem = memo(
           accessibilityLabel={`Search result: ${item.Title}`}
           style={{
             backgroundColor: colors.surfaceContainerLow,
+            borderColor: 'rgba(255, 255, 255, 0.06)',
             borderRadius: 20,
+            borderWidth: 1,
             padding: 14,
           }}>
           <View style={{alignItems: 'center', flexDirection: 'row'}}>
@@ -340,12 +344,19 @@ const Search = () => {
       {/* Title Section */}
       <HeaderContainer
         {...(!isTV ? {entering: FadeInDown.duration(300)} : {})}
-        className="px-4 pt-5">
-        <AppText
-          role="bodyLarge"
-          style={{color: colors.onSurfaceVariant, marginBottom: 18}}>
-          Search across all providers
-        </AppText>
+        className="px-4 pt-4">
+        <View style={{marginBottom: 14, paddingHorizontal: 2}}>
+          <AppText
+            role="headlineLargeEmphasized"
+            style={{color: colors.onBackground}}>
+            Search
+          </AppText>
+          <AppText
+            role="bodyMedium"
+            style={{color: colors.onSurfaceVariant, marginTop: 2}}>
+            Search across all connected providers
+          </AppText>
+        </View>
         <View className="flex-row items-center space-x-3 mb-3">
           <View className="flex-1">
             <SearchField
@@ -354,7 +365,7 @@ const Search = () => {
               onChangeText={handleTextChange}
               onSubmit={handleSearch}
               onClear={handleClear}
-              placeholder="Search anime..."
+              placeholder="Search movies, series & anime..."
               nextFocusDown={firstItemNode}
               nextFocusRight={isTV && searchText.length > 0 ? clearBtnNode : undefined}
               onNodeHandle={setSearchFieldNode}
@@ -419,22 +430,28 @@ const Search = () => {
             <AnimatedContainer
               entering={FadeInDown.duration(300)}
               className="items-center justify-center flex-1 px-8">
-              <View className="mb-5 rounded-[28px] bg-m3-secondary-container p-7">
-                <MaterialCommunityIcons
-                  name="magnify"
-                  size={32}
-                  color={colors.onSecondaryContainer}
-                />
+              <View
+                style={{
+                  alignItems: 'center',
+                  backgroundColor: colors.surfaceContainerLow,
+                  borderColor: AAK_GLASS.border,
+                  borderRadius: 28,
+                  borderWidth: 1,
+                  justifyContent: 'center',
+                  marginBottom: 18,
+                  padding: 20,
+                }}>
+                <AakBrandMark size="lg" showWordmark={false} />
               </View>
               <AppText
-                role="bodyLarge"
+                role="titleMediumEmphasized"
                 className="text-center text-m3-on-surface">
                 Your next watch starts here
               </AppText>
               <AppText
                 role="bodyMedium"
-                className="mt-1 text-center text-m3-on-surface-variant">
-                Search by title, then browse every provider in one place
+                className="mt-1.5 text-center text-m3-on-surface-variant">
+                Search by title across all connected providers
               </AppText>
             </AnimatedContainer>
           )}

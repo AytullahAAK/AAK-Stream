@@ -1,11 +1,13 @@
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {View, Text, BackHandler, findNodeHandle} from 'react-native';
+import {View, Text, BackHandler, StyleSheet, findNodeHandle} from 'react-native';
 // The gesture handler ScrollView lets a held row take over from scrolling.
 import {ScrollView} from 'react-native-gesture-handler';
 import React, {useEffect} from 'react';
 import useContentStore from '../lib/zustand/contentStore';
 import {MaterialIcons} from '@expo/vector-icons';
 import {useM3Colors} from '../theme/M3PaletteContext';
+import {AAK_GLASS, AAK_SURFACES} from '../theme/tokens';
+import AakBrandMark from './AakBrandMark';
 import {isTV} from '../lib/tv';
 import {TVFocusable, TVFocusGuide} from './tv';
 import {useTVFocusBorderColor} from '../lib/tv/useTVFocusBorderColor';
@@ -78,22 +80,24 @@ const ProviderDrawer = ({
       trapFocusRight={true}
       trapFocusUp={true}
       trapFocusDown={true}
-      style={{flex: 1, backgroundColor: isTV ? '#121214' : 'rgba(0,0,0,0.85)'}}>
+      style={{
+        flex: 1,
+        backgroundColor: isTV ? AAK_SURFACES.base : 'rgba(9, 11, 16, 0.96)',
+        borderRightColor: AAK_GLASS.border,
+        borderRightWidth: StyleSheet.hairlineWidth,
+      }}>
       <View
         style={{
-          borderBottomColor: 'rgba(255,255,255,0.1)',
-          borderBottomWidth: 1,
+          borderBottomColor: AAK_GLASS.border,
+          borderBottomWidth: StyleSheet.hairlineWidth,
           flexDirection: 'row',
           justifyContent: 'space-between',
           alignItems: 'center',
           paddingBottom: 16,
           paddingHorizontal: 16,
-          paddingTop: isTV ? 28 : insets.top + 12,
+          paddingTop: isTV ? 28 : insets.top + 14,
         }}>
-        <View>
-          <Text className="text-white text-2xl font-bold">Select Provider</Text>
-          <Text className="text-gray-400 mt-1 text-sm">Content source</Text>
-        </View>
+        <AakBrandMark size="sm" compact subtitle="Content source" />
         {isTV ? (
           <TVFocusable
             ref={closeRef}

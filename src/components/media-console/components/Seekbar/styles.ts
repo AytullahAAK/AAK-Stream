@@ -50,10 +50,10 @@ export const styles = StyleSheet.create({
     width: 160,
     height: 90,
     overflow: 'hidden',
-    borderRadius: 8,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.35)',
-    backgroundColor: 'rgba(12,12,12,0.96)',
+    borderColor: 'rgba(245, 243, 238, 0.24)',
+    backgroundColor: 'rgba(11, 13, 18, 0.96)',
     zIndex: 20,
     elevation: 20,
   },
@@ -64,7 +64,7 @@ export const styles = StyleSheet.create({
   previewPlaceholder: {
     width: '100%',
     height: '100%',
-    backgroundColor: 'rgba(28,28,28,0.96)',
+    backgroundColor: 'rgba(24, 28, 38, 0.96)',
   },
   previewLoading: {
     ...StyleSheet.absoluteFill,

@@ -71,7 +71,7 @@ const ContinueWatchingCard = ({
       />
       <View
         style={{
-          backgroundColor: colors.surfaceContainerHighest,
+          backgroundColor: 'rgba(245, 243, 238, 0.14)',
           borderRadius: 2,
           height: 3,
           marginTop: selected ? 4 : 7,

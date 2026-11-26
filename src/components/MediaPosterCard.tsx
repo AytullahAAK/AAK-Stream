@@ -1,10 +1,11 @@
 import {NavigationContext} from '@react-navigation/native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import React from 'react';
-import {Image, Pressable, TouchableOpacity, View} from 'react-native';
+import {Image, Pressable, StyleSheet, TouchableOpacity, View} from 'react-native';
 import Animated from 'react-native-reanimated';
 import {BlurView} from 'expo-blur';
 import {useM3Colors} from '../theme/M3PaletteContext';
+import {AAK_GLASS} from '../theme/tokens';
 import AppText from './ui/Text';
 import {isTV} from '../lib/tv/constants';
 import {useTVFocusBorderColor} from '../lib/tv/useTVFocusBorderColor';
@@ -138,7 +139,7 @@ const MediaPosterCardBase = React.forwardRef<View, MediaPosterCardProps>(
     const [isFocused, setIsFocused] = React.useState(false);
     const activeAspectRatio = parseAspectRatio(aspectRatio, 2 / 3);
     const activeBorderRadius =
-      typeof borderRadius === 'number' && borderRadius >= 0 ? borderRadius : 18;
+      typeof borderRadius === 'number' && borderRadius >= 0 ? borderRadius : 16;
     const activeTag = cornerTag || tag;
     const focusBorderColor = useTVFocusBorderColor();
 
@@ -249,13 +250,13 @@ const MediaPosterCardBase = React.forwardRef<View, MediaPosterCardProps>(
               <>
                 <View
                   style={{
-                    backgroundColor: colors.surfaceContainerHigh,
+                    backgroundColor: colors.surfaceContainer,
                     borderRadius: activeBorderRadius,
                     overflow: 'hidden',
                     width: selected ? width - 8 : width,
                     position: 'relative',
-                    borderWidth: selected ? 2 : 0,
-                    borderColor: selected ? colors.primary : 'transparent',
+                    borderWidth: selected ? 2 : StyleSheet.hairlineWidth,
+                    borderColor: selected ? colors.primary : AAK_GLASS.border,
                   }}>
                   {badge != null ? (
                     <View
@@ -300,14 +301,17 @@ const MediaPosterCardBase = React.forwardRef<View, MediaPosterCardProps>(
                         intensity={45}
                         tint="systemMaterialDark"
                         style={{
-                          backgroundColor: 'rgba(255, 255, 255, 0.20)',
+                          backgroundColor: AAK_GLASS.pillFill,
+                          borderColor: AAK_GLASS.borderStrong,
+                          borderRadius: Math.min(8, activeBorderRadius),
+                          borderWidth: StyleSheet.hairlineWidth,
                           paddingHorizontal: 7,
                           paddingVertical: 2.5,
                         }}>
                         <AppText
                           role="labelSmallEmphasized"
                           style={{
-                            color: '#FFFFFF',
+                            color: '#F5F3EE',
                             fontWeight: '800',
                             fontSize: 10,
                             letterSpacing: 0.6,

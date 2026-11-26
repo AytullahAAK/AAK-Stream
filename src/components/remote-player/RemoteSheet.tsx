@@ -60,7 +60,11 @@ export const RemoteSheet: React.FC<RemoteSheetProps> = ({
               pressBehavior="close"
             />
           )}
-          backgroundStyle={{backgroundColor: colors.surfaceContainerLow}}
+          backgroundStyle={{
+            backgroundColor: colors.surfaceContainerLow,
+            borderTopColor: 'rgba(245, 243, 238, 0.12)',
+            borderTopWidth: 1,
+          }}
           handleIndicatorStyle={{backgroundColor: colors.outline}}
           onChange={index => {
             if (index === -1) onClose();

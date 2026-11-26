@@ -1,10 +1,12 @@
+import {AAK_SURFACES} from './tokens';
+
 export type SeedOption = {
   name: string;
   color: string;
 };
 
 export const DEFAULT_SEED = '#FFFFFF';
-export const LEGACY_TERTIARY_BACKGROUND = '#171717';
+export const LEGACY_TERTIARY_BACKGROUND = AAK_SURFACES.medium;
 
 type HexColor = `#${string}`;
 
@@ -82,32 +84,33 @@ export const createCoherentAccentRoles = (seed: string) => {
   } as const;
 };
 
-export const LEGACY_NEUTRAL_SURFACE_ROLES = {
-  surface: LEGACY_TERTIARY_BACKGROUND,
-  surfaceDim: LEGACY_TERTIARY_BACKGROUND,
-  surfaceContainerLowest: LEGACY_TERTIARY_BACKGROUND,
-  surfaceContainerLow: LEGACY_TERTIARY_BACKGROUND,
-  surfaceContainer: LEGACY_TERTIARY_BACKGROUND,
-  surfaceContainerHigh: LEGACY_TERTIARY_BACKGROUND,
-  surfaceContainerHighest: LEGACY_TERTIARY_BACKGROUND,
-  surfaceBright: LEGACY_TERTIARY_BACKGROUND,
-  surfaceVariant: LEGACY_TERTIARY_BACKGROUND,
-  onSurface: '#F5F0EF',
-  onSurfaceVariant: '#D4CBC9',
-  outline: '#938A88',
-  outlineVariant: '#494240',
+export const AAK_SURFACE_ROLES = {
+  surface: AAK_SURFACES.base,
+  surfaceDim: AAK_SURFACES.dim,
+  surfaceContainerLowest: AAK_SURFACES.lowest,
+  surfaceContainerLow: AAK_SURFACES.low,
+  surfaceContainer: AAK_SURFACES.medium,
+  surfaceContainerHigh: AAK_SURFACES.high,
+  surfaceContainerHighest: AAK_SURFACES.highest,
+  surfaceBright: AAK_SURFACES.bright,
+  surfaceVariant: AAK_SURFACES.variant,
+  onSurface: AAK_SURFACES.inkPrimary,
+  onSurfaceVariant: AAK_SURFACES.inkSecondary,
+  outline: AAK_SURFACES.outline,
+  outlineVariant: AAK_SURFACES.outlineHairline,
 } as const;
 
+export const LEGACY_NEUTRAL_SURFACE_ROLES = AAK_SURFACE_ROLES;
+
 /**
- * Curated seed colors. Each one is fed through `SchemeTonalSpot` to generate a
- * full Material 3 palette, so every option yields usable contrast in dark mode.
+ * Curated seed colors for the AAK Obsidian palette.
  */
 export const M3_SEEDS: SeedOption[] = [
-  {name: 'White', color: DEFAULT_SEED},
-  {name: 'Tomato', color: '#FF6347'},
-  {name: 'Gray', color: '#9E9E9E'},
-  {name: 'Blue', color: '#2196F3'},
-  {name: 'Lavender', color: '#B2A4D4'},
+  {name: 'Bone', color: DEFAULT_SEED},
+  {name: 'Crimson', color: '#E5484D'},
+  {name: 'Gold', color: '#E0A43B'},
+  {name: 'Steel', color: '#4E92F9'},
+  {name: 'Twilight', color: '#B2A4D4'},
 ];
 
 export const isCuratedSeed = (color: string): boolean =>

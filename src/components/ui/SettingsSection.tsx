@@ -12,8 +12,11 @@ interface SettingsSectionProps {
 
 const SettingsSection = ({title, children, headerAction}: SettingsSectionProps) => (
   <View className="mb-6">
-    <View className="mb-3 flex-row items-center justify-between">
-      <AppText role="labelLarge" className="text-m3-on-surface-variant">
+    <View className="mb-2.5 flex-row items-center justify-between px-1">
+      <AppText
+        role="labelMediumEmphasized"
+        className="text-m3-on-surface-variant"
+        style={{letterSpacing: 0.9, textTransform: 'uppercase'}}>
         {title}
       </AppText>
       {headerAction}
