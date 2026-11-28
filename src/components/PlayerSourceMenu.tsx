@@ -19,6 +19,7 @@ type RowProps = {
   item: Item;
   selected: boolean;
   accentColor: string;
+  isLight?: boolean;
   preferredRef?: React.RefObject<View | null>;
   onSelect: (item: Item) => void;
   onTVFocus: () => void;
@@ -31,6 +32,7 @@ const SourceRow = memo(
     item,
     selected,
     accentColor,
+    isLight = false,
     preferredRef,
     onSelect,
     onTVFocus,
@@ -47,6 +49,7 @@ const SourceRow = memo(
         selected={selected}
         hasTVPreferredFocus={Boolean(preferredRef)}
         accentColor={accentColor}
+        isLight={isLight}
         onTVFocus={onTVFocus}
         onPress={onPress}
       />
@@ -66,6 +69,7 @@ type ColumnProps = {
   message?: string;
   footer?: React.ReactElement;
   accentColor: string;
+  isLight?: boolean;
   preferredRef?: React.RefObject<View | null>;
   onSelect: (item: Item) => void;
   onTVFocus: () => void;
@@ -80,6 +84,7 @@ const MenuColumn = memo(
     message,
     footer,
     accentColor,
+    isLight = false,
     preferredRef,
     onSelect,
     onTVFocus,
@@ -91,20 +96,23 @@ const MenuColumn = memo(
           item={item}
           selected={item.key === selectedKey}
           accentColor={accentColor}
+          isLight={isLight}
           preferredRef={item.key === focusKey ? preferredRef : undefined}
           onSelect={onSelect}
           onTVFocus={onTVFocus}
         />
       ),
-      [selectedKey, focusKey, accentColor, preferredRef, onSelect, onTVFocus],
+      [selectedKey, focusKey, accentColor, isLight, preferredRef, onSelect, onTVFocus],
     );
+    const titleColor = isLight ? '#1D1B18' : '#F5F3EE';
+    const messageColor = isLight ? 'rgba(29,27,24,0.62)' : 'rgba(245,243,238,0.68)';
     const header = (
       <>
-        <Text className="mb-2 text-center text-white text-lg font-extrabold">
+        <Text className="mb-2 text-center text-base font-extrabold" style={{color: titleColor}}>
           {title}
         </Text>
         {message ? (
-          <Text className="mb-2 text-center text-xs text-white/70">
+          <Text className="mb-2 text-center text-xs" style={{color: messageColor}}>
             {message}
           </Text>
         ) : null}
@@ -150,6 +158,8 @@ type Props = {
   videoLoaded: boolean;
   loading: boolean;
   accentColor: string;
+  isLight?: boolean;
+  portrait?: boolean;
   preferredRef: React.RefObject<View | null>;
   getQualityIcon: (height?: number | string) => Item['icon'];
   onSelectStream: (stream: Stream) => void;
@@ -169,6 +179,8 @@ const PlayerSourceMenu = memo(
     videoLoaded,
     loading,
     accentColor,
+    isLight = false,
+    portrait = false,
     preferredRef,
     getQualityIcon,
     onSelectStream,
@@ -251,19 +263,27 @@ const PlayerSourceMenu = memo(
     );
     const local = useMemo(
       () => (
-        <View className="mt-1 border-t border-white/10 pt-1">
+        <View
+          className="mt-1 pt-1"
+          style={{
+            borderTopWidth: 1,
+            borderTopColor: isLight
+              ? 'rgba(29,27,24,0.1)'
+              : 'rgba(255,255,255,0.1)',
+          }}>
           <PlayerMenuRow
             title="Local video"
             detail="Choose a file from this device"
             selected={isLocal}
             accentColor={accentColor}
+            isLight={isLight}
             icon="folder-open"
             onPress={onSelectLocal}
             onTVFocus={onTVFocus}
           />
         </View>
       ),
-      [isLocal, accentColor, onSelectLocal, onTVFocus],
+      [isLocal, accentColor, isLight, onSelectLocal, onTVFocus],
     );
     const selectedServerKey = useMemo(
       () => servers.find(item => item.stream?.link === selectedUrl)?.key || '',
@@ -272,7 +292,10 @@ const PlayerSourceMenu = memo(
     const preferredServerKey = selectedServerKey || servers[0]?.key || '';
 
     return (
-      <View className="flex-row w-full h-full p-1 px-4">
+      <View
+        className={
+          portrait ? 'flex-col w-full h-full p-1 px-2' : 'flex-row w-full h-full p-1 px-3'
+        }>
         <MenuColumn
           items={servers}
           selectedKey={selectedServerKey}
@@ -281,16 +304,29 @@ const PlayerSourceMenu = memo(
           message={loading ? 'Loading online servers...' : undefined}
           footer={local}
           accentColor={accentColor}
+          isLight={isLight}
           preferredRef={preferredRef}
           onSelect={selectServer}
           onTVFocus={onTVFocus}
         />
         <View
-          style={{
-            width: 1,
-            backgroundColor: 'rgba(255,255,255,0.1)',
-            marginHorizontal: 4,
-          }}
+          style={
+            portrait
+              ? {
+                  height: 1,
+                  backgroundColor: isLight
+                    ? 'rgba(29,27,24,0.1)'
+                    : 'rgba(255,255,255,0.1)',
+                  marginVertical: 6,
+                }
+              : {
+                  width: 1,
+                  backgroundColor: isLight
+                    ? 'rgba(29,27,24,0.1)'
+                    : 'rgba(255,255,255,0.1)',
+                  marginHorizontal: 4,
+                }
+          }
         />
         <MenuColumn
           items={qualities}
@@ -306,6 +342,7 @@ const PlayerSourceMenu = memo(
                 : undefined
           }
           accentColor={accentColor}
+          isLight={isLight}
           onSelect={selectQuality}
           onTVFocus={onTVFocus}
         />

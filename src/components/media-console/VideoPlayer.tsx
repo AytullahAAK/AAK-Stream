@@ -71,6 +71,12 @@ const AnimatedVideoPlayer = (
     headerStatus,
     ambientVideoSize,
     ambientDisabled = false,
+    ambientConfig: ambientConfigProp,
+    portrait = false,
+    hasPreviousEpisode = false,
+    hasNextEpisode = false,
+    onPreviousEpisode,
+    onNextEpisode,
     headerRightInset = 0,
     onHeaderLayout,
     controlScale = 1,
@@ -131,6 +137,7 @@ const AnimatedVideoPlayer = (
       return enabled === previous.enabled && intensity === previous.intensity && spread === previous.spread && responseMs === previous.responseMs ? previous : {enabled, intensity, spread, responseMs};
     });
   }, [playbackSuspended]));
+  const activeAmbientConfig = ambientConfigProp ?? ambientConfig;
   const ambientBars = useMemo(() => getAmbientBars(ambientViewport.width, ambientViewport.height, ambientVideoSize?.width || 0, ambientVideoSize?.height || 0, resizeMode), [ambientViewport, ambientVideoSize, resizeMode]);
   const handleAmbientLayout = useCallback((event: import('react-native').LayoutChangeEvent) => {
     const {width, height} = event.nativeEvent.layout;
@@ -189,6 +196,7 @@ const AnimatedVideoPlayer = (
   const [volumeOffset, setVolumeOffset] = useState(0);
   const [seekerWidth, setSeekerWidth] = useState(0);
   const [seeking, setSeeking] = useState(false);
+  const [gestureSeeking, setGestureSeeking] = useState(false);
   const seekingRef = useRef(false);
   const seekWasActive = useRef(false);
   const wasPausedBeforeSeek = useRef(false);
@@ -995,10 +1003,10 @@ const AnimatedVideoPlayer = (
             useTextureView={Platform.OS === 'android' ? false : props.useTextureView}
             viewType={Platform.OS === 'android' ? ViewType.SURFACE : props.viewType}
           />
-          {Platform.OS === 'android' && ambientConfig.enabled && !ambientDisabled && !ambientPip && sourceUri && (
+          {Platform.OS === 'android' && activeAmbientConfig.enabled && !ambientDisabled && !ambientPip && sourceUri && (
             <Animated.View pointerEvents="none" style={[_styles.player.video, ambientZoomAnimatedStyle]}>
               <AmbientBackground key={String(sourceUri)} videoView={ambientView} bars={ambientBars}
-                paused={_paused || playbackSuspended || loading || buffering} intensity={ambientConfig.intensity} spread={ambientConfig.spread} responseMs={ambientConfig.responseMs} />
+                paused={_paused || playbackSuspended || loading || buffering} intensity={activeAmbientConfig.intensity} spread={activeAmbientConfig.spread} responseMs={activeAmbientConfig.responseMs} />
             </Animated.View>
           )}
         </Animated.View>
@@ -1008,44 +1016,18 @@ const AnimatedVideoPlayer = (
             <Error error={error} />
             {!hideAllControlls && (
               <>
-                <TopControls
-                  title={title}
-                  headerStatus={headerStatus}
-                  headerRightInset={headerRightInset}
-                  onLayout={onHeaderLayout}
-                  controlAppearance={props.controlAppearance}
-                  controlScale={controlScale}
-                  panHandlers={volumePanResponder.panHandlers}
-                  animations={animations}
-                  disableBack={disableBack}
-                  disableVolume={disableVolume}
-                  volumeFillWidth={volumeFillWidth}
-                  volumeTrackWidth={volumeTrackWidth}
-                  volumePosition={volumePosition}
-                  onBack={events.onBack}
-                  resetControlTimeout={resetControlTimeout}
-                  showControls={showControls}
-                />
-                {loading ? (
-                  <Loader color={seekColor} />
-                ) : (
-                  <PlayPause
-                    controlScale={controlScale}
-                    animations={animations}
-                    disablePlayPause={disablePlayPause}
-                    paused={_paused}
-                    togglePlayPause={togglePlayPause}
-                    resetControlTimeout={resetControlTimeout}
-                    showControls={showControls}
-                    buffering={buffering}
-                    primaryColor={seekColor}
-                  />
-                )}
+                {/* Gesture surface MUST sit beneath TopControls, PlayPause and BottomControls so buttons stay clickable */}
                 <Gestures
                   maxVolume={volumeBoostAvailable ? 2 : 1}
                   onVolumeBoostChange={setVolumeBoost}
                   forward={forward}
                   rewind={rewind}
+                  seekTo={seekVideo}
+                  currentTime={currentTime}
+                  duration={duration}
+                  showHours={showHours}
+                  seekColor={seekColor || '#FFFFFF'}
+                  onGestureSeekingChange={setGestureSeeking}
                   togglePlayPause={togglePlayPause}
                   doubleTapTime={doubleTapTime}
                   seekerWidth={seekerWidth}
@@ -1067,6 +1049,40 @@ const AnimatedVideoPlayer = (
                   zoomStartScale={zoomStartScale}
                   onSkipFeedback={handleSkipFeedback}
                 />
+                <TopControls
+                  title={title}
+                  headerStatus={headerStatus}
+                  headerRightInset={headerRightInset}
+                  onLayout={onHeaderLayout}
+                  controlAppearance={props.controlAppearance}
+                  controlScale={controlScale}
+                  panHandlers={volumePanResponder.panHandlers}
+                  animations={animations}
+                  disableBack={disableBack}
+                  disableVolume={disableVolume}
+                  volumeFillWidth={volumeFillWidth}
+                  volumeTrackWidth={volumeTrackWidth}
+                  volumePosition={volumePosition}
+                  onBack={events.onBack}
+                  resetControlTimeout={resetControlTimeout}
+                  showControls={showControls}
+                  portrait={portrait}
+                />
+                {loading ? (
+                  <Loader color={seekColor} />
+                ) : (
+                  <PlayPause
+                    controlScale={controlScale}
+                    animations={animations}
+                    disablePlayPause={disablePlayPause}
+                    paused={_paused}
+                    togglePlayPause={togglePlayPause}
+                    resetControlTimeout={resetControlTimeout}
+                    showControls={showControls}
+                    buffering={buffering}
+                    primaryColor={seekColor}
+                  />
+                )}
                 <BottomControls
                   controlScale={controlScale}
                   seekbarScale={seekbarScale}
@@ -1098,12 +1114,15 @@ const AnimatedVideoPlayer = (
                   toggleFullscreen={toggleFullscreen}
                   showControls={showControls}
                   skips={skips}
+                  portrait={portrait}
                 />
               </>
             )}
           </>
         }
-        {!hideAllControlls && !disablePlayPause && !disableSeekButtons && timeline.canSeek ? (
+        {!hideAllControlls &&
+        !disablePlayPause &&
+        ((!disableSeekButtons && timeline.canSeek) || onPreviousEpisode || onNextEpisode) ? (
           <SeekControls
             size={54 * controlScale}
             seekSeconds={rewindTime}
@@ -1113,6 +1132,12 @@ const AnimatedVideoPlayer = (
             showControls={showControls && !loading}
             skipFeedbackLeft={skipFeedbackLeft}
             skipFeedbackRight={skipFeedbackRight}
+            seekButtonsEnabled={!disableSeekButtons && timeline.canSeek}
+            portrait={portrait}
+            hasPreviousEpisode={hasPreviousEpisode}
+            hasNextEpisode={hasNextEpisode}
+            onPreviousEpisode={onPreviousEpisode}
+            onNextEpisode={onNextEpisode}
           />
         ) : null}
       </View>

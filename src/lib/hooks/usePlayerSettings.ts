@@ -99,6 +99,7 @@ export const usePlayerSettings = () => {
   const [isFullScreen, setIsFullScreen] = useState(true);
 
   const unlockButtonTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Cycles the fit for this session only; the default lives in Preferences.
   const handleResizeMode = useCallback(() => {
@@ -110,14 +111,29 @@ export const usePlayerSettings = () => {
     setToast('Resize Mode: ' + nextMode.label, 2000);
   }, [resizeMode]);
 
-  // Memoized toast setter
+  // Memoized toast setter (cancels any earlier timeout so new toasts never clip early)
   const setToast = useCallback((message: string, duration: number) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
     setToastMessage(message);
     setShowToast(true);
-    setTimeout(() => {
+    toastTimerRef.current = setTimeout(() => {
+      toastTimerRef.current = null;
       setShowToast(false);
     }, duration);
   }, []);
+
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+    },
+    [],
+  );
 
   // Memoized player lock toggle
   const togglePlayerLock = useCallback(() => {

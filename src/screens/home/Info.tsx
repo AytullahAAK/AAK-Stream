@@ -6,13 +6,15 @@ import {
 } from '@react-navigation/native-stack';
 import {StatusBar} from 'expo-status-bar';
 import React, {useCallback, useMemo, useRef, useState} from 'react';
+import AmbientBackdrop from '../../components/AmbientBackdrop';
 import {
   BackHandler,
   FlatList,
   Image,
-  Linking,
   RefreshControl,
+  StyleSheet,
   ToastAndroid,
+  TouchableOpacity,
   UIManager,
   View,
   findNodeHandle,
@@ -25,7 +27,6 @@ import {
   findCompletedDownloadForInfo,
 } from '../../lib/player/offlineContinueWatching';
 import useDownloadsStore from '../../lib/zustand/downloadsStore';
-import {isSafeExternalUrl} from '../../lib/sandbox/urlGuard';
 import Button from '../../components/ui/Button';
 import AppText from '../../components/ui/Text';
 import {QueryErrorBoundary} from '../../components/ErrorBoundary';
@@ -34,26 +35,31 @@ import ScreenOverlayHost from '../../components/ScreenOverlayHost';
 import LocalEpisodeList from '../../components/local-content/LocalEpisodeList';
 import SkeletonLoader from '../../components/Skeleton';
 import {useContentDetails} from '../../lib/hooks/useContentInfo';
+import {
+  normalizeTitleKey,
+  useRecommendations,
+  type RecommendedTitleItem,
+} from '../../lib/hooks/useRecommendations';
+import {providerManager} from '../../lib/services/ProviderManager';
 import {useArtworkShape} from '../../lib/hooks/useHomePageData';
 import {useInfoAccent} from '../../lib/hooks/useInfoAccent';
 import type {EpisodeLink, Link} from '../../lib/providers/types';
 import {settingsStorage} from '../../lib/storage';
-import {createFollowedShowId} from '../../lib/storage/FollowedShowsStorage';
 import useContentStore from '../../lib/zustand/contentStore';
-import useFollowedShowsStore from '../../lib/zustand/followedShowsStore';
 import useWatchListStore from '../../lib/zustand/watchListStore';
 import {M3PaletteContext, useM3Colors} from '../../theme/M3PaletteContext';
 import type {MaterialColors} from '../../theme/colors';
 import {buildDetailPalette} from '../../theme/detailPalette';
+import {getThemeFromColors} from '../../theme/tokens';
 import ContentOverview from './components/ContentOverview';
+import RecommendedTab from './components/RecommendedTab';
 import InfoStoryModal from './components/InfoStoryModal';
 import LibraryCollectionDialog from '../../components/library/LibraryCollectionDialog';
-import FollowShowDialog from '../../components/FollowShowDialog';
 import ProviderMetadataDialog from '../../components/metadata/ProviderMetadataDialog';
 import LocalMetadataDialog from '../../components/metadata/LocalMetadataDialog';
 import InfoSkeleton from './components/InfoSkeleton';
 import StatusBarScrim from '../../components/ui/StatusBarScrim';
-import {TVFocusGuide} from '../../components/tv';
+import {TVFocusable, TVFocusGuide} from '../../components/tv';
 import {isTV} from '../../lib/tv';
 import useTVNavigationStore from '../../lib/zustand/tvNavigationStore';
 import {useFloatingTabBarInset} from '../../components/navigation/FloatingTabBarInsetContext';
@@ -79,6 +85,7 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
   const {
     info,
     meta,
+    metadataSource,
     isLoading,
     isMetaLoading,
     isSynopsisLoading,
@@ -90,12 +97,7 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
     state.watchList.some(item => item.link === route.params.link),
   );
   const inLibrary = localTitle ? localTitle.inLibrary !== false : remoteInLibrary;
-  const followShowId = createFollowedShowId(providerValue, route.params.link);
-  const isFollowing = useFollowedShowsStore(state =>
-    state.shows.some(item => item.id === followShowId),
-  );
   const [collectionPickerVisible, setCollectionPickerVisible] = useState(false);
-  const [followDialogVisible, setFollowDialogVisible] = useState(false);
   const [activeSeasonIndex, setActiveSeasonIndex] = useState(0);
   const [activeSeasonEpisodes, setActiveSeasonEpisodes] = useState<
     EpisodeLink[]
@@ -103,6 +105,8 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
   const [metadataMenuVisible, setMetadataMenuVisible] = useState(false);
   const [readMore, setReadMore] = useState(false);
   const [storyVisible, setStoryVisible] = useState(false);
+  const [activeTab, setActiveTab] = useState<'sources' | 'recommended'>('sources');
+  const [resolvingRecId, setResolvingRecId] = useState<string | null>(null);
   const screenFocused = useIsFocused();
   const backButtonRef = useRef<View>(null);
   const registerBackFocus = useCallback(() => {
@@ -141,9 +145,14 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
   const [isAtTop, setIsAtTop] = useState(true);
   const [statusBarScrimVisible, setStatusBarScrimVisible] = useState(false);
   const dynamicInfoAccentEnabled = settingsStorage.isDynamicInfoAccentEnabled();
+  const usingProviderMetadata = metadataSource === 'provider';
   const {accent: imageAccent, ready: initialAccentReady} = useInfoAccent({
     poster: route.params.poster,
-    background: isMetaLoading ? undefined : meta?.background || info?.image,
+    background: isMetaLoading
+      ? undefined
+      : (!usingProviderMetadata
+          ? meta?.background || meta?.poster
+          : undefined) || info?.image,
     pageKey: JSON.stringify([providerValue, route.params.link]),
     enabled: dynamicInfoAccentEnabled,
   });
@@ -154,20 +163,49 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
     [installedProviders, providerValue],
   );
 
-  const displayTitle = meta?.name || info?.title;
-  const displayLogo = meta?.logo || info?.logo;
+  const displayTitle =
+    (!usingProviderMetadata ? meta?.name : undefined) || info?.title;
+  const displayLogo =
+    (!usingProviderMetadata ? meta?.logo : undefined) || info?.logo;
   const synopsis =
-    meta?.description || info?.synopsis || 'No synopsis available';
+    (!usingProviderMetadata ? meta?.description : undefined) ||
+    info?.synopsis ||
+    'No synopsis available';
   const posterImage =
+    (!usingProviderMetadata ? meta?.poster : undefined) ||
     info?.poster ||
-    meta?.poster ||
     route.params.poster ||
     info?.image ||
     'https://placehold.jp/24/0D0F14/F5F3EE/500x750.png?text=AAK';
   const backgroundImage =
-    meta?.background ||
+    (!usingProviderMetadata ? meta?.background || meta?.poster : undefined) ||
     info?.image ||
     'https://placehold.jp/24/0D0F14/F5F3EE/900x1200.png?text=AAK';
+  const storyImdbId =
+    info?.imdbId || (!usingProviderMetadata ? (meta as any)?.imdb_id : undefined);
+  const {data: recommendations = [], isLoading: isRecommendationsLoading} =
+    useRecommendations({
+      enabled: Boolean(info),
+      title: displayTitle,
+      imdbId: storyImdbId,
+      tmdbId: info?.tmdbId,
+      mediaType: meta?.type || info?.type,
+      genres: meta?.genres,
+      cast: Array.isArray((meta as any)?.cast) ? (meta as any).cast : undefined,
+      directors: Array.isArray((meta as any)?.director)
+        ? (meta as any).director
+        : undefined,
+      year: meta?.year,
+    });
+  const metadataSourceLabel = localTitle
+    ? undefined
+    : metadataSource === 'provider'
+      ? 'Provider'
+      : metadataSource === 'imdb-manual'
+        ? 'IMDb · Edited'
+        : metadataSource === 'imdb'
+          ? 'IMDb'
+          : undefined;
   // Posters and small images are blurred behind the page, with the sharp
   // poster shown in the header instead of stretched across it.
   const {ready: backdropReady, posterLike: backdropPosterLike, aspectRatio: backdropAspectRatio} =
@@ -186,12 +224,13 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
     }, [navigation]),
   );
 
+  const {colorScheme, isDark} = getThemeFromColors(colors);
   const detailColors = useMemo<MaterialColors>(
-    () => (imageAccent ? buildDetailPalette(colors, imageAccent) : colors),
-    [colors, imageAccent],
+    () => (imageAccent ? buildDetailPalette(colors, imageAccent, colorScheme) : colors),
+    [colorScheme, colors, imageAccent],
   );
+  const {glass: detailGlass} = getThemeFromColors(detailColors);
 
-  const webUrl = info?.webUrl?.trim();
   const linkList = info?.linkList;
   const filteredLinkList = useMemo(() => {
     if (!linkList) {
@@ -277,12 +316,6 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
     [],
   );
 
-  const openFollowedShowsSettings = useCallback(() => {
-    searchNavigation.navigate('SettingsStack', {
-      screen: 'FollowedShows',
-    } as never);
-  }, [searchNavigation]);
-
   const searchTitle = useCallback(() => {
     if (!displayTitle) {
       return;
@@ -293,22 +326,53 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
     } as never);
   }, [displayTitle, searchNavigation]);
 
-  const handleOpenWeb = useCallback(() => {
-    if (!webUrl) {
-      return;
-    }
-    if (settingsStorage.isSkipInAppWebview()) {
-      if (!isSafeExternalUrl(webUrl)) {
-        ToastAndroid.show('Unsupported link', ToastAndroid.SHORT);
+  const handleOpenRecommendation = useCallback(
+    async (item: RecommendedTitleItem) => {
+      if (resolvingRecId) return;
+      if (!providerValue || providerValue === 'local') {
+        searchNavigation.navigate('SearchStack', {
+          screen: 'SearchResults',
+          params: {filter: item.title},
+        } as never);
         return;
       }
-      Linking.openURL(webUrl).catch(() => {
-        ToastAndroid.show('Failed to open browser', ToastAndroid.SHORT);
-      });
-    } else {
-      navigation.navigate('Webview', {link: webUrl});
-    }
-  }, [navigation, webUrl]);
+
+      setResolvingRecId(item.id);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2400);
+      try {
+        const posts = await providerManager.getSearchPosts({
+          searchQuery: item.title,
+          page: 1,
+          providerValue,
+          signal: controller.signal,
+        });
+        const targetKey = normalizeTitleKey(item.title);
+        const exactMatch = (posts ?? []).find(
+          post => normalizeTitleKey(post?.title) === targetKey && post?.link,
+        );
+        if (exactMatch?.link) {
+          navigation.push('Info', {
+            link: exactMatch.link,
+            provider: providerValue,
+            poster: exactMatch.image || item.poster,
+          });
+          return;
+        }
+      } catch {
+        // Fall through to multi-provider search when current provider doesn't respond in time.
+      } finally {
+        clearTimeout(timeoutId);
+        setResolvingRecId(null);
+      }
+
+      searchNavigation.navigate('SearchStack', {
+        screen: 'SearchResults',
+        params: {filter: item.title},
+      } as never);
+    },
+    [navigation, providerValue, resolvingRecId, searchNavigation],
+  );
 
   if (error && !info) {
     const downloads = useDownloadsStore.getState().downloads;
@@ -352,7 +416,7 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
           justifyContent: 'center',
           padding: 24,
         }}>
-        <StatusBar style="light" />
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         <AppText
           role="headlineSmallEmphasized"
           style={{color: colors.error, textAlign: 'center'}}>
@@ -388,8 +452,9 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
     !info || (dynamicInfoAccentEnabled && !initialAccentReady);
   if (isContentLoading) {
     return (
-      <View style={{backgroundColor: '#000000', flex: 1}}>
-        <StatusBar style="light" />
+      <View style={{backgroundColor: colors.background, flex: 1}}>
+        <AmbientBackdrop overridePrimary={imageAccent} />
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         <InfoSkeleton onBack={navigation.goBack} />
       </View>
     );
@@ -399,31 +464,9 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
     <QueryErrorBoundary>
       <M3PaletteContext.Provider value={detailColors}>
         <View style={{backgroundColor: detailColors.background, flex: 1}}>
-          <View
-            pointerEvents="none"
-            style={{
-              height: 340,
-              left: 0,
-              position: 'absolute',
-              right: 0,
-              top: 0,
-            }}>
-            {backdropReady ? (
-              <Image
-                source={{uri: backgroundImage}}
-                resizeMode="cover"
-                resizeMethod="resize"
-                blurRadius={backdropPosterLike ? 18 : 0}
-                style={{
-                  height: 340,
-                  opacity: backdropPosterLike ? 0.75 : 1,
-                  width: '100%',
-                }}
-              />
-            ) : null}
-          </View>
+          <AmbientBackdrop overridePrimary={imageAccent} />
           <StatusBarScrim visible={statusBarScrimVisible} />
-          <StatusBar style="light" />
+          <StatusBar style={isDark || (screenFocused && !statusBarScrimVisible) ? 'light' : 'dark'} />
           <TVFocusGuide autoFocus={true} trapFocusDown={true} trapFocusRight={true} style={{flex: 1}}>
           <ScreenOverlayHost>
           <FlatList
@@ -435,29 +478,25 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
               <>
                 <ContentOverview
                   backgroundImage={backgroundImage}
+                  backdropReady={backdropReady}
+                  backdropPosterLike={backdropPosterLike}
                   headerPoster={backdropPosterLike ? backgroundImage : undefined}
                   headerPosterAspectRatio={backdropAspectRatio}
                   genres={meta?.genres}
                   inLibrary={inLibrary}
-                  isFollowing={isFollowing}
                   isLoading={isLoading && !info}
                   logo={displayLogo}
+                  metadataSourceLabel={metadataSourceLabel}
                   onBack={navigation.goBack}
-                  onFollowShow={
-                    !localTitle && filteredLinkList.length > 0
-                      ? () => setFollowDialogVisible(true)
-                      : undefined
-                  }
                   onOpenMenu={() => setMetadataMenuVisible(true)}
                   backButtonRef={backButtonRef}
                   onBackButtonLayout={registerBackFocus}
                   onOpenStory={
-                    info?.tmdbId || info?.imdbId
+                    info?.tmdbId || storyImdbId
                       ? () => setStoryVisible(true)
                       : undefined
                   }
                   exploreRef={exploreRef}
-                  onOpenWeb={webUrl ? handleOpenWeb : undefined}
                   onSearchTitle={searchTitle}
                   onToggleLibrary={toggleLibrary}
                   onToggleSynopsis={() => setReadMore(value => !value)}
@@ -469,16 +508,102 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
                   synopsisLoading={isSynopsisLoading}
                   tags={info?.tags}
                   title={displayTitle}
-                  trailerUrl={info?.trailerUrl?.trim()}
                   year={meta?.year}
                 />
                 <View
                   style={{
-                    backgroundColor: detailColors.background,
+                    backgroundColor: 'transparent',
                     paddingHorizontal: 18,
-                    paddingTop: 24,
+                    paddingTop: 18,
                   }}>
-                  {isLoading && !info ? (
+                  <View
+                    style={{
+                      backgroundColor: detailGlass.fill,
+                      borderColor: detailGlass.border,
+                      borderRadius: 16,
+                      borderWidth: StyleSheet.hairlineWidth,
+                      flexDirection: 'row',
+                      marginBottom: 18,
+                      padding: 4,
+                    }}>
+                    {([
+                      {
+                        key: 'sources' as const,
+                        label: localTitle
+                          ? 'Files & Episodes'
+                          : /movie/i.test(info?.type || '')
+                            ? 'Sources'
+                            : 'Sources & Episodes',
+                      },
+                      {
+                        key: 'recommended' as const,
+                        label:
+                          recommendations.length > 0
+                            ? `Recommended (${recommendations.length})`
+                            : 'Recommended',
+                      },
+                    ] as const).map(tab => {
+                      const active = activeTab === tab.key;
+                      const tabStyle = {
+                        alignItems: 'center' as const,
+                        backgroundColor: active
+                          ? detailColors.primary
+                          : 'transparent',
+                        borderRadius: 12,
+                        flex: 1,
+                        justifyContent: 'center' as const,
+                        paddingHorizontal: 10,
+                        paddingVertical: 9,
+                      };
+                      const labelEl = (
+                        <AppText
+                          role="labelMediumEmphasized"
+                          numberOfLines={1}
+                          style={{
+                            color: active
+                              ? detailColors.onPrimary
+                              : detailColors.onSurfaceVariant,
+                            fontWeight: active ? '700' : '600',
+                          }}>
+                          {tab.label}
+                        </AppText>
+                      );
+                      if (isTV) {
+                        return (
+                          <TVFocusable
+                            key={tab.key}
+                            accessibilityRole="tab"
+                            accessibilityState={{selected: active}}
+                            borderRadius={12}
+                            onPress={() => setActiveTab(tab.key)}
+                            style={tabStyle}>
+                            {labelEl}
+                          </TVFocusable>
+                        );
+                      }
+                      return (
+                        <TouchableOpacity
+                          key={tab.key}
+                          activeOpacity={0.78}
+                          accessibilityRole="tab"
+                          accessibilityState={{selected: active}}
+                          onPress={() => setActiveTab(tab.key)}
+                          style={tabStyle}>
+                          {labelEl}
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
+                  {activeTab === 'recommended' ? (
+                    <RecommendedTab
+                      items={recommendations}
+                      isLoading={isRecommendationsLoading}
+                      resolvingId={resolvingRecId}
+                      sourceGenres={meta?.genres}
+                      onPressItem={handleOpenRecommendation}
+                    />
+                  ) : isLoading && !info ? (
                     <View style={{gap: 12}}>
                       <SkeletonLoader show height={28} width={120} />
                       <SkeletonLoader show height={72} width="100%" />
@@ -498,7 +623,7 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
                       }}
                       type={info?.type || 'series'}
                       metaTitle={displayTitle}
-                      imdbId={info?.imdbId}
+                      imdbId={storyImdbId}
                       synopsis={synopsis}
                       routeParams={route.params}
                       quickDownload={info?.quickDownload}
@@ -511,7 +636,7 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
             ListFooterComponent={
               <View
                 style={{
-                  backgroundColor: detailColors.background,
+                  backgroundColor: 'transparent',
                   height: 110 + floatingTabBarInset,
                 }}
               />
@@ -535,7 +660,7 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
             fallbackBackdrop={backgroundImage}
             fallbackOverview={synopsis}
             fallbackTitle={displayTitle}
-            imdbId={info?.imdbId}
+            imdbId={storyImdbId}
             onClose={closeStory}
             tmdbId={info?.tmdbId}
             type={info?.type}
@@ -566,21 +691,6 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
             link={route.params.link}
             onSearchTitle={searchTitle}
           />}
-          {!localTitle && filteredLinkList.length > 0 && (
-            <FollowShowDialog
-              visible={followDialogVisible}
-              onClose={() => setFollowDialogVisible(false)}
-              link={route.params.link}
-              provider={providerValue}
-              providerName={contentProviderName}
-              title={displayTitle || 'Unknown title'}
-              poster={posterImage}
-              seasons={filteredLinkList}
-              activeSeasonIndex={activeSeasonIndex}
-              activeSeasonEpisodes={activeSeasonEpisodes}
-              onOpenSettings={openFollowedShowsSettings}
-            />
-          )}
         </View>
       </M3PaletteContext.Provider>
     </QueryErrorBoundary>

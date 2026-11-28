@@ -16,7 +16,7 @@ import Button from '../components/ui/Button';
 import {TVFocusGuide, TVFocusable} from '../components/tv';
 import {isTV} from '../lib/tv';
 import {useM3Colors} from '../theme/M3PaletteContext';
-import {AAK_GLASS} from '../theme/tokens';
+import {getThemeFromColors} from '../theme/tokens';
 import {runProviderSearches} from '../lib/search/runProviderSearches';
 import type {ProviderExtension} from '../lib/storage/extensionStorage';
 import {useFloatingTabBarInset} from '../components/navigation/FloatingTabBarInsetContext';
@@ -44,6 +44,7 @@ const activeFirst = (providers: ProviderExtension[]) => {
 const SearchResults = ({route, navigation}: Props): React.ReactElement => {
   const holdPreviewActive = useTitlePreviewStore(state => state.activePreview?.dismissOnRelease === true);
   const colors = useM3Colors();
+  const {glass} = getThemeFromColors(colors);
   const floatingTabBarInset = useFloatingTabBarInset();
   const storeProviders = useVisibleInstalledProviders();
   // Reordering providers in the drawer makes a new array with the same
@@ -239,7 +240,7 @@ const SearchResults = ({route, navigation}: Props): React.ReactElement => {
   const emptyCount = emptyResults.length + failed.length;
 
   return (
-    <ScreenSafeArea className="h-full w-full bg-m3-background">
+    <ScreenSafeArea className="h-full w-full bg-transparent">
       <ScrollView scrollEnabled={!holdPreviewActive} showsVerticalScrollIndicator={false}>
         <View className="mt-6 px-4 flex flex-row items-center gap-x-3">
           {isTV ? (
@@ -333,7 +334,7 @@ const SearchResults = ({route, navigation}: Props): React.ReactElement => {
                 borderRadius: 16,
                 backgroundColor: colors.surfaceContainer,
                 borderWidth: 1,
-                borderColor: AAK_GLASS.border,
+                borderColor: glass.border,
                 flexDirection: 'row',
                 alignItems: 'center',
                 gap: 12,
@@ -356,7 +357,7 @@ const SearchResults = ({route, navigation}: Props): React.ReactElement => {
             style={{
               alignItems: 'center',
               backgroundColor: colors.surfaceContainerLow,
-              borderColor: AAK_GLASS.border,
+              borderColor: glass.border,
               borderRadius: 24,
               borderWidth: 1,
               justifyContent: 'center',

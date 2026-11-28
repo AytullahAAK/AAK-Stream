@@ -4,6 +4,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import useLocalContentStore from '../../../lib/zustand/localContentStore';
 import {useM3Colors} from '../../../theme/M3PaletteContext';
+import {getThemeFromColors} from '../../../theme/tokens';
 import {isTV} from '../../../lib/tv';
 import {TVFocusable, TVFocusGuide} from '../../../components/tv';
 import AppText from '../../../components/ui/Text';
@@ -22,6 +23,7 @@ export default function ImportedFileDetails({
   onBack: () => void;
 }) {
   const colors = useM3Colors();
+  const {isDark} = getThemeFromColors(colors);
   const insets = useSafeAreaInsets();
   const title = useLocalContentStore(state =>
     state.titles.find(item => item.id === id),
@@ -36,8 +38,12 @@ export default function ImportedFileDetails({
       <TVFocusGuide
         autoFocus
         trapFocusRight
-        style={{flex: 1, backgroundColor: '#000000'}}>
-        <StatusBar translucent backgroundColor="transparent" />
+        style={{flex: 1, backgroundColor: 'transparent'}}>
+        <StatusBar
+          translucent
+          backgroundColor="transparent"
+          barStyle={isDark ? 'light-content' : 'dark-content'}
+        />
         <ScreenOverlayHost>
           <ScrollView
             contentContainerStyle={{
@@ -81,8 +87,12 @@ export default function ImportedFileDetails({
     <TVFocusGuide
       autoFocus
       trapFocusRight
-      style={{flex: 1, backgroundColor: '#000000'}}>
-      <StatusBar translucent backgroundColor="transparent" />
+      style={{flex: 1, backgroundColor: 'transparent'}}>
+      <StatusBar
+        translucent
+        backgroundColor="transparent"
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+      />
       <ScreenOverlayHost>
         <ScrollView
           showsVerticalScrollIndicator={false}
@@ -105,7 +115,9 @@ export default function ImportedFileDetails({
             }
             onBack={onBack}
           />
-          <View className={`bg-black px-5 pb-6 ${synopsis ? '' : 'pt-3'}`}>
+          <View
+            className={`px-5 pb-6 ${synopsis ? '' : 'pt-3'}`}
+            style={{backgroundColor: 'transparent'}}>
             <LocalSeasonList
               title={title}
               onEditMetadata={() => setEditingMetadata(true)}

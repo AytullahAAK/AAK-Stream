@@ -16,6 +16,7 @@ import SettingsSliderRow from '../../components/ui/SettingsSliderRow';
 import SettingsSection from '../../components/ui/SettingsSection';
 import AppText from '../../components/ui/Text';
 import {useM3Colors} from '../../theme/M3PaletteContext';
+import {getThemeFromColors} from '../../theme/tokens';
 import {TVFocusable, TVFocusGuide} from '../../components/tv';
 import {isTV} from '../../lib/tv';
 
@@ -78,6 +79,7 @@ const EDGE_COLOR_OPTIONS = [
 
 const SubtitlePreference = ({navigation}: any) => {
   const colors = useM3Colors();
+  const {glass} = getThemeFromColors(colors);
 
   const [fontSize, setFontSize] = useState(
     settingsStorage.getSubtitleFontSize(),
@@ -179,24 +181,24 @@ const SubtitlePreference = ({navigation}: any) => {
 
   const handleReset = () => {
     settingsStorage.setSubtitleFontSize(16);
-    settingsStorage.setSubtitleOpacity(1);
+    settingsStorage.setSubtitleOpacity(0);
     settingsStorage.setSubtitleTextOpacity(1);
     settingsStorage.setSubtitleBottomPadding(10);
     settingsStorage.setSubtitleTextColor('#FFFFFF');
     settingsStorage.setSubtitleFontFamily('default');
     settingsStorage.setSubtitleEdgeType('outline');
     settingsStorage.setSubtitleEdgeColor('#000000');
-    settingsStorage.setSubtitleOutlineWidth(2);
+    settingsStorage.setSubtitleOutlineWidth(3);
 
     setFontSize(16);
-    setOpacity(1);
+    setOpacity(0);
     setTextOpacity(1);
     setBottomElevation(10);
     setTextColor('#FFFFFF');
     setFontFamily('default');
     setEdgeType('outline');
     setEdgeColor('#000000');
-    setOutlineWidth(2);
+    setOutlineWidth(3);
   };
 
   const currentFontName =
@@ -257,7 +259,7 @@ const SubtitlePreference = ({navigation}: any) => {
         } : undefined}
         focusable={false}
         accessible={false}
-        className="h-full w-full bg-m3-background"
+        className="h-full w-full bg-transparent"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{paddingBottom: 40, paddingTop: 20}}>
         <View className="px-5">
@@ -605,7 +607,7 @@ const SubtitlePreference = ({navigation}: any) => {
           <SettingsSection title="System">
             <SettingsRow
               title="Reset to defaults"
-              description="Font 16, White, Outline 2px, 100% text and background opacity, Elevation 10"
+              description="Font 16, White, Outline 3px, 100% text and 0% background opacity, Elevation 10"
               icon="restore"
               divider={false}
               onPress={handleReset}
@@ -622,7 +624,8 @@ const SubtitlePreference = ({navigation}: any) => {
           <Pressable
             focusable={false}
             accessible={false}
-            className="flex-1 justify-center items-center bg-black/60 px-5"
+            className="flex-1 justify-center items-center px-5"
+            style={{backgroundColor: glass.backdrop}}
             onPress={() => setFontModalVisible(false)}>
             <TVFocusGuide autoFocus={true} trapFocusRight={true}>
               <Pressable
@@ -689,7 +692,8 @@ const SubtitlePreference = ({navigation}: any) => {
           <Pressable
             focusable={false}
             accessible={false}
-            className="flex-1 justify-center items-center bg-black/60 px-5"
+            className="flex-1 justify-center items-center px-5"
+            style={{backgroundColor: glass.backdrop}}
             onPress={() => setColorModalVisible(false)}>
             <TVFocusGuide autoFocus={true} trapFocusRight={true}>
               <Pressable
@@ -731,7 +735,7 @@ const SubtitlePreference = ({navigation}: any) => {
                             borderRadius: 11,
                             backgroundColor: opt.color,
                             borderWidth: 1.5,
-                            borderColor: 'rgba(255,255,255,0.4)',
+                            borderColor: colors.outlineVariant,
                           }}
                         />
                         <AppText
@@ -768,7 +772,8 @@ const SubtitlePreference = ({navigation}: any) => {
           <Pressable
             focusable={false}
             accessible={false}
-            className="flex-1 justify-center items-center bg-black/60 px-5"
+            className="flex-1 justify-center items-center px-5"
+            style={{backgroundColor: glass.backdrop}}
             onPress={() => setEdgeModalVisible(false)}>
             <TVFocusGuide autoFocus={true} trapFocusRight={true}>
               <Pressable
@@ -813,7 +818,7 @@ const SubtitlePreference = ({navigation}: any) => {
                           {opt.name}
                         </AppText>
                         <AppText
-                          className="mt-0.5 text-xs text-white/50"
+                          className="mt-0.5 text-xs"
                           style={{
                             color: selected
                               ? colors.onSecondaryContainer
@@ -846,7 +851,8 @@ const SubtitlePreference = ({navigation}: any) => {
           <Pressable
             focusable={false}
             accessible={false}
-            className="flex-1 justify-center items-center bg-black/60 px-5"
+            className="flex-1 justify-center items-center px-5"
+            style={{backgroundColor: glass.backdrop}}
             onPress={() => setEdgeColorModalVisible(false)}>
             <TVFocusGuide autoFocus={true} trapFocusRight={true}>
               <Pressable
@@ -888,7 +894,7 @@ const SubtitlePreference = ({navigation}: any) => {
                             borderRadius: 11,
                             backgroundColor: opt.color,
                             borderWidth: 1.5,
-                            borderColor: 'rgba(255,255,255,0.4)',
+                            borderColor: colors.outlineVariant,
                           }}
                         />
                         <AppText

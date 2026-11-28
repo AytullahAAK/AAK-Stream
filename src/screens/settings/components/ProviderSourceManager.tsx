@@ -16,6 +16,7 @@ import {
   getPendingSourceToken,
 } from '../../../lib/services/sourceIntent';
 import {useM3Colors} from '../../../theme/M3PaletteContext';
+import {getThemeFromColors} from '../../../theme/tokens';
 import AppDialog from '../../../components/AppDialog';
 import Text from '../../../components/ui/Text';
 import {TVFocusable} from '../../../components/tv';
@@ -44,6 +45,7 @@ const ProviderSourceManager = ({
   pendingSourceRequestId,
 }: Props) => {
   const colors = useM3Colors();
+  const {glass} = getThemeFromColors(colors);
   const [sources, setSources] = useState<ProviderSource[]>([]);
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showSourcePicker, setShowSourcePicker] = useState(false);
@@ -102,6 +104,38 @@ const ProviderSourceManager = ({
     extensionStorage.setDefaultProviderSource(source.author);
     reloadSources();
     await onSourceChanged(extensionStorage.getProviderSource());
+  };
+
+  const zendaSource = useMemo(
+    () => sources.find(item => item.author.toLowerCase() === 'zenda-cross'),
+    [sources],
+  );
+  const isZendaActive =
+    Boolean(zendaSource) &&
+    defaultSource?.author?.toLowerCase() === 'zenda-cross';
+
+  const handleConnectBuiltInZendaCross = async () => {
+    setShowSourcePicker(false);
+    const builtIn =
+      (typeof createProviderSource === 'function'
+        ? createProviderSource('Zenda-Cross')
+        : undefined) || {
+        author: 'Zenda-Cross',
+        url: 'https://raw.githubusercontent.com/Zenda-Cross/vega-providers/refs/heads/main',
+        isDefault: true,
+      };
+    extensionStorage.addProviderSources(
+      zendaSource?.author || builtIn.author,
+      zendaSource?.url || builtIn.url,
+      zendaSource?.manifestUrl || builtIn.manifestUrl,
+    );
+    extensionStorage.setDefaultProviderSource(
+      zendaSource?.author || builtIn.author,
+    );
+    reloadSources();
+    await onSourceChanged(
+      extensionStorage.getProviderSource() || {...builtIn, isDefault: true},
+    );
   };
 
   // token is undefined for a public source.
@@ -193,8 +227,8 @@ const ProviderSourceManager = ({
             <View
               className="h-10 w-10 items-center justify-center"
               style={{
-                backgroundColor: '#171717',
-                borderColor: colors.outlineVariant,
+                backgroundColor: colors.surfaceContainerLowest,
+                borderColor: glass.border,
                 borderRadius: 15,
                 borderWidth: 1,
               }}>
@@ -241,15 +275,60 @@ const ProviderSourceManager = ({
             width: 64,
             alignItems: 'center',
             justifyContent: 'center',
-            backgroundColor: '#171717',
-            // TV keeps a faint resting outline; focus adds its own border.
-            borderColor: colors.outlineVariant,
+            backgroundColor: colors.surfaceContainerHigh,
+            borderColor: glass.border,
             borderRadius: 20,
-            borderWidth: isTV ? 1 : 0,
+            borderWidth: 1,
           }}>
           <MaterialCommunityIcons name="plus" size={28} color={primary} />
         </TVFocusable>
       </View>
+
+      {!isZendaActive && (
+        <TVFocusable
+          accessibilityRole="button"
+          accessibilityLabel="Connect built-in Zenda-Cross provider source"
+          onPress={handleConnectBuiltInZendaCross}
+          borderRadius={16}
+          focusScale={1.02}
+          style={{
+            alignItems: 'center',
+            backgroundColor: colors.surfaceContainerLow,
+            borderColor: glass.border,
+            borderRadius: 16,
+            borderWidth: 1,
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            marginTop: 10,
+            paddingHorizontal: 14,
+            paddingVertical: 11,
+          }}>
+          <View style={{alignItems: 'center', flex: 1, flexDirection: 'row', gap: 10}}>
+            <MaterialCommunityIcons
+              name="flash-outline"
+              size={18}
+              color={colors.primary}
+            />
+            <View style={{flex: 1}}>
+              <Text
+                role="labelLargeEmphasized"
+                style={{color: colors.onSurface}}>
+                Built-in: Zenda-Cross
+              </Text>
+              <Text
+                role="bodySmall"
+                style={{color: colors.onSurfaceVariant}}>
+                Connect official Zenda-Cross repository in one tap
+              </Text>
+            </View>
+          </View>
+          <Text
+            role="labelMediumEmphasized"
+            style={{color: colors.primary}}>
+            Connect
+          </Text>
+        </TVFocusable>
+      )}
 
       <SourcePickerModal
         visible={showSourcePicker}

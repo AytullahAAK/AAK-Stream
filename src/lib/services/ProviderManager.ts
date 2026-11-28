@@ -551,6 +551,12 @@ export class ProviderManager {
     }
   };
 
+  clearAllCaches = (): void => {
+    this.providerState.clear();
+    this.settingsSchemaCache.clear();
+    this.settingsActionModules.clear();
+  };
+
   clearProviderStorage = async (
     providerValue: string,
     sourceAuthor?: string,

@@ -3,7 +3,6 @@ import React, {useEffect, useState} from 'react';
 import {
   Keyboard,
   KeyboardAvoidingView,
-  Linking,
   Modal,
   Platform,
   Pressable,
@@ -12,9 +11,9 @@ import {
 } from 'react-native';
 import Text from '../../../components/ui/Text';
 import {TVFocusable} from '../../../components/tv';
-import {socialLinks} from '../../../lib/constants';
 import {useM3Colors} from '../../../theme/M3PaletteContext';
 import {readableOnColor} from '../../../theme/seeds';
+import {getThemeFromColors} from '../../../theme/tokens';
 import {useTVFocusBorderColor} from '../../../lib/tv/useTVFocusBorderColor';
 import {isTV} from '../../../lib/tv';
 
@@ -36,6 +35,7 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
   onAdd,
 }) => {
   const colors = useM3Colors();
+  const {glass} = getThemeFromColors(colors);
   const focusBorderColor = useTVFocusBorderColor();
   const [inputValue, setInputValue] = useState('');
   const [keyboardHeight, setKeyboardHeight] = useState(0);
@@ -154,8 +154,9 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
       onRequestClose={handleClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        className="flex-1 justify-center items-center bg-black/60 px-4"
+        className="flex-1 justify-center items-center px-4"
         style={{
+          backgroundColor: glass.backdrop,
           paddingBottom: Platform.OS === 'android' ? keyboardHeight : 0,
         }}>
         <Pressable
@@ -209,30 +210,8 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
               />
             </TVFocusable>
           </View>
-          <Text className="text-sm font-medium" style={{color: colors.onSurface}}>
+          <Text className="text-sm font-medium" style={{color: colors.onSurfaceVariant}}>
             Enter an author name, repo URL or manifest URL.
-          </Text>
-          <Text
-            className="text-sm mt-[4px]"
-            style={{color: colors.onSurfaceVariant, lineHeight: 20}}>
-            How to create provider{' '}
-            <Text
-              accessibilityRole="link"
-              style={{color: '#38BDF8', fontSize: 14, lineHeight: 20}}
-              onPress={() => Linking.openURL(socialLinks.github + '#vega-app')}>
-              here
-            </Text>
-          </Text>
-          <Text
-            className="text-sm mt-[4px]"
-            style={{color: colors.onSurfaceVariant, lineHeight: 20}}>
-            or join Discord for support{' '}
-            <Text
-              accessibilityRole="link"
-              style={{color: '#38BDF8', fontSize: 14, lineHeight: 20}}
-              onPress={() => Linking.openURL(socialLinks.discord)}>
-              Discord
-            </Text>
           </Text>
           <TextInput
             className="h-14 px-4 mt-4"

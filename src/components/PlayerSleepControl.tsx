@@ -18,6 +18,7 @@ type Props = {
   timer: SleepTimerState;
   minutesLeft: number | null;
   accentColor: string;
+  isLight?: boolean;
   onSelect: (option: SleepTimerOption) => void;
   onAdjust: (delta: number) => void;
   onTVFocus: () => void;
@@ -26,13 +27,16 @@ const roundButton = {
   width: 36,
   height: 36,
   borderRadius: 18,
-  backgroundColor: '#262626',
   alignItems: 'center' as const,
   justifyContent: 'center' as const,
 };
 
 const PlayerSleepControl = forwardRef<View, Props>(
-  ({timer, minutesLeft, accentColor, onSelect, onAdjust, onTVFocus}, ref) => {
+  ({timer, minutesLeft, accentColor, isLight = false, onSelect, onAdjust, onTVFocus}, ref) => {
+    const primaryText = isLight ? '#1D1B18' : '#F5F3EE';
+    const mutedText = isLight ? 'rgba(29,27,24,0.58)' : 'rgba(245,243,238,0.68)';
+    const pillBg = isLight ? 'rgba(29,27,24,0.07)' : 'rgba(255,255,255,0.08)';
+    const selectedPillBg = isLight ? 'rgba(29,27,24,0.14)' : 'rgba(255,255,255,0.16)';
     const hostTheme = useM3HostTheme();
     const [draft, setDraft] = useState(minutesLeft ?? 0);
     const draftRef = useRef(draft);
@@ -56,7 +60,7 @@ const PlayerSleepControl = forwardRef<View, Props>(
         contentContainerStyle={{paddingHorizontal: 8, paddingBottom: 8}}>
         <Text
           style={{
-            color: 'white',
+            color: primaryText,
             fontSize: 15,
             fontWeight: '700',
             textAlign: 'center',
@@ -67,7 +71,7 @@ const PlayerSleepControl = forwardRef<View, Props>(
         <Text
           accessibilityLiveRegion="polite"
           style={{
-            color: 'white',
+            color: primaryText,
             fontSize: 19,
             fontWeight: '700',
             textAlign: 'center',
@@ -96,11 +100,11 @@ const PlayerSleepControl = forwardRef<View, Props>(
             onPress={() => onAdjust(-5)}
             borderRadius={18}
             focusBorderColor={accentColor}
-            style={roundButton}>
+            style={[roundButton, {backgroundColor: pillBg}]}>
             <MaterialCommunityIcons
               name="minus"
               size={22}
-              color={draft === 0 ? '#777777' : 'white'}
+              color={draft === 0 ? mutedText : primaryText}
             />
           </TVFocusable>
           <View style={{flex: 1}}>
@@ -155,17 +159,17 @@ const PlayerSleepControl = forwardRef<View, Props>(
             onPress={() => onAdjust(5)}
             borderRadius={18}
             focusBorderColor={accentColor}
-            style={roundButton}>
+            style={[roundButton, {backgroundColor: pillBg}]}>
             <MaterialCommunityIcons
               name="plus"
               size={22}
-              color={draft >= MAX_SLEEP_MINUTES ? '#777777' : 'white'}
+              color={draft >= MAX_SLEEP_MINUTES ? mutedText : primaryText}
             />
           </TVFocusable>
         </View>
         <Text
           style={{
-            color: '#bbbbbb',
+            color: mutedText,
             textAlign: 'center',
             fontSize: 12,
             marginBottom: 6,
@@ -198,13 +202,15 @@ const PlayerSleepControl = forwardRef<View, Props>(
                   paddingHorizontal: 10,
                   paddingVertical: 4,
                   borderRadius: 18,
-                  backgroundColor: selected ? '#444444' : '#262626',
+                  backgroundColor: selected ? selectedPillBg : pillBg,
+                  borderWidth: 1,
+                  borderColor: selected ? accentColor : 'transparent',
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}>
                 <Text
                   style={{
-                    color: selected ? accentColor : 'white',
+                    color: selected ? accentColor : primaryText,
                     fontSize: 13,
                     fontWeight: '700',
                   }}>

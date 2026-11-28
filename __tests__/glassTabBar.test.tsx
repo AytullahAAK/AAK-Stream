@@ -195,7 +195,7 @@ jest.mock('../src/theme/M3PaletteContext', () => ({
     surfaceContainerHigh: '#222222',
     secondaryContainer: '#333333',
     onSecondaryContainer: '#eeeeee',
-    onSurface: '#ffffff',
+    onSurface: '#FFFFFF',
     onSurfaceVariant: '#aaaaaa',
     outlineVariant: '#444444',
     primary: '#ff8888',

@@ -22,34 +22,64 @@ interface NavigationPreferencesState {
 
 const useNavigationPreferencesStore = create<NavigationPreferencesState>(
   set => ({
-    glassTabBar: settingsStorage.isGlassTabBarEnabled(),
+    glassTabBar:
+      typeof settingsStorage?.isGlassTabBarEnabled === 'function'
+        ? settingsStorage.isGlassTabBarEnabled()
+        : true,
     setGlassTabBar: enabled => {
-      settingsStorage.setGlassTabBarEnabled(enabled);
+      if (typeof settingsStorage?.setGlassTabBarEnabled === 'function') {
+        settingsStorage.setGlassTabBarEnabled(enabled);
+      }
       set({glassTabBar: enabled});
     },
-    hideGlassTabBarInSubpages: settingsStorage.hideGlassTabBarInSubpages(),
+    hideGlassTabBarInSubpages:
+      typeof settingsStorage?.hideGlassTabBarInSubpages === 'function'
+        ? settingsStorage.hideGlassTabBarInSubpages()
+        : false,
     setHideGlassTabBarInSubpages: hide => {
-      settingsStorage.setHideGlassTabBarInSubpages(hide);
+      if (typeof settingsStorage?.setHideGlassTabBarInSubpages === 'function') {
+        settingsStorage.setHideGlassTabBarInSubpages(hide);
+      }
       set({hideGlassTabBarInSubpages: hide});
     },
-    hideDownloadsTab: settingsStorage.hideDownloadsTab(),
+    hideDownloadsTab:
+      typeof settingsStorage?.hideDownloadsTab === 'function'
+        ? settingsStorage.hideDownloadsTab()
+        : false,
     setHideDownloadsTab: hide => {
-      settingsStorage.setHideDownloadsTab(hide);
+      if (typeof settingsStorage?.setHideDownloadsTab === 'function') {
+        settingsStorage.setHideDownloadsTab(hide);
+      }
       set({hideDownloadsTab: hide});
     },
-    showContinueWatching: settingsStorage.showContinueWatching(),
+    showContinueWatching:
+      typeof settingsStorage?.showContinueWatching === 'function'
+        ? settingsStorage.showContinueWatching()
+        : true,
     setShowContinueWatching: show => {
-      settingsStorage.setShowContinueWatching(show);
+      if (typeof settingsStorage?.setShowContinueWatching === 'function') {
+        settingsStorage.setShowContinueWatching(show);
+      }
       set({showContinueWatching: show});
     },
-    showHeroLibraryButton: settingsStorage.showHeroLibraryButton(),
-    hideAdultProviders: settingsStorage.hideAdultProviders(),
+    showHeroLibraryButton:
+      typeof settingsStorage?.showHeroLibraryButton === 'function'
+        ? settingsStorage.showHeroLibraryButton()
+        : true,
+    hideAdultProviders:
+      typeof settingsStorage?.hideAdultProviders === 'function'
+        ? settingsStorage.hideAdultProviders()
+        : false,
     setHideAdultProviders: hide => {
-      settingsStorage.setHideAdultProviders(hide);
+      if (typeof settingsStorage?.setHideAdultProviders === 'function') {
+        settingsStorage.setHideAdultProviders(hide);
+      }
       set({hideAdultProviders: hide});
     },
     setShowHeroLibraryButton: show => {
-      settingsStorage.setShowHeroLibraryButton(show);
+      if (typeof settingsStorage?.setShowHeroLibraryButton === 'function') {
+        settingsStorage.setShowHeroLibraryButton(show);
+      }
       set({showHeroLibraryButton: show});
     },
     holdPreviewEnabled:

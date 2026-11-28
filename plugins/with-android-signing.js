@@ -24,58 +24,92 @@ module.exports = function withAndroidSigning(config) {
 
       // Create signing gradle that extends signingConfigs during android block
       const signingContent = `// Auto-applied by with-android-signing config plugin
+def envStoreFile = System.getenv('MYAPP_UPLOAD_STORE_FILE')?.trim()
+def envStorePassword = System.getenv('MYAPP_UPLOAD_STORE_PASSWORD')
+def envKeyAlias = System.getenv('MYAPP_UPLOAD_KEY_ALIAS')?.trim()
+def envKeyPassword = System.getenv('MYAPP_UPLOAD_KEY_PASSWORD')
+
+def signingEnvStatus = [
+    MYAPP_UPLOAD_STORE_FILE    : (envStoreFile != null && !envStoreFile.isEmpty()),
+    MYAPP_UPLOAD_STORE_PASSWORD: (envStorePassword != null && !envStorePassword.isEmpty()),
+    MYAPP_UPLOAD_KEY_ALIAS     : (envKeyAlias != null && !envKeyAlias.isEmpty()),
+    MYAPP_UPLOAD_KEY_PASSWORD  : (envKeyPassword != null && !envKeyPassword.isEmpty()),
+]
+def hasAnySigningEnv = signingEnvStatus.values().any { it }
+def hasAllSigningEnv = signingEnvStatus.values().every { it }
+def resolvedStoreFile = envStoreFile ? file(envStoreFile) : null
+def hasValidLocalReleaseKeystore = hasAllSigningEnv && resolvedStoreFile != null && resolvedStoreFile.isFile()
+
 android {
     signingConfigs {
         release {
-            def envStoreFile = System.getenv('MYAPP_UPLOAD_STORE_FILE')
-            def envStorePassword = System.getenv('MYAPP_UPLOAD_STORE_PASSWORD')
-            def envKeyAlias = System.getenv('MYAPP_UPLOAD_KEY_ALIAS')
-            def envKeyPassword = System.getenv('MYAPP_UPLOAD_KEY_PASSWORD')
-            
-            if (envStoreFile && envStorePassword && envKeyAlias && envKeyPassword) {
-                def keystoreFile = file(envStoreFile)
-                println "Keystore file path: \${envStoreFile}"
-                println "Keystore file exists: \${keystoreFile.exists()}"
-                
-                if (keystoreFile.exists()) {
-                    storeFile keystoreFile
-                    storePassword envStorePassword
-                    keyAlias envKeyAlias
-                    keyPassword envKeyPassword
-                    println "Release signing config configured successfully"
-                } else {
-                    println "Keystore file not found: \${envStoreFile}"
-                }
-            } else {
-                println "Missing signing environment variables:"
-                println "  MYAPP_UPLOAD_STORE_FILE: \${envStoreFile}"
-                println "  MYAPP_UPLOAD_STORE_PASSWORD: \${envStorePassword ? '***' : 'null'}"
-                println "  MYAPP_UPLOAD_KEY_ALIAS: \${envKeyAlias}"
-                println "  MYAPP_UPLOAD_KEY_PASSWORD: \${envKeyPassword ? '***' : 'null'}"
+            if (hasValidLocalReleaseKeystore) {
+                storeFile resolvedStoreFile
+                storePassword envStorePassword
+                keyAlias envKeyAlias
+                keyPassword envKeyPassword
+                println "Release signing config configured cleanly (\${resolvedStoreFile.name})"
             }
         }
     }
 }
 
-// Use afterEvaluate to forcefully override the release signing config
 afterEvaluate {
     def releaseSigningConfig = android.signingConfigs.release
-    println "🔧 Final signing config check:"
-    println "  Release signingConfig storeFile: \${releaseSigningConfig.storeFile}"
-    println "  Current release buildType signingConfig: \${android.buildTypes.release.signingConfig?.name}"
-    
-    if (releaseSigningConfig.storeFile && releaseSigningConfig.storeFile.exists()) {
-        // Force override the signing config
+    def hasInjectedSigning = project.hasProperty('android.injected.signing.store.file') &&
+        file(project.property('android.injected.signing.store.file')).isFile()
+
+    if (hasValidLocalReleaseKeystore) {
         android.buildTypes.release.signingConfig = releaseSigningConfig
-        println "✅ Applied release signing config: \${releaseSigningConfig.storeFile.absolutePath}"
-        println "  Final release buildType signingConfig: \${android.buildTypes.release.signingConfig?.name}"
-    } else {
-        println "❌ Release signing config not applied, using debug keystore"
-        if (releaseSigningConfig.storeFile) {
-            println "   Keystore file does not exist: \${releaseSigningConfig.storeFile.absolutePath}"
-        } else {
-            println "   No keystore file configured"
+    } else if (hasInjectedSigning) {
+        println "Release signing configured via injected Gradle signing properties."
+    } else if (hasAnySigningEnv) {
+        def missingVars = signingEnvStatus.findAll { !it.value }.keySet()
+        if (!missingVars.isEmpty()) {
+            println "Release signing incomplete; missing: \${missingVars.join(', ')} (debug keystore fallback disabled)."
+        } else if (resolvedStoreFile != null && !resolvedStoreFile.isFile()) {
+            println "Release signing keystore file not found at \${resolvedStoreFile.path} (debug keystore fallback disabled)."
         }
+    } else {
+        println "Release signing credentials not set; distributable Release packaging will fail (debug keystore fallback disabled)."
+    }
+}
+
+gradle.taskGraph.whenReady { graph ->
+    def releasePackagingTaskNames = [
+        'assembleRelease',
+        'packageRelease',
+        'bundleRelease',
+        'packageReleaseBundle',
+        'signReleaseBundle',
+        'validateSigningRelease',
+    ] as Set
+    boolean buildingDistributableRelease = graph.allTasks.any { task ->
+        task.project.path == project.path && task.name in releasePackagingTaskNames
+    }
+    if (!buildingDistributableRelease) {
+        return
+    }
+    def releaseSigningConfig = android.signingConfigs.release
+    def hasInjectedSigning = project.hasProperty('android.injected.signing.store.file') &&
+        file(project.property('android.injected.signing.store.file')).isFile()
+    def hasConfiguredReleaseSigning =
+        (releaseSigningConfig.storeFile != null && releaseSigningConfig.storeFile.isFile()) ||
+        hasInjectedSigning
+    if (!hasConfiguredReleaseSigning) {
+        def details = []
+        def missingVars = signingEnvStatus.findAll { !it.value }.keySet()
+        if (!missingVars.isEmpty()) {
+            details << "Missing environment variable(s): \${missingVars.join(', ')}"
+        }
+        if (envStoreFile && (resolvedStoreFile == null || !resolvedStoreFile.isFile())) {
+            details << "Keystore file not found at MYAPP_UPLOAD_STORE_FILE=\${envStoreFile}"
+        }
+        throw new GradleException(
+            "Refusing to build unsigned or debug-signed Release APK/AAB. " +
+            details.join('; ') +
+            ". Set MYAPP_UPLOAD_STORE_FILE, MYAPP_UPLOAD_STORE_PASSWORD, MYAPP_UPLOAD_KEY_ALIAS, and MYAPP_UPLOAD_KEY_PASSWORD."
+        )
     }
 }
 `;

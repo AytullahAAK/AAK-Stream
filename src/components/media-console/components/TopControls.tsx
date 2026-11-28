@@ -1,13 +1,12 @@
 import type {PlayerControlStyle} from '../../../lib/player/controlStyle';
 import React, {memo} from 'react';
 import {
-  // ImageBackground,
-  SafeAreaView,
   StyleSheet,
   View,
   GestureResponderHandlers,
   type LayoutChangeEvent,
 } from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {Volume} from './Volume';
 import {Back} from './Back';
 import {NullControl} from './NullControl';
@@ -32,6 +31,7 @@ interface TopControlProps {
   volumePosition: number;
   onBack: () => void;
   resetControlTimeout: () => void;
+  portrait?: boolean;
 }
 
 export const TopControls = memo(
@@ -52,6 +52,7 @@ export const TopControls = memo(
     volumeTrackWidth,
     onBack,
     resetControlTimeout,
+    portrait = false,
   }: TopControlProps) => {
     const backControl = disableBack ? (
       <NullControl />
@@ -76,17 +77,32 @@ export const TopControls = memo(
     );
 
     const titleBackground = controlAppearance?.titleBackground;
+    const insets = useSafeAreaInsets();
+    const horizontalInset = Math.max(0, insets.left, insets.right);
+    const topInset = portrait ? Math.max(12, insets.top + 4) : 12;
     return (
       <AnimatedView
         pointerEvents={showControls ? 'box-none' : 'none'}
         style={[_styles.top, controlsOpacity, topControl]}>
-        <SafeAreaView onLayout={onLayout} style={_styles.topControlGroup}>
+        <View
+          onLayout={onLayout}
+          style={[
+            _styles.topControlGroup,
+            {marginTop: topInset},
+            horizontalInset > 0 && {paddingHorizontal: horizontalInset},
+          ]}>
           <View style={[_styles.sideControl, {marginRight: Math.max(0, headerRightInset - 48)}]}>
             <View collapsable={false} testID="player-title-background" style={[
-              {flexDirection: 'row', alignItems: 'flex-start', flexShrink: 1, maxWidth: '100%'},
+              {flexDirection: 'row', alignItems: 'center', flexShrink: 1, maxWidth: '100%'},
               titleBackground && {
-                borderRadius: 28 * controlScale, overflow: 'hidden', paddingLeft: 12 * controlScale, paddingRight: 28 * controlScale,
+                borderRadius: 28 * controlScale,
+                overflow: 'hidden',
+                paddingLeft: 10 * controlScale,
+                paddingRight: 22 * controlScale,
+                paddingVertical: 4 * controlScale,
                 backgroundColor: `rgba(0,0,0,${controlAppearance.backgroundOpacity})`,
+                borderWidth: 1,
+                borderColor: 'rgba(255,255,255,0.12)',
               },
             ]}>
               {backControl}
@@ -94,7 +110,7 @@ export const TopControls = memo(
             </View>
           </View>
           <View style={_styles.pullRight}>{volumeControl}</View>
-        </SafeAreaView>
+        </View>
       </AnimatedView>
     );
   },

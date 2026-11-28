@@ -54,7 +54,7 @@ export default function PlayerControlSettings({navigation}: Props) {
   }, [navigation]));
   return (
     <GestureHandlerRootView style={{flex: 1}}>
-      <TVFocusGuide autoFocus style={{flex: 1, backgroundColor: colors.background, padding: 20}}>
+      <TVFocusGuide autoFocus style={{flex: 1, backgroundColor: 'transparent', padding: 20}}>
         <View style={{flexDirection: 'row', alignItems: 'center', marginBottom: 12}}>
           <TVFocusable ref={backRef} onLayout={() => { const handle = findNodeHandle(backRef.current); if (handle) setBackHandle(handle); }}
             nextFocusDown={entryHandle} hasTVPreferredFocus={isTV} accessibilityLabel="Go back"

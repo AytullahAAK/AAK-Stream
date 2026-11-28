@@ -1,5 +1,11 @@
 import React, {memo, useCallback, useLayoutEffect, useState} from 'react';
-import {LayoutChangeEvent, Text, View} from 'react-native';
+import {
+  LayoutChangeEvent,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import {Gesture, GestureDetector} from 'react-native-gesture-handler';
 import Animated, {
   runOnJS,
@@ -20,6 +26,8 @@ import {
 } from '../lib/providerOrder';
 import ProviderIcon from './ProviderIcon';
 import ProviderAdultBadge from './ProviderAdultBadge';
+import {useM3Colors} from '../theme/M3PaletteContext';
+import {getThemeFromColors} from '../theme/tokens';
 
 const LONG_PRESS_MS = 300;
 const SETTLE_MS = 120;
@@ -29,11 +37,12 @@ interface ReorderableProviderListProps {
   selectedValue: string;
   primary: string;
   onSelect: (provider: ProviderExtension) => void;
+  onRemove?: (provider: ProviderExtension) => void;
 }
 
 /**
- * Provider rows for the phone drawer. Tap selects; hold a row, then drag it
- * up or down to change the order. The order is saved and used everywhere the
+ * Provider rows for the sources selector. Tap selects; hold a row, then drag
+ * it up or down to change the order. The order is saved and used everywhere the
  * installed providers are listed.
  */
 const ReorderableProviderList = ({
@@ -41,6 +50,7 @@ const ReorderableProviderList = ({
   selectedValue,
   primary,
   onSelect,
+  onRemove,
 }: ReorderableProviderListProps) => {
   const [order, setOrder] = useState(providers);
   const rowHeight = useSharedValue(56);
@@ -98,21 +108,22 @@ const ReorderableProviderList = ({
   return (
     <>
       {order.map((item, index) => (
-        <ProviderRow
-          key={providerOrderKey(item)}
-          item={item}
-          index={index}
-          count={order.length}
-          isSelected={item.value === selectedValue}
-          primary={primary}
-          rowHeight={rowHeight}
-          dragFrom={dragFrom}
-          dragY={dragY}
-          onSelect={onSelect}
-          onDrop={commit}
-          onDragChange={setDragging}
-          onLayout={index === 0 ? onRowLayout : undefined}
-        />
+          <ProviderRow
+            key={providerOrderKey(item)}
+            item={item}
+            index={index}
+            count={order.length}
+            isSelected={item.value === selectedValue}
+            primary={primary}
+            rowHeight={rowHeight}
+            dragFrom={dragFrom}
+            dragY={dragY}
+            onSelect={onSelect}
+            onRemove={onRemove}
+            onDrop={commit}
+            onDragChange={setDragging}
+            onLayout={index === 0 ? onRowLayout : undefined}
+          />
       ))}
     </>
   );
@@ -128,6 +139,7 @@ interface ProviderRowProps {
   dragFrom: SharedValue<number>;
   dragY: SharedValue<number>;
   onSelect: (provider: ProviderExtension) => void;
+  onRemove?: (provider: ProviderExtension) => void;
   onDrop: (from: number, to: number) => void;
   onDragChange: (dragging: boolean) => void;
   onLayout?: (event: LayoutChangeEvent) => void;
@@ -153,10 +165,14 @@ const ProviderRow = memo(
     dragFrom,
     dragY,
     onSelect,
+    onRemove,
     onDrop,
     onDragChange,
     onLayout,
   }: ProviderRowProps) => {
+    const colors = useM3Colors();
+    const {isDark, glass} = getThemeFromColors(colors);
+    const tintRgb = isDark ? '255, 255, 255' : '24, 28, 36';
     const pressed = useSharedValue(0);
 
     const targetIndex = () => {
@@ -249,54 +265,90 @@ const ProviderRow = memo(
       let opacity = isSelected ? 0.1 : 0;
       if (pressed.get()) opacity = Math.max(opacity, 0.06);
       if (lifted) opacity = 0.16;
-      return {backgroundColor: `rgba(255, 255, 255, ${opacity})`};
+      return {backgroundColor: `rgba(${tintRgb}, ${opacity})`};
     });
 
     return (
-      <GestureDetector gesture={gesture}>
+      <Animated.View
+        onLayout={onLayout}
+        style={[{paddingVertical: 2}, rowStyle]}>
         <Animated.View
-          onLayout={onLayout}
-          style={[{paddingVertical: 2}, rowStyle]}
-          accessibilityRole="button"
-          accessibilityLabel={item.display_name}
-          accessibilityHint="Hold and drag to reorder"
-          accessibilityState={{selected: isSelected}}>
-          <Animated.View
-            style={[
-              {
+          style={[
+            {
+              alignItems: 'center',
+              borderRadius: 12,
+              flexDirection: 'row',
+              paddingRight: onRemove ? 8 : 0,
+            },
+            backgroundStyle,
+          ]}>
+          <GestureDetector gesture={gesture}>
+            <Animated.View
+              style={{
                 alignItems: 'center',
-                borderRadius: 8,
+                flex: 1,
                 flexDirection: 'row',
                 justifyContent: 'space-between',
-                paddingHorizontal: 16,
-                paddingVertical: 14,
-              },
-              backgroundStyle,
-            ]}>
-            <View style={{alignItems: 'center', flexDirection: 'row', flex: 1}}>
-              <ProviderIcon
-                uri={item.icon}
-                name={item.display_name}
-                size={20}
-                background="rgba(255, 255, 255, 0.08)"
-                color={isSelected ? primary : '#888'}
+                paddingLeft: 14,
+                paddingRight: onRemove ? 6 : 16,
+                paddingVertical: 13,
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={item.display_name}
+              accessibilityHint="Hold and drag to reorder"
+              accessibilityState={{selected: isSelected}}>
+              <View style={{alignItems: 'center', flexDirection: 'row', flex: 1}}>
+                <ProviderIcon
+                  uri={item.icon}
+                  name={item.display_name}
+                  size={20}
+                  background={glass.pillFill}
+                  color={isSelected ? primary : colors.onSurfaceVariant}
+                />
+                <Text
+                  numberOfLines={1}
+                  className="ml-2.5 text-[15.5px]"
+                  style={{
+                    flexShrink: 1,
+                    color: isSelected ? colors.onSurface : colors.onSurfaceVariant,
+                    fontWeight: isSelected ? '600' : '400',
+                  }}>
+                  {item.display_name}
+                </Text>
+                {item.adult === true && <ProviderAdultBadge />}
+              </View>
+              {isSelected && (
+                <MaterialIcons name="check" size={20} color={primary} />
+              )}
+            </Animated.View>
+          </GestureDetector>
+          {onRemove ? (
+            <TouchableOpacity
+              activeOpacity={0.72}
+              hitSlop={{top: 8, bottom: 8, left: 6, right: 8}}
+              accessibilityRole="button"
+              accessibilityLabel={`Remove ${item.display_name}`}
+              onPress={() => onRemove(item)}
+              style={{
+                alignItems: 'center',
+                backgroundColor: glass.pillFill,
+                borderColor: glass.border,
+                borderRadius: 14,
+                borderWidth: StyleSheet.hairlineWidth,
+                height: 28,
+                justifyContent: 'center',
+                marginLeft: 6,
+                width: 28,
+              }}>
+              <MaterialIcons
+                name="close"
+                size={15}
+                color={colors.onSurfaceVariant}
               />
-              <Text
-                numberOfLines={1}
-                className={`ml-2.5 text-[15.5px] ${
-                  isSelected ? 'text-white font-medium' : 'text-gray-400'
-                }`}
-                style={{flexShrink: 1}}>
-                {item.display_name}
-              </Text>
-              {item.adult === true && <ProviderAdultBadge />}
-            </View>
-            {isSelected && (
-              <MaterialIcons name="check" size={20} color={primary} />
-            )}
-          </Animated.View>
+            </TouchableOpacity>
+          ) : null}
         </Animated.View>
-      </GestureDetector>
+      </Animated.View>
     );
   },
 );

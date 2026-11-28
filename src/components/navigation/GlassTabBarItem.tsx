@@ -5,6 +5,7 @@ import Animated, {
   useAnimatedStyle,
 } from 'react-native-reanimated';
 import AppText from '../ui/Text';
+import {useM3Colors} from '../../theme/M3PaletteContext';
 import {AnimatedTabIcon, type AnimatedTabIconName} from './AnimatedTabIcon';
 import {GLASS_BAR_PADDING} from './FloatingTabBarInsetContext';
 
@@ -34,6 +35,8 @@ export const GlassTabBarItem = React.memo(function GlassTabBarItem({
   position,
   onSelect,
 }: GlassTabBarItemProps) {
+  const colors = useM3Colors();
+  const itemColor = isFocused ? colors.onSurface : colors.onSurfaceVariant;
   const contentOpacityStyle = useAnimatedStyle(() => {
     const focus = Math.max(0, 1 - Math.abs(position.get() - index));
     return {
@@ -58,7 +61,7 @@ export const GlassTabBarItem = React.memo(function GlassTabBarItem({
         <AnimatedTabIcon
           name={item.icon}
           active={isFocused}
-          color="#FFFFFF"
+          color={itemColor}
           size={22}
         />
         {showLabels ? (
@@ -70,7 +73,7 @@ export const GlassTabBarItem = React.memo(function GlassTabBarItem({
             adjustsFontSizeToFit
             minimumFontScale={0.85}
             style={{
-              color: '#FFFFFF',
+              color: itemColor,
               fontSize: compactText ? 10.5 : 11.5,
               lineHeight: compactText ? 13 : 14,
               letterSpacing: compactText ? 0.1 : 0.15,

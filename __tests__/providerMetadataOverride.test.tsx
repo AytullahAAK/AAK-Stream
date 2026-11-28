@@ -124,7 +124,8 @@ afterEach(() => {
   client.clear();
 });
 
-it('fills artwork, synopsis, IMDb and episode metadata even when the provider does not populate metadata', async () => {
+it('fills artwork, synopsis, IMDb and episode metadata without Cinemeta requests once manual override is saved', async () => {
+  (axios.get as jest.Mock).mockClear();
   act(() =>
     useMetadataOverrideStore.getState().setMetadata('provider', link, metadata),
   );
@@ -172,19 +173,23 @@ it('persists the override per provider and URL and survives refreshing provider 
   expect(details.info?.title).toBe('Matched title');
 });
 
-it('restores provider metadata when the manual match is removed', async () => {
+it('switches to provider metadata when selected and reverts to IMDb default when restored', async () => {
   act(() =>
-    useMetadataOverrideStore.getState().setMetadata('provider', link, metadata),
+    useMetadataOverrideStore.getState().setMetadataSourceMode('provider', link, 'provider'),
   );
-  await flush();
-  act(() => useMetadataOverrideStore.getState().setMetadata('provider', link));
   await flush();
   expect(details.info).toEqual(providerInfo);
   expect(details.meta).toBeNull();
-  expect(useMetadataOverrideStore.getState().overrides).toEqual({});
+  expect(details.metadataSource).toBe('provider');
+
+  act(() =>
+    useMetadataOverrideStore.getState().setMetadataSourceMode('provider', link, 'imdb'),
+  );
+  await flush();
+  expect(useMetadataOverrideStore.getState().sourceModes).toEqual({});
 });
 
-it('opens the picker from More options, saves a match, and offers restoration', async () => {
+it('opens the picker from More options, saves a match, and toggles between provider and IMDb metadata', async () => {
   const close = jest.fn();
   let dialog!: renderer.ReactTestRenderer;
   await act(async () => {
@@ -198,9 +203,10 @@ it('opens the picker from More options, saves a match, and offers restoration', 
       />,
     );
   });
+  // IMDb is active by default, so "Use provider metadata" is available immediately.
   expect(
-    dialog.root.findAllByProps({accessibilityLabel: 'Use provider metadata'}),
-  ).toHaveLength(0);
+    dialog.root.findAllByProps({accessibilityLabel: 'Use provider metadata'}).length,
+  ).toBeGreaterThan(0);
   await act(async () =>
     dialog.root
       .findAllByProps({accessibilityLabel: 'Edit metadata'})[0]
@@ -229,7 +235,20 @@ it('opens the picker from More options, saves a match, and offers restoration', 
       .findAllByProps({accessibilityLabel: 'Use provider metadata'})[0]
       .props.onPress(),
   );
-  expect(useMetadataOverrideStore.getState().overrides).toEqual({});
+  expect(
+    useMetadataOverrideStore.getState().sourceModes[
+      metadataOverrideKey('provider', link)
+    ],
+  ).toBe('provider');
+  expect(
+    dialog.root.findAllByProps({accessibilityLabel: 'Use IMDb metadata'}).length,
+  ).toBeGreaterThan(0);
+  await act(async () =>
+    dialog.root
+      .findAllByProps({accessibilityLabel: 'Use IMDb metadata'})[0]
+      .props.onPress(),
+  );
+  expect(useMetadataOverrideStore.getState().sourceModes).toEqual({});
   act(() => dialog.unmount());
 });
 

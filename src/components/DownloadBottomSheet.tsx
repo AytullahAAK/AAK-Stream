@@ -392,9 +392,9 @@ const DownloadBottomSheet = ({
         key={index}
         style={{
           alignItems: 'center',
-          backgroundColor: colors.surfaceContainerHighest,
+          backgroundColor: colors.surfaceContainerLow,
           borderColor: colors.outlineVariant,
-          borderRadius: 16,
+          borderRadius: 18,
           borderWidth: 1,
           flexDirection: 'row',
           gap: 10,

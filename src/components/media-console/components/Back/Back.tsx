@@ -12,6 +12,7 @@ interface BackProps {
 export const Back = ({onBack, showControls, scale = 1}: BackProps) => {
   return (
     <Control callback={onBack} disabled={!showControls}
+      hitSlop={{top: 12, bottom: 12, left: 12, right: 12}}
       style={{width: 40 * scale, height: 40 * scale, padding: 8 * scale,
         alignItems: 'center', justifyContent: 'center'}}>
       <MaterialIcons

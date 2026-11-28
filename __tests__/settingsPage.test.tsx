@@ -27,22 +27,20 @@ jest.mock('../src/components/tv', () => ({TVFocusable: require('react-native').V
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 
 it.each([
-  'Bottom bar style',
-  'Hide glass bar on subpages',
-  'Tab bar labels',
-  'Hide downloads tab',
-  'Hamburger menu',
-  'Continue watching',
+  'Theme mode',
+  'Accent color',
+  'Launcher icon',
+  'Dynamic info accent',
 ])('routes the %s search result to Appearance', label => {
   expect(searchSettings(label, {isTV: false, isPlayStore: false})).toContainEqual(
     expect.objectContaining({label, page: 'Appearance', route: 'Appearance'}),
   );
 });
 
-it.each(['Bottom bar style', 'Hide glass bar on subpages'])(
-  'keeps %s out of TV search results',
+it.each(['Followed shows', 'Bottom bar style', 'Hide glass bar on subpages', 'Continue watching'])(
+  'omits removed %s entry from settings search results',
   label => {
-    expect(searchSettings(label, {isTV: true, isPlayStore: false})).toEqual([]);
+    expect(searchSettings(label, {isTV: false, isPlayStore: false})).toEqual([]);
   },
 );
 

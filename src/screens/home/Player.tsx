@@ -39,6 +39,7 @@ import Animated, {
   FadeIn,
   FadeOut,
   SlideInDown,
+  ZoomIn,
   useSharedValue,
   useAnimatedStyle,
   withTiming,
@@ -73,7 +74,7 @@ import GoogleCast, {
   useCastDevice,
   useRemoteMediaClient,
 } from 'react-native-google-cast';
-import {SafeAreaView} from 'react-native-safe-area-context';
+import {SafeAreaView, useSafeAreaInsets} from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import {FlashList} from '@shopify/flash-list';
 import SearchSubtitles from '../../components/SearchSubtitles';
@@ -103,6 +104,8 @@ import {
 } from '../../lib/torrentStream';
 import {syncFromSharedFolder} from '../../lib/sync/syncService';
 import {useM3Colors} from '../../theme/M3PaletteContext';
+import {getThemeFromColors, isColorDark} from '../../theme/tokens';
+import {BlurView} from 'expo-blur';
 import {useTVFocusBorderColor} from '../../lib/tv/useTVFocusBorderColor';
 import TVFocusPressable from '../../components/tv/TVFocusPressable';
 import useContinueWatchingStore from '../../lib/zustand/continueWatchingStore';
@@ -368,16 +371,14 @@ const isCastableStreamUrl = (streamUrl: string, streamType?: string) => {
   }
 };
 
-function PlayerViewport({portrait, children}: {
+function PlayerViewport({children}: {
   portrait: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <SafeAreaView
-      edges={portrait ? ['top', 'right', 'bottom', 'left'] : []}
-      className="bg-black flex-1">
+    <View className="bg-black flex-1">
       <View className="flex-1 relative">{children}</View>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -475,6 +476,8 @@ type SidebarEpisodeRowProps = {
   isActive: boolean;
   isFocusable: boolean;
   primaryColor: string;
+  isLight?: boolean;
+  progressRatio?: number;
   onSelect: () => void;
 };
 
@@ -487,6 +490,8 @@ const SidebarEpisodeRow = React.memo<SidebarEpisodeRowProps>(
     isActive,
     isFocusable,
     primaryColor,
+    isLight = false,
+    progressRatio = 0,
     onSelect,
   }) => {
     const [imageFailed, setImageFailed] = useState(false);
@@ -497,19 +502,29 @@ const SidebarEpisodeRow = React.memo<SidebarEpisodeRowProps>(
       setImageFailed(false);
     }, [imageUri]);
 
+    const titleInk = isLight ? '#1D1B18' : '#F5F3EE';
+    const mutedInk = isLight ? 'rgba(29, 27, 24, 0.62)' : 'rgba(245, 243, 238, 0.60)';
+    const thumbPlaceholderBg = isLight ? '#DDD5C7' : '#181E2C';
+    const rowIdleBg = isLight ? 'rgba(255, 255, 255, 0.56)' : 'rgba(255, 255, 255, 0.04)';
+    const rowActiveBg = isLight ? 'rgba(29, 27, 24, 0.09)' : 'rgba(255, 255, 255, 0.12)';
+    const rowFocusedBg = isLight ? 'rgba(29, 27, 24, 0.14)' : 'rgba(255, 255, 255, 0.16)';
+    const rowBorder = isLight ? 'rgba(29, 27, 24, 0.10)' : 'rgba(245, 243, 238, 0.10)';
+    const clampedProgress = Math.max(0, Math.min(1, progressRatio));
+    const badgeTextColor = isColorDark(primaryColor) ? '#F5F3EE' : '#1D1B18';
+
     const content = (
       <>
         {/* Thumbnail */}
         <View
           style={{
-            width: 80,
-            height: 50,
-            borderRadius: 6,
+            width: 88,
+            height: 54,
+            borderRadius: 10,
             overflow: 'hidden',
-            backgroundColor: '#1C1C1E',
+            backgroundColor: thumbPlaceholderBg,
             justifyContent: 'center',
             alignItems: 'center',
-            marginRight: 10,
+            marginRight: 11,
             position: 'relative',
           }}>
           {imageUri && !imageFailed ? (
@@ -523,22 +538,22 @@ const SidebarEpisodeRow = React.memo<SidebarEpisodeRowProps>(
           ) : (
             <View style={{alignItems: 'center', justifyContent: 'center'}}>
               <MaterialCommunityIcons
-                name="movie-outline"
+                name={isActive ? 'play-circle' : 'movie-outline'}
                 size={20}
-                color="rgba(255,255,255,0.4)"
+                color={isActive ? primaryColor : mutedInk}
               />
               <Text
                 style={{
-                  color: 'rgba(255,255,255,0.5)',
+                  color: isActive ? primaryColor : mutedInk,
                   fontSize: 10,
-                  fontWeight: '600',
+                  fontWeight: '700',
                   marginTop: 2,
                 }}>
                 EP {index + 1}
               </Text>
             </View>
           )}
-          {isActive && (
+          {isActive && Boolean(imageUri && !imageFailed) && (
             <View
               style={{
                 position: 'absolute',
@@ -546,7 +561,7 @@ const SidebarEpisodeRow = React.memo<SidebarEpisodeRowProps>(
                 left: 0,
                 right: 0,
                 bottom: 0,
-                backgroundColor: 'rgba(0,0,0,0.45)',
+                backgroundColor: 'rgba(9, 12, 18, 0.52)',
                 justifyContent: 'center',
                 alignItems: 'center',
               }}>
@@ -557,25 +572,65 @@ const SidebarEpisodeRow = React.memo<SidebarEpisodeRowProps>(
               />
             </View>
           )}
+          {clampedProgress > 0.02 && (
+            <View
+              style={{
+                position: 'absolute',
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: 3,
+                backgroundColor: 'rgba(0, 0, 0, 0.45)',
+              }}>
+              <View
+                style={{
+                  height: '100%',
+                  width: `${Math.round(clampedProgress * 100)}%`,
+                  backgroundColor: primaryColor,
+                }}
+              />
+            </View>
+          )}
         </View>
         <View style={{flex: 1, justifyContent: 'center'}}>
-          <Text
-            numberOfLines={1}
-            style={{
-              fontSize: 13,
-              fontWeight: isActive ? '700' : '600',
-              color: isActive ? primaryColor : '#FFFFFF',
-              marginBottom: description ? 3 : 0,
-            }}>
-            {title}
-          </Text>
+          <View style={{flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: description ? 3 : 0}}>
+            <Text
+              numberOfLines={1}
+              style={{
+                flex: 1,
+                fontSize: 13.5,
+                fontWeight: isActive ? '700' : '600',
+                color: isActive ? primaryColor : titleInk,
+              }}>
+              {title}
+            </Text>
+            {isActive && (
+              <View
+                style={{
+                  backgroundColor: primaryColor,
+                  borderRadius: 999,
+                  paddingHorizontal: 7,
+                  paddingVertical: 2,
+                }}>
+                <Text
+                  style={{
+                    color: badgeTextColor,
+                    fontSize: 9.5,
+                    fontWeight: '700',
+                    letterSpacing: 0.3,
+                  }}>
+                  Playing
+                </Text>
+              </View>
+            )}
+          </View>
           {Boolean(description) && (
             <Text
               numberOfLines={2}
               style={{
                 fontSize: 11,
-                color: 'rgba(255, 255, 255, 0.55)',
-                lineHeight: 14,
+                color: mutedInk,
+                lineHeight: 15,
               }}>
               {description}
             </Text>
@@ -587,19 +642,17 @@ const SidebarEpisodeRow = React.memo<SidebarEpisodeRowProps>(
     if (!isTV) {
       return (
         <TouchableOpacity
-          activeOpacity={0.7}
+          activeOpacity={0.72}
           onPress={onSelect}
           style={{
             flexDirection: 'row',
             alignItems: 'center',
-            padding: 8,
+            padding: 9,
             marginVertical: 4,
-            borderRadius: 8,
-            backgroundColor: isActive
-              ? 'rgba(255, 255, 255, 0.12)'
-              : 'rgba(255, 255, 255, 0.03)',
+            borderRadius: 14,
+            backgroundColor: isActive ? rowActiveBg : rowIdleBg,
             borderWidth: 1,
-            borderColor: isActive ? primaryColor : 'rgba(255, 255, 255, 0.08)',
+            borderColor: isActive ? primaryColor : rowBorder,
           }}>
           {content}
         </TouchableOpacity>
@@ -618,21 +671,21 @@ const SidebarEpisodeRow = React.memo<SidebarEpisodeRowProps>(
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          padding: 8,
+          padding: 9,
           marginVertical: 4,
-          borderRadius: 8,
+          borderRadius: 14,
           backgroundColor: tvFocused
-            ? 'rgba(255, 255, 255, 0.16)'
+            ? rowFocusedBg
             : isActive
-              ? 'rgba(255, 255, 255, 0.12)'
-              : 'rgba(255, 255, 255, 0.03)',
+              ? rowActiveBg
+              : rowIdleBg,
           // Fixed width so focus does not shift the row content.
           borderWidth: 2.5,
           borderColor: tvFocused
             ? focusBorderColor
             : isActive
               ? primaryColor
-              : 'rgba(255, 255, 255, 0.08)',
+              : rowBorder,
         }}>
         {content}
       </Pressable>
@@ -663,6 +716,29 @@ const Player = ({route}: Props): React.JSX.Element => {
 
   const colors = useM3Colors();
   const primary = colors.primary;
+  const {isDark} = getThemeFromColors(colors);
+  const playerIsLight = !isDark;
+  const settingsDelayPalette = useMemo(
+    () =>
+      isDark
+        ? {
+            text: '#F5F3EE',
+            muted: 'rgba(245, 243, 238, 0.64)',
+            surface: 'rgba(255, 255, 255, 0.06)',
+            border: 'rgba(245, 243, 238, 0.14)',
+            button: 'rgba(255, 255, 255, 0.10)',
+            buttonPressed: 'rgba(255, 255, 255, 0.18)',
+          }
+        : {
+            text: '#1D1B18',
+            muted: 'rgba(29, 27, 24, 0.64)',
+            surface: 'rgba(29, 27, 24, 0.05)',
+            border: 'rgba(29, 27, 24, 0.12)',
+            button: 'rgba(29, 27, 24, 0.08)',
+            buttonPressed: 'rgba(29, 27, 24, 0.16)',
+          },
+    [isDark],
+  );
   const dynamicInfoAccentEnabled = settingsStorage.isDynamicInfoAccentEnabled();
   const hourglassArtwork =
     route.params?.poster?.poster || route.params?.poster?.background;
@@ -792,7 +868,6 @@ const Player = ({route}: Props): React.JSX.Element => {
     transform: [{scale: loadingScale.value}],
   }));
 
-  const LockAnimatedView = isPlayerLocked ? Animated.View : NativeAnimated.View;
   const lockButtonStyle = useAnimatedStyle(() => ({
     transform: [{translateY: lockButtonTranslateY.value}],
     opacity: lockButtonOpacity.value,
@@ -1122,6 +1197,12 @@ const Player = ({route}: Props): React.JSX.Element => {
     }).catch(() => {});
   }, [setToast]);
   const [controlStyle, setControlStyle] = useState(() => settingsStorage.getPlayerControlStyle());
+  const [ambientConfig, setAmbientConfig] = useState(() => ({
+    enabled: settingsStorage.isAmbientVideoEnabled(),
+    intensity: settingsStorage.getAmbientIntensity(),
+    spread: settingsStorage.getAmbientSpread(),
+    responseMs: settingsStorage.getAmbientResponseMs(),
+  }));
   const [editorControls, setEditorControls] = useState<PlayerControl[]>([]);
   const toolbarControlsRef = useRef<PlayerControl[]>([]);
   const [controlLayout, setControlLayout] = useState(() =>
@@ -1130,7 +1211,16 @@ const Player = ({route}: Props): React.JSX.Element => {
   const [hiddenControls, setHiddenControls] = useState(() => settingsStorage.getHiddenPlayerControls());
   useFocusEffect(useCallback(() => {
     setHiddenControls(settingsStorage.getHiddenPlayerControls());
+    setControlStyle(settingsStorage.getPlayerControlStyle());
+    setControlLayout(settingsStorage.getPlayerControlLayout());
+    setAmbientConfig({
+      enabled: settingsStorage.isAmbientVideoEnabled(),
+      intensity: settingsStorage.getAmbientIntensity(),
+      spread: settingsStorage.getAmbientSpread(),
+      responseMs: settingsStorage.getAmbientResponseMs(),
+    });
   }, []));
+  const playerInsets = useSafeAreaInsets();
   const {width: playerWidth, height: playerHeight} = useWindowDimensions();
   const playerIsPortrait = !isTV && playerHeight > playerWidth;
   const [autoRotate, setAutoRotate] = useState(() => settingsStorage.isPlayerAutoRotateEnabled());
@@ -1893,51 +1983,62 @@ const Player = ({route}: Props): React.JSX.Element => {
     };
   }, [loadedVideoSize, selectedStream?.quality, videoTracks]);
 
-  // Memoized next episode handler
-  const handleNextEpisode = useCallback(() => {
-    if (!route.params?.episodeList?.length || !activeEpisode) {
-      ToastAndroid.show('No more episodes', ToastAndroid.SHORT);
-      return;
-    }
-    const currentIndex = route.params.episodeList.findIndex(
-      ep =>
-        (activeEpisode?.id && ep?.id && activeEpisode.id === ep.id) ||
-        (activeEpisode?.link && ep?.link && activeEpisode.link === ep.link) ||
-        (activeEpisode?.sourceLink &&
-          ep?.sourceLink &&
-          activeEpisode.sourceLink === ep.sourceLink) ||
-        activeEpisode === ep,
-    );
-    if (
-      currentIndex >= 0 &&
-      currentIndex < route.params.episodeList.length - 1
-    ) {
-      const nextEpisode = route.params.episodeList[currentIndex + 1];
-      // Binge-watching online: don't re-ask on every next episode.
-      if (localDecisionRef.current === 'online') {
-        const nextKey = getLocalVideoAssociationKey({
-          episode: nextEpisode,
-          provider: route.params.providerValue || provider.value,
-          infoUrl: continueWatchingId,
-        });
-        if (nextKey) {
-          setLocalDecisions(prev => ({...prev, [nextKey]: 'online'}));
-        }
+  const switchEpisodeByOffset = useCallback(
+    (offset: -1 | 1, boundaryMessage: string) => {
+      if (!route.params?.episodeList?.length || !activeEpisode) {
+        ToastAndroid.show(boundaryMessage, ToastAndroid.SHORT);
+        return;
       }
-      setActiveEpisode(nextEpisode);
-      hasSetInitialAudioRef.current = false;
-      hasSetInitialTextRef.current = false;
-      setShowControls(true);
-    } else {
-      ToastAndroid.show('No more episodes', ToastAndroid.SHORT);
-    }
-  }, [
-    activeEpisode,
-    continueWatchingId,
-    provider.value,
-    route.params?.episodeList,
-    route.params?.providerValue,
-  ]);
+      const currentIndex = route.params.episodeList.findIndex(
+        ep =>
+          (activeEpisode?.id && ep?.id && activeEpisode.id === ep.id) ||
+          (activeEpisode?.link && ep?.link && activeEpisode.link === ep.link) ||
+          (activeEpisode?.sourceLink &&
+            ep?.sourceLink &&
+            activeEpisode.sourceLink === ep.sourceLink) ||
+          activeEpisode === ep,
+      );
+      const targetIndex = currentIndex + offset;
+      if (currentIndex >= 0 && targetIndex >= 0 && targetIndex < route.params.episodeList.length) {
+        const targetEpisode = route.params.episodeList[targetIndex];
+        // Binge-watching online: don't re-ask on every episode switch.
+        if (localDecisionRef.current === 'online') {
+          const targetKey = getLocalVideoAssociationKey({
+            episode: targetEpisode,
+            provider: route.params.providerValue || provider.value,
+            infoUrl: continueWatchingId,
+          });
+          if (targetKey) {
+            setLocalDecisions(prev => ({...prev, [targetKey]: 'online'}));
+          }
+        }
+        setActiveEpisode(targetEpisode);
+        hasSetInitialAudioRef.current = false;
+        hasSetInitialTextRef.current = false;
+        setShowControls(true);
+      } else {
+        ToastAndroid.show(boundaryMessage, ToastAndroid.SHORT);
+      }
+    },
+    [
+      activeEpisode,
+      continueWatchingId,
+      provider.value,
+      route.params?.episodeList,
+      route.params?.providerValue,
+    ],
+  );
+
+  const handlePreviousEpisode = useCallback(
+    () => switchEpisodeByOffset(-1, 'Already on first episode'),
+    [switchEpisodeByOffset],
+  );
+
+  // Memoized next episode handler
+  const handleNextEpisode = useCallback(
+    () => switchEpisodeByOffset(1, 'No more episodes'),
+    [switchEpisodeByOffset],
+  );
 
   const handleVideoEnd = useCallback(() => {
     if (consumeEpisodeEnd()) return;
@@ -2815,49 +2916,66 @@ const Player = ({route}: Props): React.JSX.Element => {
   // Set last selected audio and subtitle tracks
   useEffect(() => {
     const lastAudioTrack = cacheStorage.getString('lastAudioTrack') || 'auto';
+    const lastAudioTrackTitle = cacheStorage.getString('lastAudioTrackTitle') || '';
     const lastTextTrack = cacheStorage.getString('lastTextTrack') || 'auto';
 
     if (!hasSetInitialAudioRef.current && audioTracks.length > 0) {
       hasSetInitialAudioRef.current = true;
-      const audioTrackIndex = audioTracks.findIndex(
-        track => track.language === lastAudioTrack,
-      );
-      if (audioTrackIndex !== -1) {
-        setSelectedAudioTrack({
-          type: SelectedTrackType.INDEX,
-          value: audioTrackIndex,
-        });
-        setSelectedAudioTrackIndex(audioTrackIndex);
+      if (lastAudioTrack && lastAudioTrack !== 'auto') {
+        let audioTrackIndex = audioTracks.findIndex(
+          track =>
+            track.language === lastAudioTrack &&
+            (!lastAudioTrackTitle || track.title === lastAudioTrackTitle),
+        );
+        if (audioTrackIndex === -1) {
+          audioTrackIndex = audioTracks.findIndex(
+            track => track.language === lastAudioTrack,
+          );
+        }
+        if (audioTrackIndex !== -1) {
+          const matchedAudio = audioTracks[audioTrackIndex];
+          setSelectedAudioTrack({
+            type: SelectedTrackType.INDEX,
+            value: matchedAudio.index ?? audioTrackIndex,
+          });
+          setSelectedAudioTrackIndex(audioTrackIndex);
+        }
       }
     }
 
     if (!hasSetInitialTextRef.current && textTracks.length > 0) {
       hasSetInitialTextRef.current = true;
-      let textTrackIndex = textTracks.findIndex(
-        track =>
-          track.language === lastTextTrack ||
-          track.title === lastTextTrack ||
-          track.language?.toLowerCase() === lastTextTrack?.toLowerCase(),
-      );
+      if (lastTextTrack === '__disabled__') {
+        setSelectedTextTrack({type: SelectedTrackType.DISABLED});
+        setSelectedTextTrackIndex(1000);
+        return;
+      }
 
-      if (textTrackIndex === -1 && textTracks.length > 0) {
-        const downloadedIndex = textTracks.findIndex(
+      let matchedTrack =
+        lastTextTrack && lastTextTrack !== 'auto'
+          ? textTracks.find(
+              track =>
+                track.language === lastTextTrack ||
+                track.title === lastTextTrack ||
+                track.language?.toLowerCase() === lastTextTrack.toLowerCase(),
+            )
+          : undefined;
+
+      if (!matchedTrack) {
+        matchedTrack = textTracks.find(
           track =>
             track.title?.includes('(Downloaded)') ||
             track.uri?.startsWith('file://') ||
             track.uri?.startsWith('content://'),
         );
-        if (downloadedIndex !== -1) {
-          textTrackIndex = downloadedIndex;
-        }
       }
 
-      if (textTrackIndex !== -1) {
+      if (matchedTrack) {
         setSelectedTextTrack({
           type: SelectedTrackType.INDEX,
-          value: textTrackIndex,
+          value: String(matchedTrack.index),
         });
-        setSelectedTextTrackIndex(textTrackIndex);
+        setSelectedTextTrackIndex(matchedTrack.index);
       }
     }
   }, [
@@ -3048,7 +3166,9 @@ const Player = ({route}: Props): React.JSX.Element => {
         !e.naturalSize.height
       ) {
         ToastAndroid.show(
-          "This device can't play this video format. Try another server.",
+          decoderModeRef.current === 'hardware'
+            ? "Hardware decoder can't decode this video. Try HW -> SW or another server."
+            : "This device can't play this video format. Try another server.",
           ToastAndroid.LONG,
         );
       }
@@ -3326,6 +3446,7 @@ const Player = ({route}: Props): React.JSX.Element => {
         settingsStorage.setAmbientIntensity(ambient.intensity);
         settingsStorage.setAmbientSpread(ambient.spread);
         settingsStorage.setAmbientResponseMs(ambient.responseMs);
+        setAmbientConfig(ambient);
       }
       settingsStorage.setPlayerControlLayout(layout);
       settingsStorage.setHiddenPlayerControls(hidden);
@@ -3518,9 +3639,11 @@ const Player = ({route}: Props): React.JSX.Element => {
   const topControlCount = fittedControlLayout.top.filter(id =>
     toolbarControls.some(control => control.id === id && control.visible),
   ).length;
+  const showQuickRotatePill = !isTV && hiddenControls.includes('rotate');
   const toolbarHeaderInset = topControlCount * (24 * controlStyle.scale + 8) +
     Math.max(0, topControlCount - 1) * 20 * controlStyle.scale + 24 +
-    20 + hdrWidth + (playbackWindow.isLive ? liveBadgeWidth || 64 * controlStyle.scale : 0);
+    20 + hdrWidth + (playbackWindow.isLive ? liveBadgeWidth || 64 * controlStyle.scale : 0) +
+    (showQuickRotatePill ? 24 * controlStyle.scale + 24 : 0);
 
   const subtitleControlsVisible = showControls && !isCasting && !isPlayerLocked &&
     !showSettings && !showEpisodeSidebar && !editingControls;
@@ -3537,7 +3660,7 @@ const Player = ({route}: Props): React.JSX.Element => {
     return (
       <SafeAreaView
         edges={{right: 'off', top: 'off', left: 'off', bottom: 'off'}}
-        className="bg-black flex-1 justify-center items-center">
+        style={{flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0A0D14'}}>
         <SystemBars hidden={true} />
         <StatusBar translucent={true} hidden={true} />
         {/* Same back arrow as the main player's top-left control */}
@@ -3551,13 +3674,48 @@ const Player = ({route}: Props): React.JSX.Element => {
             }}
           />
         </SafeAreaView>
-        <View className="w-full max-w-md px-6 items-center">
-          <MaterialIcons name="folder-open" size={44} color={primary} />
-          <Text className="text-white text-xl font-bold mt-3 text-center">
+        <View
+          style={{
+            width: '90%',
+            maxWidth: 400,
+            padding: 24,
+            borderRadius: 24,
+            backgroundColor: 'rgba(18, 23, 34, 0.90)',
+            borderWidth: 1,
+            borderColor: 'rgba(245, 243, 238, 0.14)',
+            alignItems: 'center',
+          }}>
+          <View
+            style={{
+              width: 64,
+              height: 64,
+              borderRadius: 20,
+              backgroundColor: 'rgba(245, 243, 238, 0.08)',
+              borderWidth: 1,
+              borderColor: 'rgba(245, 243, 238, 0.14)',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}>
+            <MaterialIcons name="folder-open" size={34} color={primary} />
+          </View>
+          <Text
+            style={{
+              color: '#F5F3EE',
+              fontSize: 19,
+              fontWeight: '700',
+              marginTop: 14,
+              textAlign: 'center',
+            }}>
             Play a file from this device?
           </Text>
           <Text
-            className="text-white/70 text-sm mt-1 mb-6 text-center"
+            style={{
+              color: 'rgba(245, 243, 238, 0.68)',
+              fontSize: 13.5,
+              marginTop: 6,
+              marginBottom: 20,
+              textAlign: 'center',
+            }}
             numberOfLines={2}>
             {activeEpisode?.title || route.params?.primaryTitle}
           </Text>
@@ -3566,31 +3724,37 @@ const Player = ({route}: Props): React.JSX.Element => {
             android_ripple={{color: 'rgba(255,255,255,0.2)'}}
             style={{
               backgroundColor: primary,
-              borderRadius: 24,
+              borderRadius: 999,
               paddingHorizontal: 24,
-              paddingVertical: 12,
+              paddingVertical: 13,
               width: '100%',
               alignItems: 'center',
             }}>
-            <Text className="text-black font-bold text-base">
+            <Text
+              style={{
+                color: isColorDark(primary) ? '#F5F3EE' : '#1D1B18',
+                fontWeight: '700',
+                fontSize: 15,
+              }}>
               Choose local file
             </Text>
           </Pressable>
           <Pressable
             onPress={markStreamsOnline}
-            android_ripple={{color: 'rgba(255,255,255,0.2)'}}
+            android_ripple={{color: 'rgba(255,255,255,0.18)'}}
             style={{
-              borderColor: 'rgba(255,255,255,0.4)',
+              backgroundColor: 'rgba(255, 255, 255, 0.06)',
+              borderColor: 'rgba(245, 243, 238, 0.24)',
               borderWidth: 1,
-              borderRadius: 24,
+              borderRadius: 999,
               paddingHorizontal: 24,
               paddingVertical: 12,
               width: '100%',
               alignItems: 'center',
-              marginTop: 12,
+              marginTop: 10,
             }}>
-            <Text className="text-white font-semibold text-base">
-              No, stream online
+            <Text style={{color: '#F5F3EE', fontWeight: '600', fontSize: 15}}>
+              Stream online instead
             </Text>
           </Pressable>
         </View>
@@ -3608,23 +3772,53 @@ const Player = ({route}: Props): React.JSX.Element => {
     return (
       <SafeAreaView
         edges={{right: 'off', top: 'off', left: 'off', bottom: 'off'}}
-        className="bg-black flex-1 justify-center items-center">
+        style={{flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0A0D14'}}>
         <SystemBars hidden={true} />
         <StatusBar translucent={true} hidden={true} />
         {/* create ripple effect */}
         <TouchableNativeFeedback
           background={TouchableNativeFeedback.Ripple(
-            'rgba(255,255,255,0.15)',
+            'rgba(255,255,255,0.12)',
             false, // ripple shows at tap location
           )}>
           <View className="w-full h-full justify-center items-center">
             <Animated.View
-              style={[loadingContainerStyle]}
-              className="justify-center items-center">
+              style={[
+                loadingContainerStyle,
+                {
+                  paddingHorizontal: 28,
+                  paddingVertical: 22,
+                  borderRadius: 24,
+                  backgroundColor: 'rgba(18, 23, 34, 0.72)',
+                  borderWidth: 1,
+                  borderColor: 'rgba(245, 243, 238, 0.12)',
+                  alignItems: 'center',
+                },
+              ]}>
               <View className="mb-2">
                 <AnimatedHourglass sandColor={hourglassSandColor} />
               </View>
-              <Text className="text-white text-lg mt-4">Loading stream...</Text>
+              <Text
+                style={{
+                  color: '#F5F3EE',
+                  fontSize: 15,
+                  fontWeight: '600',
+                  marginTop: 12,
+                }}>
+                Loading stream...
+              </Text>
+              {Boolean(activeEpisode?.title || route.params?.primaryTitle) && (
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    color: 'rgba(245, 243, 238, 0.58)',
+                    fontSize: 12,
+                    marginTop: 4,
+                    maxWidth: 260,
+                  }}>
+                  {activeEpisode?.title || route.params?.primaryTitle}
+                </Text>
+              )}
             </Animated.View>
           </View>
         </TouchableNativeFeedback>
@@ -3640,31 +3834,68 @@ const Player = ({route}: Props): React.JSX.Element => {
     !isLocalOrDownloadedStream
   ) {
     return (
-      <SafeAreaView className="bg-black flex-1 justify-center items-center">
+      <SafeAreaView
+        style={{
+          flex: 1,
+          justifyContent: 'center',
+          alignItems: 'center',
+          backgroundColor: '#0A0D14',
+          paddingHorizontal: 24,
+        }}>
         <SystemBars hidden={true} />
         <StatusBar translucent={true} hidden={true} />
-        <Text className="text-red-500 text-lg text-center mb-4">
-          Failed to load stream. Please try again.
-        </Text>
-        <TVFocusable
-          hasTVPreferredFocus={true}
-          focusBorderColor="#ffffff"
-          focusScale={1.08}
-          borderRadius={12}
+        <View
           style={{
-            backgroundColor: '#DC2626',
-            paddingHorizontal: 24,
-            paddingVertical: 12,
-            borderRadius: 12,
-          }}
-          onPress={() => {
-            exitFullScreen();
-            navigation.goBack();
+            width: '100%',
+            maxWidth: 380,
+            padding: 24,
+            borderRadius: 24,
+            backgroundColor: 'rgba(18, 23, 34, 0.92)',
+            borderWidth: 1,
+            borderColor: 'rgba(239, 68, 68, 0.35)',
+            alignItems: 'center',
           }}>
-          <Text style={{color: '#ffffff', fontWeight: 'bold', fontSize: 16}}>
-            Go Back
+          <MaterialIcons name="error-outline" size={38} color="#F87171" />
+          <Text
+            style={{
+              color: '#F5F3EE',
+              fontSize: 17,
+              fontWeight: '700',
+              textAlign: 'center',
+              marginTop: 12,
+              marginBottom: 6,
+            }}>
+            Failed to load stream
           </Text>
-        </TVFocusable>
+          <Text
+            style={{
+              color: 'rgba(245, 243, 238, 0.65)',
+              fontSize: 13,
+              textAlign: 'center',
+              marginBottom: 20,
+            }}>
+            Please check your connection or try another source.
+          </Text>
+          <TVFocusable
+            hasTVPreferredFocus={true}
+            focusBorderColor="#ffffff"
+            focusScale={1.06}
+            borderRadius={999}
+            style={{
+              backgroundColor: '#DC2626',
+              paddingHorizontal: 28,
+              paddingVertical: 12,
+              borderRadius: 999,
+            }}
+            onPress={() => {
+              exitFullScreen();
+              navigation.goBack();
+            }}>
+            <Text style={{color: '#ffffff', fontWeight: '700', fontSize: 15}}>
+              Go Back
+            </Text>
+          </TVFocusable>
+        </View>
       </SafeAreaView>
     );
   }
@@ -3686,10 +3917,14 @@ const Player = ({route}: Props): React.JSX.Element => {
       : currentStreamIndex >= 0
         ? currentStreamIndex < streamData.length - 1
         : streamData.length > 1);
+  const portraitBottomDock = Math.max(22, playerInsets.bottom + 10);
   const actionBottom = portraitPlayback
-    ? Math.max(95, Math.ceil(10 + bottomControlHeight + 40 * controlStyle.scale))
+    ? Math.max(95, Math.ceil(portraitBottomDock + bottomControlHeight + 40 * controlStyle.scale))
     : 95;
   const compactSettingsTab = activeTab === 'speed' || activeTab === 'sleep';
+  const nextEpisodeItem = hasNextEpisode
+    ? route.params.episodeList[currentEpisodeIndex + 1]
+    : undefined;
   return (
     <PlayerViewport portrait={portraitPlayback}>
       <SystemBars hidden={!isRemoteActive && isFullScreen} />
@@ -3806,7 +4041,26 @@ const Player = ({route}: Props): React.JSX.Element => {
           onSkipPress={handleRemoteSkip}
         />
       ) : processedStreamUrl ? (
-        <VideoPlayer {...videoPlayerProps} controlAppearance={controlStyle} subtitleStyle={playbackSubtitleStyle} nativeVideoViewRef={nativeVideoViewRef} headerStatus={torrentHeaderStatus} headerRightInset={portraitPlayback ? 0 : toolbarHeaderInset} onHeaderLayout={portraitPlayback ? measurePortraitHeader : undefined} playbackSuspended={editingControls} controlScale={controlStyle.scale} seekbarScale={controlStyle.seekbarScale} ambientVideoSize={loadedVideoSize} ambientDisabled={isCasting} />
+        <VideoPlayer
+          {...videoPlayerProps}
+          controlAppearance={controlStyle}
+          subtitleStyle={playbackSubtitleStyle}
+          nativeVideoViewRef={nativeVideoViewRef}
+          headerStatus={torrentHeaderStatus}
+          headerRightInset={portraitPlayback ? 0 : toolbarHeaderInset}
+          onHeaderLayout={portraitPlayback ? measurePortraitHeader : undefined}
+          playbackSuspended={editingControls}
+          controlScale={controlStyle.scale}
+          seekbarScale={controlStyle.seekbarScale}
+          ambientVideoSize={loadedVideoSize}
+          ambientDisabled={isCasting}
+          ambientConfig={ambientConfig}
+          portrait={portraitPlayback}
+          hasPreviousEpisode={hasMultipleEpisodes && currentEpisodeIndex > 0}
+          hasNextEpisode={hasMultipleEpisodes && hasNextEpisode}
+          onPreviousEpisode={hasMultipleEpisodes ? handlePreviousEpisode : undefined}
+          onNextEpisode={hasMultipleEpisodes ? handleNextEpisode : undefined}
+        />
       ) : (
         <View className="flex-1 justify-center items-center">
           <Animated.View style={[loadingContainerStyle]}>
@@ -3988,20 +4242,51 @@ const Player = ({route}: Props): React.JSX.Element => {
         />
       )}
 
+      {/* Lock unlock capsule separated from toolbar animated view so toggling lock never remounts */}
+      {!isCasting && isPlayerLocked && (
+        <Animated.View
+          style={[
+            lockButtonStyle,
+            portraitPlayback && {top: portraitToolbarTop, right: 12},
+            (streamLoading || editingControls) && {display: 'none'},
+          ]}
+          className="absolute top-3 right-5 z-50"
+          pointerEvents={!streamLoading && !editingControls && showUnlockButton && !showSettings && !showEpisodeSidebar ? 'box-none' : 'none'}>
+          <TouchableOpacity
+            onPress={togglePlayerLock}
+            accessibilityRole="button"
+            accessibilityLabel="Unlock player"
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              paddingHorizontal: 14,
+              paddingVertical: 8,
+              borderRadius: 999,
+              backgroundColor: 'rgba(12, 15, 22, 0.76)',
+              borderWidth: 1,
+              borderColor: 'rgba(245, 243, 238, 0.22)',
+            }}>
+            <MaterialCommunityIcons name="lock-outline" color={primary} size={20 * controlStyle.scale} />
+            <Text style={{color: '#F5F3EE', fontSize: 12, fontWeight: '700'}}>
+              Tap to unlock
+            </Text>
+          </TouchableOpacity>
+        </Animated.View>
+      )}
+
       {/* Configurable toolbar controls. Drag handlers exist only in the editor. */}
       {!isCasting && (
-        <LockAnimatedView
-          style={[isPlayerLocked ? lockButtonStyle : [controlsTopStyle, controlsOpacityStyle],
-            portraitPlayback && !isPlayerLocked && {top: portraitToolbarTop, right: 12},
-            (streamLoading || editingControls) && {display: 'none'}]}
+        <NativeAnimated.View
+          style={[
+            controlsTopStyle,
+            controlsOpacityStyle,
+            portraitPlayback && {top: portraitToolbarTop, right: 12},
+            (streamLoading || editingControls || isPlayerLocked) && {display: 'none'},
+          ]}
           className="absolute top-3 right-5 z-50"
-          pointerEvents={!streamLoading && !editingControls && (isPlayerLocked ? showUnlockButton : showControls) && !showSettings && !showEpisodeSidebar ? 'box-none' : 'none'}>
-          {isPlayerLocked && (
-            <TouchableOpacity onPress={togglePlayerLock} accessibilityRole="button" accessibilityLabel="Unlock player" className="p-2 items-center justify-center rounded-full">
-              <MaterialCommunityIcons name="lock-outline" color={BOTTOM_CONTROL_ICON_COLOR} size={24 * controlStyle.scale} />
-            </TouchableOpacity>
-          )}
-            <View style={{flexDirection: 'row', alignItems: 'center', display: isPlayerLocked ? 'none' : 'flex'}}>
+          pointerEvents={!streamLoading && !editingControls && !isPlayerLocked && showControls && !showSettings && !showEpisodeSidebar ? 'box-none' : 'none'}>
+            <View style={{flexDirection: 'row', alignItems: 'center'}}>
               {playbackWindow.isLive && (
                 <TVFocusPressable
                   {...getTVFocusProps('live')}
@@ -4029,6 +4314,33 @@ const Player = ({route}: Props): React.JSX.Element => {
               <HdrBadge videoView={nativeVideoViewRef} source={String(videoPlayerProps.source?.uri || '')}
                 suspended={streamLoading || editingControls || isPlayerLocked} scale={controlStyle.scale} backgroundOpacity={controlStyle.backgroundOpacity}
                 onWidthChange={setHdrWidth} onInteract={() => setShowControls(true)} />
+              {showQuickRotatePill && (
+                <TouchableOpacity
+                  onPress={() => {
+                    const next = playerIsPortrait ? 'landscape' : 'portrait_up';
+                    settingsStorage.setPlayerManualOrientation(next);
+                    setManualOrientation(next);
+                    setShowControls(true);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={playerIsPortrait ? 'Rotate to landscape' : 'Rotate to portrait'}
+                  style={{
+                    ...topControlPillStyle(controlStyle.scale),
+                    paddingHorizontal: 8 * controlStyle.scale,
+                    marginRight: 10 * controlStyle.scale,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: `rgba(0,0,0,${controlStyle.backgroundOpacity})`,
+                    borderWidth: controlStyle.backgroundOpacity > 0 ? 1 : 0,
+                    borderColor: 'rgba(245, 243, 238, 0.16)',
+                  }}>
+                  <MaterialCommunityIcons
+                    name={playerIsPortrait ? 'phone-rotate-landscape' : 'phone-rotate-portrait'}
+                    size={22 * controlStyle.scale}
+                    color={BOTTOM_CONTROL_ICON_COLOR}
+                  />
+                </TouchableOpacity>
+              )}
             {toolbarControls.some(control => control.visible) ? (
                 <PlayerControlBar ids={fittedControlLayout.top} controls={toolbarControls} top
                   nextFocusDown={playPauseTVHandle ?? undefined}
@@ -4041,12 +4353,12 @@ const Player = ({route}: Props): React.JSX.Element => {
               </EditControlsButton>
             )}
             </View>
-        </LockAnimatedView>
+        </NativeAnimated.View>
       )}
       {!isCasting && !isPlayerLocked && !showSettings && !showEpisodeSidebar && !editingControls && (
         <NativeAnimated.View pointerEvents={showControls ? 'auto' : 'none'}
           onLayout={event => setBottomControlHeight(event.nativeEvent.layout.height)}
-          style={[controlsStyle, {left: portraitPlayback ? 8 : '10%', right: portraitPlayback ? 8 : '10%', bottom: 10}]} className="absolute">
+          style={[controlsStyle, {left: portraitPlayback ? 8 : '10%', right: portraitPlayback ? 8 : '10%', bottom: portraitPlayback ? portraitBottomDock : 10}]} className="absolute">
           <PlayerBottomControlBar left={fittedControlLayout.bottom} right={fittedControlLayout.bottomRight} controls={toolbarControls}
             nextFocusUp={timelineFocusHandle ?? undefined}
             onEntryHandle={setBottomControlTVHandle}
@@ -4097,6 +4409,13 @@ const Player = ({route}: Props): React.JSX.Element => {
           <AutoNextOverlay
             seconds={AUTO_NEXT_COUNTDOWN_SECONDS}
             focusColor={primary}
+            nextTitle={nextEpisodeItem?.title}
+            posterUri={getValidImageUri(
+              nextEpisodeItem?.image ||
+                (nextEpisodeItem as any)?.poster ||
+                route.params?.poster?.poster ||
+                route.params?.poster?.background,
+            )}
             onPlayNow={() => {
               setAutoNextVisible(false);
               handleNextEpisode();
@@ -4111,12 +4430,22 @@ const Player = ({route}: Props): React.JSX.Element => {
         style={[toastStyle]}
         pointerEvents="none"
         className="absolute w-full top-12 justify-center items-center px-2">
-        <Text className="text-white bg-black/50 p-2 rounded-full text-base">
-          {toastMessage}
-        </Text>
+        <View
+          style={{
+            backgroundColor: 'rgba(12, 15, 22, 0.86)',
+            borderColor: 'rgba(245, 243, 238, 0.16)',
+            borderWidth: 1,
+            borderRadius: 999,
+            paddingHorizontal: 14,
+            paddingVertical: 7,
+          }}>
+          <Text style={{color: '#F5F3EE', fontSize: 13.5, fontWeight: '600'}}>
+            {toastMessage}
+          </Text>
+        </View>
       </Animated.View>
 
-      {/* Settings Modal */}
+      {/* Unified Tabbed Settings Modal */}
       {!isCasting && !streamLoading && !isPlayerLocked && showSettings && (
         <PlayerSettingsLayer onClose={() => setShowSettings(false)}>
           <TVFocusGuide
@@ -4130,344 +4459,599 @@ const Player = ({route}: Props): React.JSX.Element => {
               isTVSelectable={false}
               style={{
                 flex: 1,
-                backgroundColor: 'rgba(0,0,0,0.55)',
-                justifyContent: 'flex-end',
+                backgroundColor: playerIsLight
+                  ? 'rgba(18, 16, 13, 0.42)'
+                  : 'rgba(0, 0, 0, 0.56)',
+                justifyContent: 'center',
                 alignItems: 'center',
+                paddingHorizontal: portraitPlayback ? 14 : 24,
+                paddingVertical: 16,
               }}
               onPress={() => setShowSettings(false)}>
-              {/* The sheet slides up while the layer behind it fades in. */}
+              {/* Centered floating popup window for Audio / Subtitles / Speed / Server / Sleep */}
               <AnimatedPressable
-                entering={SlideInDown.duration(260)}
+                entering={ZoomIn.duration(200)}
                 focusable={false}
                 isTVSelectable={false}
                 style={{
-                  padding: 12,
-                  width: compactSettingsTab ? 520 : 640,
-                  maxWidth: portraitPlayback ? '96%' : '92%',
-                  maxHeight: '90%',
-                  height: compactSettingsTab ? 240 : portraitPlayback ? Math.min(520, playerHeight * 0.65) : 330,
-                  borderTopLeftRadius: 26,
-                  borderTopRightRadius: 26,
-                  flexDirection: 'row',
-                  justifyContent: 'flex-start',
-                  alignItems: 'center',
-                  backgroundColor: 'rgba(11, 13, 18, 0.96)',
-                  borderColor: 'rgba(245, 243, 238, 0.14)',
+                  width: portraitPlayback ? '100%' : compactSettingsTab ? 540 : 660,
+                  maxWidth: portraitPlayback ? 460 : '92%',
+                  maxHeight: '88%',
+                  height: compactSettingsTab
+                    ? portraitPlayback
+                      ? 305
+                      : 290
+                    : portraitPlayback
+                      ? Math.min(440, playerHeight * 0.56)
+                      : Math.min(375, playerHeight * 0.84),
+                  borderRadius: 24,
+                  overflow: 'hidden',
+                  flexDirection: 'column',
+                  backgroundColor: playerIsLight
+                    ? 'rgba(246, 241, 234, 0.94)'
+                    : 'rgba(13, 17, 25, 0.94)',
+                  borderColor: playerIsLight
+                    ? 'rgba(29, 27, 24, 0.14)'
+                    : 'rgba(245, 243, 238, 0.16)',
                   borderWidth: 1,
-                  borderBottomWidth: 0,
                   shadowColor: '#000',
-                  shadowOpacity: 0.5,
+                  shadowOpacity: 0.46,
                   shadowRadius: 24,
                   elevation: 24,
                 }}
                 onPress={e => e.stopPropagation()}>
-                {isTV && (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Close player settings"
-                    focusable
-                    isTVSelectable
-                    hasTVPreferredFocus={
-                      activeTab === 'audio' && audioTracks.length === 0
-                    }
-                    onPress={() => setShowSettings(false)}
-                    onFocus={() => setSettingsCloseFocused(true)}
-                    onBlur={() => setSettingsCloseFocused(false)}
+                {!isTV && Platform.OS === 'ios' && (
+                  <BlurView
+                    tint={playerIsLight ? 'light' : 'dark'}
+                    intensity={72}
+                    pointerEvents="none"
                     style={{
                       position: 'absolute',
-                      top: 12,
-                      right: 12,
-                      zIndex: 2,
-                      padding: 5,
-                      borderWidth: settingsCloseFocused ? 2 : 0,
-                      borderColor: primary,
-                      borderRadius: 20,
-                      backgroundColor: 'transparent',
-                    }}>
-                    <MaterialIcons name="close" size={22} color="white" />
-                  </Pressable>
-                )}
-                {/* Audio Tab */}
-                {activeTab === 'audio' && (
-                  <ScrollView className="w-full h-full p-1 px-4">
-                    <Text className="mb-2 text-lg font-bold text-center text-white">
-                      Audio
-                    </Text>
-                    <PlayerDelayControl
-                      title="Audio delay"
-                      icon="av-timer"
-                      laterLabel="Sound plays later"
-                      earlierLabel="Sound plays earlier"
-                      delayMs={audioDelayMs}
-                      accentColor={primary}
-                      onChange={setAudioDelayMs}
-                      onTVFocus={() => setSettingsCloseFocused(false)}
-                    />
-                    {audioTracks.length === 0 && (
-                      <View className="flex justify-center items-center">
-                        <Text className="text-white text-xs">
-                          Loading audio tracks...
-                        </Text>
-                      </View>
-                    )}
-                    {audioTracks.map((track, i) => (
-                      <PlayerMenuRow
-                        onTVFocus={() => setSettingsCloseFocused(false)}
-                        key={i}
-                        ref={
-                          i ===
-                          (selectedAudioTrackIndex >= 0
-                            ? selectedAudioTrackIndex
-                            : 0)
-                            ? preferredMenuRowRef
-                            : undefined
-                        }
-                        title={languageLabel(track.language, `Audio track ${i + 1}`)}
-                        detail={[track.type, track.title]
-                          .filter(Boolean)
-                          .join(' · ')}
-                        selected={selectedAudioTrackIndex === i}
-                        hasTVPreferredFocus={
-                          selectedAudioTrackIndex === i ||
-                          (selectedAudioTrackIndex < 0 && i === 0)
-                        }
-                        accentColor={primary}
-                        icon="multitrack-audio"
-                        onPress={() => {
-                          setSelectedAudioTrack({
-                            type: SelectedTrackType.LANGUAGE,
-                            value: track.language,
-                          });
-                          cacheStorage.setString(
-                            'lastAudioTrack',
-                            track.language || '',
-                          );
-                          setSelectedAudioTrackIndex(i);
-                          setShowSettings(false);
-                        }}
-                      />
-                    ))}
-                  </ScrollView>
-                )}
-
-                {/* Subtitle Tab */}
-                {activeTab === 'subtitle' && (
-                  <FlashList
-                    data={textTracks}
-                    ListHeaderComponent={
-                      <View>
-                        <Text className="mb-2 text-lg font-bold text-center text-white">
-                          Subtitle
-                        </Text>
-                        {selectedTextTrackIndex !== 1000 ? (
-                          <PlayerDelayControl
-                            title="Subtitle delay"
-                            icon="closed-caption"
-                            laterLabel="Text shows later"
-                            earlierLabel="Text shows earlier"
-                            delayMs={subtitleDelayMs}
-                            accentColor={primary}
-                            onChange={setSubtitleDelayMs}
-                            onTVFocus={() => setSettingsCloseFocused(false)}
-                          />
-                        ) : null}
-                        <PlayerMenuRow
-                          onTVFocus={() => setSettingsCloseFocused(false)}
-                          ref={
-                            selectedTextTrackIndex === 1000
-                              ? preferredMenuRowRef
-                              : undefined
-                          }
-                          title="Disabled"
-                          selected={selectedTextTrackIndex === 1000}
-                          hasTVPreferredFocus={selectedTextTrackIndex === 1000}
-                          accentColor={primary}
-                          icon="subtitles-off"
-                          onPress={() => {
-                            setSelectedTextTrack({
-                              type: SelectedTrackType.DISABLED,
-                            });
-                            setSelectedTextTrackIndex(1000);
-                            cacheStorage.setString('lastTextTrack', '');
-                            setShowSettings(false);
-                          }}
-                        />
-                      </View>
-                    }
-                    ListFooterComponent={
-                      <>
-                        {savedSubtitles.filter(saved => !textTracks.some(track => findSavedSubtitle(track, [saved]))).map(saved => (
-                          <RemovableSubtitleRow key={saved.id} title={saved.title}
-                            onTVFocus={() => setSettingsCloseFocused(false)}
-                            onRemove={() => {void removeSavedSubtitle(saved.id).catch(error => setToast(error.message, 4000));}}>
-                            <PlayerMenuRow title={languageLabel(saved.language, 'Unknown')} detail={`${saved.title} · Saved`}
-                              icon="subtitles" accentColor={primary} onTVFocus={() => setSettingsCloseFocused(false)}
-                              onPress={() => {
-                                setSelectedTextTrack({type: SelectedTrackType.TITLE, value: savedSubtitleLabel(saved.id)});
-                                setShowSettings(false);
-                              }} />
-                          </RemovableSubtitleRow>
-                        ))}
-                        <PlayerMenuRow
-                          onTVFocus={() => setSettingsCloseFocused(false)}
-                          title="Add external file"
-                          accentColor={primary}
-                          icon="add"
-                          onPress={async () => {
-                            try {
-                              const res = await DocumentPicker.getDocumentAsync(
-                                {
-                                  type: [
-                                    'text/vtt',
-                                    'application/x-subrip',
-                                    'text/srt',
-                                    'application/ttml+xml',
-                                  ],
-                                  multiple: false,
-                                  copyToCacheDirectory: true,
-                                },
-                              );
-
-                              if (!res.canceled && res.assets?.[0]) {
-                                const asset = res.assets[0];
-                                let trackType = asset.mimeType as any;
-                                const fileName = (
-                                  asset.name || ''
-                                ).toLowerCase();
-                                if (
-                                  !trackType ||
-                                  trackType === 'application/octet-stream' ||
-                                  trackType === 'text/plain'
-                                ) {
-                                  if (fileName.endsWith('.vtt')) {
-                                    trackType = 'text/vtt';
-                                  } else if (
-                                    fileName.endsWith('.ttml') ||
-                                    fileName.endsWith('.xml') ||
-                                    fileName.endsWith('.dfxp')
-                                  ) {
-                                    trackType = 'application/ttml+xml';
-                                  } else {
-                                    trackType = 'application/x-subrip';
-                                  }
-                                }
-
-                                const track = {
-                                  type: trackType,
-                                  title: asset.name || 'External Subtitle',
-                                  language: 'und',
-                                  uri: asset.uri,
-                                };
-                                await saveSubtitle(track, 'file');
-                              }
-                            } catch (err) {
-                              setToast(err instanceof Error ? err.message : 'Could not save subtitle', 4000);
-                            }
-                          }}
-                        />
-                        <SearchSubtitles
-                          searchQuery={searchQuery}
-                          setSearchQuery={setSearchQuery}
-                          onAddSubtitle={track => {
-                            void saveSubtitle(track, 'search').catch(error => setToast(error.message || 'Could not save subtitle', 4000));
-                          }}
-                        />
-                      </>
-                    }
-                    renderItem={({item: track}) => {
-                      const saved = findSavedSubtitle(track, savedSubtitles);
-                      return <RemovableSubtitleRow title={saved?.title || ''}
-                        onTVFocus={() => setSettingsCloseFocused(false)}
-                        onRemove={saved ? () => {
-                          if (selectedTextTrackIndex === track.index) {
-                            setSelectedTextTrack({type: SelectedTrackType.DISABLED});
-                            setSelectedTextTrackIndex(1000);
-                          } else if (selectedTextTrackIndex !== 1000) {
-                            const current = textTracks.find(item => item.index === selectedTextTrackIndex);
-                            if (current?.title) setSelectedTextTrack({type: SelectedTrackType.TITLE, value: current.title});
-                            if (track.index < selectedTextTrackIndex) setSelectedTextTrackIndex(selectedTextTrackIndex - 1);
-                          }
-                          void removeSavedSubtitle(saved.id).catch(error => setToast(error.message, 4000));
-                        } : undefined}>
-                      <PlayerMenuRow
-                        onTVFocus={() => setSettingsCloseFocused(false)}
-                        ref={
-                          selectedTextTrackIndex === track.index
-                            ? preferredMenuRowRef
-                            : undefined
-                        }
-                        title={languageLabel(track.language, 'Unknown')}
-                        detail={[saved ? (saved.origin === 'search' ? 'Saved search' : 'Saved file') : track.type, saved?.title || track.title]
-                          .filter(Boolean)
-                          .join(' · ')}
-                        selected={selectedTextTrackIndex === track.index}
-                        hasTVPreferredFocus={
-                          selectedTextTrackIndex === track.index
-                        }
-                        accentColor={primary}
-                        icon="subtitles"
-                        onPress={() => {
-                          setSelectedTextTrack({
-                            type: SelectedTrackType.INDEX,
-                            value: String(track.index),
-                          });
-                          setSelectedTextTrackIndex(track.index);
-                          cacheStorage.setString(
-                            'lastTextTrack',
-                            track.language || '',
-                          );
-                          setShowSettings(false);
-                        }}
-                      />
-                      </RemovableSubtitleRow>;
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
                     }}
                   />
                 )}
+                <View
+                  style={{
+                    flex: 1,
+                    backgroundColor: playerIsLight
+                      ? 'rgba(246, 241, 234, 0.72)'
+                      : 'rgba(13, 17, 25, 0.72)',
+                    paddingTop: 10,
+                    paddingBottom: 10,
+                  }}>
+                  {/* Unified Tab & Utility Header */}
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingHorizontal: 14,
+                      paddingBottom: 10,
+                      borderBottomWidth: 1,
+                      borderBottomColor: playerIsLight
+                        ? 'rgba(29, 27, 24, 0.10)'
+                        : 'rgba(245, 243, 238, 0.10)',
+                      gap: 8,
+                    }}>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 6,
+                        paddingRight: 4,
+                      }}
+                      style={{flex: 1}}>
+                      {(
+                        [
+                          {id: 'audio' as const, label: 'Audio', icon: 'multitrack-audio' as const},
+                          {id: 'subtitle' as const, label: 'Subtitles', icon: 'subtitles' as const},
+                          {id: 'server' as const, label: 'Sources', icon: 'dns' as const},
+                          {id: 'speed' as const, label: 'Speed', icon: 'speed' as const},
+                          ...(showSleepTimer
+                            ? [{id: 'sleep' as const, label: 'Sleep', icon: 'bedtime' as const}]
+                            : []),
+                        ]
+                      ).map(tab => {
+                        const isSelected = activeTab === tab.id;
+                        const activeInk = isColorDark(primary) ? '#F5F3EE' : '#1D1B18';
+                        const inactiveInk = playerIsLight
+                          ? 'rgba(29, 27, 24, 0.76)'
+                          : 'rgba(245, 243, 238, 0.80)';
+                        const chipStyle = {
+                          flexDirection: 'row' as const,
+                          alignItems: 'center' as const,
+                          gap: portraitPlayback ? 4 : 5,
+                          paddingHorizontal: portraitPlayback ? 9 : 11,
+                          paddingVertical: portraitPlayback ? 6 : 7,
+                          borderRadius: 999,
+                          backgroundColor: isSelected
+                            ? primary
+                            : playerIsLight
+                              ? 'rgba(29, 27, 24, 0.06)'
+                              : 'rgba(255, 255, 255, 0.07)',
+                          borderWidth: 1,
+                          borderColor: isSelected
+                            ? primary
+                            : playerIsLight
+                              ? 'rgba(29, 27, 24, 0.10)'
+                              : 'rgba(245, 243, 238, 0.12)',
+                        };
+                        const chipBody = (
+                          <>
+                            <MaterialIcons
+                              name={tab.icon}
+                              size={portraitPlayback ? 14 : 15}
+                              color={isSelected ? activeInk : inactiveInk}
+                            />
+                            <Text
+                              style={{
+                                fontSize: portraitPlayback ? 11.5 : 12,
+                                fontWeight: isSelected ? '700' : '600',
+                                color: isSelected ? activeInk : inactiveInk,
+                              }}>
+                              {tab.label}
+                            </Text>
+                          </>
+                        );
+                        if (isTV) {
+                          return (
+                            <TVFocusable
+                              key={tab.id}
+                              accessibilityRole="tab"
+                              accessibilityLabel={tab.label}
+                              accessibilityState={{selected: isSelected}}
+                              onPress={() => {
+                                setSettingsCloseFocused(false);
+                                setActiveTab(tab.id);
+                              }}
+                              focusBorderColor={primary}
+                              borderRadius={999}
+                              style={chipStyle}>
+                              {chipBody}
+                            </TVFocusable>
+                          );
+                        }
+                        return (
+                          <Pressable
+                            key={tab.id}
+                            accessibilityRole="tab"
+                            accessibilityLabel={tab.label}
+                            accessibilityState={{selected: isSelected}}
+                            onPress={() => setActiveTab(tab.id)}
+                            style={chipStyle}>
+                            {chipBody}
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
 
-                {/* Server Tab */}
-                {activeTab === 'server' && (
-                  <PlayerSourceMenu
-                    streams={streamData}
-                    selectedUrl={selectedStream.link}
-                    isLocal={selectedStream.type === 'local'}
-                    videoTracks={videoTracks}
-                    selectedQualityIndex={selectedQualityIndex}
-                    activeResolution={selectedPlayerQuality.height ? selectedPlayerQuality.label : undefined}
-                    videoLoaded={Boolean(loadedVideoSize)}
-                    loading={streamLoading}
-                    accentColor={primary}
-                    preferredRef={preferredMenuRowRef}
-                    getQualityIcon={getQualityIconName}
-                    onSelectStream={handleSelectMenuStream}
-                    onSelectQuality={handleSelectMenuQuality}
-                    onSelectLocal={handleSelectLocalVideo}
-                    onTVFocus={handleSettingsMenuFocus}
-                  />
-                )}
+                    {hasMultipleEpisodes && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Open episodes"
+                        onPress={() => {
+                          setShowSettings(false);
+                          setShowEpisodeSidebar(true);
+                        }}
+                        style={{
+                          padding: 6,
+                          borderRadius: 999,
+                          backgroundColor: playerIsLight
+                            ? 'rgba(29, 27, 24, 0.07)'
+                            : 'rgba(255, 255, 255, 0.08)',
+                          borderWidth: 1,
+                          borderColor: playerIsLight
+                            ? 'rgba(29, 27, 24, 0.12)'
+                            : 'rgba(245, 243, 238, 0.14)',
+                        }}>
+                        <MaterialCommunityIcons
+                          name="playlist-play"
+                          size={16}
+                          color={playerIsLight ? '#1D1B18' : '#F5F3EE'}
+                        />
+                      </Pressable>
+                    )}
 
-                {/* Speed Tab */}
-                {activeTab === 'speed' && (
-                  <PlayerSpeedControl
-                    ref={preferredMenuRowRef}
-                    value={playbackRate}
-                    accentColor={primary}
-                    onChange={selectPlaybackRate}
-                    onTVFocus={() => setSettingsCloseFocused(false)}
-                  />
-                )}
+                    {Platform.OS === 'android' && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Switch video decoder, current ${decoderMode}`}
+                        onPress={() => {
+                          void changeVideoDecoder();
+                        }}
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 6,
+                          borderRadius: 999,
+                          backgroundColor: playerIsLight
+                            ? 'rgba(29, 27, 24, 0.07)'
+                            : 'rgba(255, 255, 255, 0.08)',
+                          borderWidth: 1,
+                          borderColor: playerIsLight
+                            ? 'rgba(29, 27, 24, 0.12)'
+                            : 'rgba(245, 243, 238, 0.14)',
+                        }}>
+                        <Text
+                          style={{
+                            color: playerIsLight ? '#1D1B18' : '#F5F3EE',
+                            fontSize: 11,
+                            fontWeight: '700',
+                          }}>
+                          {decoderMode === 'hardware' ? 'HW' : 'SW'}
+                        </Text>
+                      </Pressable>
+                    )}
 
-                {/* Sleep Tab */}
-                {activeTab === 'sleep' && (
-                  <PlayerSleepControl
-                    ref={preferredMenuRowRef}
-                    timer={sleepTimer}
-                    minutesLeft={sleepMinutesLeft}
-                    accentColor={primary}
-                    onSelect={selectSleepOption}
-                    onAdjust={adjustSleepMinutes}
-                    onTVFocus={() => setSettingsCloseFocused(false)}
-                  />
-                )}
+                    {!isTV && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          playerIsPortrait ? 'Rotate to landscape' : 'Rotate to portrait'
+                        }
+                        onPress={() => {
+                          const next = playerIsPortrait ? 'landscape' : 'portrait_up';
+                          settingsStorage.setPlayerManualOrientation(next);
+                          setManualOrientation(next);
+                        }}
+                        style={{
+                          padding: 6,
+                          borderRadius: 999,
+                          backgroundColor: playerIsLight
+                            ? 'rgba(29, 27, 24, 0.07)'
+                            : 'rgba(255, 255, 255, 0.08)',
+                          borderWidth: 1,
+                          borderColor: playerIsLight
+                            ? 'rgba(29, 27, 24, 0.12)'
+                            : 'rgba(245, 243, 238, 0.14)',
+                        }}>
+                        <MaterialCommunityIcons
+                          name={
+                            playerIsPortrait
+                              ? 'phone-rotate-landscape'
+                              : 'phone-rotate-portrait'
+                          }
+                          size={16}
+                          color={playerIsLight ? '#1D1B18' : '#F5F3EE'}
+                        />
+                      </Pressable>
+                    )}
+
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Close player settings"
+                      focusable={isTV}
+                      isTVSelectable={isTV}
+                      hasTVPreferredFocus={
+                        isTV && activeTab === 'audio' && audioTracks.length === 0
+                      }
+                      onPress={() => setShowSettings(false)}
+                      onFocus={() => setSettingsCloseFocused(true)}
+                      onBlur={() => setSettingsCloseFocused(false)}
+                      style={{
+                        padding: 6,
+                        borderWidth: settingsCloseFocused ? 2 : 1,
+                        borderColor: settingsCloseFocused
+                          ? primary
+                          : playerIsLight
+                            ? 'rgba(29, 27, 24, 0.14)'
+                            : 'rgba(245, 243, 238, 0.16)',
+                        borderRadius: 999,
+                        backgroundColor: playerIsLight
+                          ? 'rgba(29, 27, 24, 0.07)'
+                          : 'rgba(255, 255, 255, 0.08)',
+                      }}>
+                      <MaterialIcons
+                        name="close"
+                        size={18}
+                        color={playerIsLight ? '#1D1B18' : '#F5F3EE'}
+                      />
+                    </Pressable>
+                  </View>
+
+                  <View style={{flex: 1, paddingTop: 6}}>
+                    {/* Audio Tab */}
+                    {activeTab === 'audio' && (
+                      <ScrollView className="w-full h-full px-4">
+                        <PlayerDelayControl
+                          title="Audio delay"
+                          icon="av-timer"
+                          laterLabel="Sound plays later"
+                          earlierLabel="Sound plays earlier"
+                          delayMs={audioDelayMs}
+                          accentColor={primary}
+                          palette={settingsDelayPalette}
+                          onChange={setAudioDelayMs}
+                          onTVFocus={() => setSettingsCloseFocused(false)}
+                        />
+                        {audioTracks.length === 0 && (
+                          <View className="flex justify-center items-center py-4">
+                            <Text
+                              style={{
+                                color: playerIsLight
+                                  ? 'rgba(29, 27, 24, 0.64)'
+                                  : 'rgba(245, 243, 238, 0.66)',
+                                fontSize: 12.5,
+                              }}>
+                              Loading audio tracks...
+                            </Text>
+                          </View>
+                        )}
+                        {audioTracks.map((track, i) => (
+                          <PlayerMenuRow
+                            onTVFocus={() => setSettingsCloseFocused(false)}
+                            key={i}
+                            ref={
+                              i ===
+                              (selectedAudioTrackIndex >= 0
+                                ? selectedAudioTrackIndex
+                                : 0)
+                                ? preferredMenuRowRef
+                                : undefined
+                            }
+                            title={languageLabel(track.language, `Audio track ${i + 1}`)}
+                            detail={[track.type, track.title]
+                              .filter(Boolean)
+                              .join(' · ')}
+                            selected={selectedAudioTrackIndex === i}
+                            hasTVPreferredFocus={
+                              selectedAudioTrackIndex === i ||
+                              (selectedAudioTrackIndex < 0 && i === 0)
+                            }
+                            accentColor={primary}
+                            isLight={playerIsLight}
+                            icon="multitrack-audio"
+                            onPress={() => {
+                              setSelectedAudioTrack({
+                                type: SelectedTrackType.INDEX,
+                                value: track.index ?? i,
+                              });
+                              cacheStorage.setString(
+                                'lastAudioTrack',
+                                track.language || '',
+                              );
+                              cacheStorage.setString(
+                                'lastAudioTrackTitle',
+                                track.title || '',
+                              );
+                              setSelectedAudioTrackIndex(i);
+                              setShowSettings(false);
+                            }}
+                          />
+                        ))}
+                      </ScrollView>
+                    )}
+
+                    {/* Subtitle Tab */}
+                    {activeTab === 'subtitle' && (
+                      <FlashList
+                        data={textTracks}
+                        contentContainerStyle={{paddingHorizontal: 14}}
+                        ListHeaderComponent={
+                          <View>
+                            {selectedTextTrackIndex !== 1000 ? (
+                              <PlayerDelayControl
+                                title="Subtitle delay"
+                                icon="closed-caption"
+                                laterLabel="Text shows later"
+                                earlierLabel="Text shows earlier"
+                                delayMs={subtitleDelayMs}
+                                accentColor={primary}
+                                palette={settingsDelayPalette}
+                                onChange={setSubtitleDelayMs}
+                                onTVFocus={() => setSettingsCloseFocused(false)}
+                              />
+                            ) : null}
+                            <PlayerMenuRow
+                              onTVFocus={() => setSettingsCloseFocused(false)}
+                              ref={
+                                selectedTextTrackIndex === 1000
+                                  ? preferredMenuRowRef
+                                  : undefined
+                              }
+                              title="Disabled"
+                              selected={selectedTextTrackIndex === 1000}
+                              hasTVPreferredFocus={selectedTextTrackIndex === 1000}
+                              accentColor={primary}
+                              isLight={playerIsLight}
+                              icon="subtitles-off"
+                              onPress={() => {
+                                setSelectedTextTrack({
+                                  type: SelectedTrackType.DISABLED,
+                                });
+                                setSelectedTextTrackIndex(1000);
+                                cacheStorage.setString('lastTextTrack', '__disabled__');
+                                setShowSettings(false);
+                              }}
+                            />
+                          </View>
+                        }
+                        ListFooterComponent={
+                          <>
+                            {savedSubtitles.filter(saved => !textTracks.some(track => findSavedSubtitle(track, [saved]))).map(saved => (
+                              <RemovableSubtitleRow key={saved.id} title={saved.title}
+                                onTVFocus={() => setSettingsCloseFocused(false)}
+                                onRemove={() => {void removeSavedSubtitle(saved.id).catch(error => setToast(error.message, 4000));}}>
+                                <PlayerMenuRow title={languageLabel(saved.language, 'Unknown')} detail={`${saved.title} · Saved`}
+                                  icon="subtitles" accentColor={primary} isLight={playerIsLight} onTVFocus={() => setSettingsCloseFocused(false)}
+                                  onPress={() => {
+                                    setSelectedTextTrack({type: SelectedTrackType.TITLE, value: savedSubtitleLabel(saved.id)});
+                                    setShowSettings(false);
+                                  }} />
+                              </RemovableSubtitleRow>
+                            ))}
+                            <PlayerMenuRow
+                              onTVFocus={() => setSettingsCloseFocused(false)}
+                              title="Add external file"
+                              accentColor={primary}
+                              isLight={playerIsLight}
+                              icon="add"
+                              onPress={async () => {
+                                try {
+                                  const res = await DocumentPicker.getDocumentAsync(
+                                    {
+                                      type: [
+                                        'text/vtt',
+                                        'application/x-subrip',
+                                        'text/srt',
+                                        'application/ttml+xml',
+                                      ],
+                                      multiple: false,
+                                      copyToCacheDirectory: true,
+                                    },
+                                  );
+
+                                  if (!res.canceled && res.assets?.[0]) {
+                                    const asset = res.assets[0];
+                                    let trackType = asset.mimeType as any;
+                                    const fileName = (
+                                      asset.name || ''
+                                    ).toLowerCase();
+                                    if (
+                                      !trackType ||
+                                      trackType === 'application/octet-stream' ||
+                                      trackType === 'text/plain'
+                                    ) {
+                                      if (fileName.endsWith('.vtt')) {
+                                        trackType = 'text/vtt';
+                                      } else if (
+                                        fileName.endsWith('.ttml') ||
+                                        fileName.endsWith('.xml') ||
+                                        fileName.endsWith('.dfxp')
+                                      ) {
+                                        trackType = 'application/ttml+xml';
+                                      } else {
+                                        trackType = 'application/x-subrip';
+                                      }
+                                    }
+
+                                    const track = {
+                                      type: trackType,
+                                      title: asset.name || 'External Subtitle',
+                                      language: 'und',
+                                      uri: asset.uri,
+                                    };
+                                    await saveSubtitle(track, 'file');
+                                  }
+                                } catch (err) {
+                                  setToast(err instanceof Error ? err.message : 'Could not save subtitle', 4000);
+                                }
+                              }}
+                            />
+                            <SearchSubtitles
+                              searchQuery={searchQuery}
+                              setSearchQuery={setSearchQuery}
+                              onAddSubtitle={track => {
+                                void saveSubtitle(track, 'search').catch(error => setToast(error.message || 'Could not save subtitle', 4000));
+                              }}
+                            />
+                          </>
+                        }
+                        renderItem={({item: track}) => {
+                          const saved = findSavedSubtitle(track, savedSubtitles);
+                          return <RemovableSubtitleRow title={saved?.title || ''}
+                            onTVFocus={() => setSettingsCloseFocused(false)}
+                            onRemove={saved ? () => {
+                              if (selectedTextTrackIndex === track.index) {
+                                setSelectedTextTrack({type: SelectedTrackType.DISABLED});
+                                setSelectedTextTrackIndex(1000);
+                              } else if (selectedTextTrackIndex !== 1000) {
+                                const current = textTracks.find(item => item.index === selectedTextTrackIndex);
+                                if (current?.title) setSelectedTextTrack({type: SelectedTrackType.TITLE, value: current.title});
+                                if (track.index < selectedTextTrackIndex) setSelectedTextTrackIndex(selectedTextTrackIndex - 1);
+                              }
+                              void removeSavedSubtitle(saved.id).catch(error => setToast(error.message, 4000));
+                            } : undefined}>
+                          <PlayerMenuRow
+                            onTVFocus={() => setSettingsCloseFocused(false)}
+                            ref={
+                              selectedTextTrackIndex === track.index
+                                ? preferredMenuRowRef
+                                : undefined
+                            }
+                            title={languageLabel(track.language, 'Unknown')}
+                            detail={[saved ? (saved.origin === 'search' ? 'Saved search' : 'Saved file') : track.type, saved?.title || track.title]
+                              .filter(Boolean)
+                              .join(' · ')}
+                            selected={selectedTextTrackIndex === track.index}
+                            hasTVPreferredFocus={
+                              selectedTextTrackIndex === track.index
+                            }
+                            accentColor={primary}
+                            isLight={playerIsLight}
+                            icon="subtitles"
+                            onPress={() => {
+                              setSelectedTextTrack({
+                                type: SelectedTrackType.INDEX,
+                                value: String(track.index),
+                              });
+                              setSelectedTextTrackIndex(track.index);
+                              cacheStorage.setString(
+                                'lastTextTrack',
+                                track.language || track.title || '',
+                              );
+                              setShowSettings(false);
+                            }}
+                          />
+                          </RemovableSubtitleRow>;
+                        }}
+                      />
+                    )}
+
+                    {/* Server Tab */}
+                    {activeTab === 'server' && (
+                      <PlayerSourceMenu
+                        streams={streamData}
+                        selectedUrl={selectedStream.link}
+                        isLocal={selectedStream.type === 'local'}
+                        videoTracks={videoTracks}
+                        selectedQualityIndex={selectedQualityIndex}
+                        activeResolution={selectedPlayerQuality.height ? selectedPlayerQuality.label : undefined}
+                        videoLoaded={Boolean(loadedVideoSize)}
+                        loading={streamLoading}
+                        accentColor={primary}
+                        isLight={playerIsLight}
+                        portrait={portraitPlayback}
+                        preferredRef={preferredMenuRowRef}
+                        getQualityIcon={getQualityIconName}
+                        onSelectStream={handleSelectMenuStream}
+                        onSelectQuality={handleSelectMenuQuality}
+                        onSelectLocal={handleSelectLocalVideo}
+                        onTVFocus={handleSettingsMenuFocus}
+                      />
+                    )}
+
+                    {/* Speed Tab */}
+                    {activeTab === 'speed' && (
+                      <PlayerSpeedControl
+                        ref={preferredMenuRowRef}
+                        value={playbackRate}
+                        accentColor={primary}
+                        isLight={playerIsLight}
+                        onChange={selectPlaybackRate}
+                        onTVFocus={() => setSettingsCloseFocused(false)}
+                      />
+                    )}
+
+                    {/* Sleep Tab */}
+                    {activeTab === 'sleep' && (
+                      <PlayerSleepControl
+                        ref={preferredMenuRowRef}
+                        timer={sleepTimer}
+                        minutesLeft={sleepMinutesLeft}
+                        accentColor={primary}
+                        isLight={playerIsLight}
+                        onSelect={selectSleepOption}
+                        onAdjust={adjustSleepMinutes}
+                        onTVFocus={() => setSettingsCloseFocused(false)}
+                      />
+                    )}
+                  </View>
+                </View>
               </AnimatedPressable>
             </Pressable>
           </TVFocusGuide>
@@ -4490,7 +5074,9 @@ const Player = ({route}: Props): React.JSX.Element => {
                   left: 0,
                   right: 0,
                   bottom: 0,
-                  backgroundColor: 'rgba(0, 0, 0, 0.6)',
+                  backgroundColor: playerIsLight
+                    ? 'rgba(18, 16, 13, 0.42)'
+                    : 'rgba(0, 0, 0, 0.62)',
                   zIndex: 90,
                 },
               ]}
@@ -4507,11 +5093,18 @@ const Player = ({route}: Props): React.JSX.Element => {
                   top: 0,
                   right: 0,
                   bottom: 0,
-                  width: 360,
-                  maxWidth: portraitPlayback ? '94%' : '80%',
-                  backgroundColor: 'rgba(11, 13, 18, 0.96)',
+                  width: 370,
+                  maxWidth: portraitPlayback ? '94%' : '82%',
+                  borderTopLeftRadius: 24,
+                  borderBottomLeftRadius: 24,
+                  overflow: 'hidden',
+                  backgroundColor: playerIsLight
+                    ? 'rgba(246, 241, 234, 0.94)'
+                    : 'rgba(13, 17, 25, 0.94)',
                   borderLeftWidth: 1,
-                  borderColor: 'rgba(245, 243, 238, 0.12)',
+                  borderColor: playerIsLight
+                    ? 'rgba(29, 27, 24, 0.14)'
+                    : 'rgba(245, 243, 238, 0.14)',
                   zIndex: 100,
                   elevation: 24,
                   shadowColor: '#000',
@@ -4520,6 +5113,20 @@ const Player = ({route}: Props): React.JSX.Element => {
                 },
               ]}
               pointerEvents={showEpisodeSidebar ? 'auto' : 'none'}>
+              {!isTV && Platform.OS === 'ios' && (
+                <BlurView
+                  tint={playerIsLight ? 'light' : 'dark'}
+                  intensity={72}
+                  pointerEvents="none"
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                  }}
+                />
+              )}
               <TVFocusGuide
                 key={showEpisodeSidebar ? 'episode-open' : 'episode-closed'}
                 autoFocus={showEpisodeSidebar}
@@ -4527,7 +5134,12 @@ const Player = ({route}: Props): React.JSX.Element => {
                 trapFocusRight={showEpisodeSidebar}
                 trapFocusUp={showEpisodeSidebar}
                 trapFocusDown={showEpisodeSidebar}
-                style={{flex: 1}}>
+                style={{
+                  flex: 1,
+                  backgroundColor: playerIsLight
+                    ? 'rgba(246, 241, 234, 0.72)'
+                    : 'rgba(13, 17, 25, 0.72)',
+                }}>
                 {/* Header */}
                 <View
                   style={{
@@ -4537,42 +5149,81 @@ const Player = ({route}: Props): React.JSX.Element => {
                     paddingHorizontal: 16,
                     paddingVertical: 14,
                     borderBottomWidth: 1,
-                    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
+                    borderBottomColor: playerIsLight
+                      ? 'rgba(29, 27, 24, 0.10)'
+                      : 'rgba(245, 243, 238, 0.10)',
                   }}>
                   <View
                     style={{
+                      flex: 1,
                       flexDirection: 'row',
                       alignItems: 'center',
-                      gap: 8,
+                      gap: 10,
+                      paddingRight: 8,
                     }}>
-                    <MaterialCommunityIcons
-                      name="playlist-play"
-                      size={24}
-                      color={primary}
-                    />
-                    <Text
-                      style={{
-                        color: '#FFFFFF',
-                        fontSize: 16,
-                        fontWeight: '700',
-                      }}>
-                      Episodes
-                    </Text>
                     <View
                       style={{
-                        backgroundColor: 'rgba(255, 255, 255, 0.12)',
-                        paddingHorizontal: 8,
-                        paddingVertical: 2,
+                        width: 34,
+                        height: 34,
                         borderRadius: 12,
+                        backgroundColor: playerIsLight
+                          ? 'rgba(29, 27, 24, 0.08)'
+                          : 'rgba(255, 255, 255, 0.08)',
+                        alignItems: 'center',
+                        justifyContent: 'center',
                       }}>
-                      <Text
-                        style={{
-                          color: 'rgba(255, 255, 255, 0.7)',
-                          fontSize: 12,
-                          fontWeight: '600',
-                        }}>
-                        {route.params?.episodeList?.length || 0}
-                      </Text>
+                      <MaterialCommunityIcons
+                        name="playlist-play"
+                        size={20}
+                        color={primary}
+                      />
+                    </View>
+                    <View style={{flex: 1}}>
+                      <View style={{flexDirection: 'row', alignItems: 'center', gap: 6}}>
+                        <Text
+                          numberOfLines={1}
+                          style={{
+                            color: playerIsLight ? '#1D1B18' : '#F5F3EE',
+                            fontSize: 15,
+                            fontWeight: '700',
+                            flexShrink: 1,
+                          }}>
+                          {route.params?.primaryTitle || 'Episodes'}
+                        </Text>
+                        <View
+                          style={{
+                            backgroundColor: playerIsLight
+                              ? 'rgba(29, 27, 24, 0.09)'
+                              : 'rgba(255, 255, 255, 0.12)',
+                            paddingHorizontal: 7,
+                            paddingVertical: 2,
+                            borderRadius: 999,
+                          }}>
+                          <Text
+                            style={{
+                              color: playerIsLight
+                                ? 'rgba(29, 27, 24, 0.72)'
+                                : 'rgba(245, 243, 238, 0.78)',
+                              fontSize: 11,
+                              fontWeight: '700',
+                            }}>
+                            {route.params?.episodeList?.length || 0}
+                          </Text>
+                        </View>
+                      </View>
+                      {Boolean(route.params?.secondaryTitle) && (
+                        <Text
+                          numberOfLines={1}
+                          style={{
+                            color: playerIsLight
+                              ? 'rgba(29, 27, 24, 0.58)'
+                              : 'rgba(245, 243, 238, 0.58)',
+                            fontSize: 11.5,
+                            marginTop: 1,
+                          }}>
+                          {route.params?.secondaryTitle}
+                        </Text>
+                      )}
                     </View>
                   </View>
                   {isTV ? (
@@ -4586,20 +5237,32 @@ const Player = ({route}: Props): React.JSX.Element => {
                       style={{
                         padding: 8,
                         borderRadius: 20,
-                        backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                        backgroundColor: playerIsLight
+                          ? 'rgba(29, 27, 24, 0.08)'
+                          : 'rgba(255, 255, 255, 0.08)',
                       }}>
-                      <MaterialIcons name="close" size={20} color="#FFFFFF" />
+                      <MaterialIcons
+                        name="close"
+                        size={19}
+                        color={playerIsLight ? '#1D1B18' : '#F5F3EE'}
+                      />
                     </TVFocusable>
                   ) : (
                     <Pressable
                       onPress={() => setShowEpisodeSidebar(false)}
                       hitSlop={{top: 10, bottom: 10, left: 10, right: 10}}
                       style={{
-                        padding: 4,
-                        borderRadius: 20,
-                        backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                        padding: 6,
+                        borderRadius: 999,
+                        backgroundColor: playerIsLight
+                          ? 'rgba(29, 27, 24, 0.08)'
+                          : 'rgba(255, 255, 255, 0.08)',
                       }}>
-                      <MaterialIcons name="close" size={20} color="#FFFFFF" />
+                      <MaterialIcons
+                        name="close"
+                        size={19}
+                        color={playerIsLight ? '#1D1B18' : '#F5F3EE'}
+                      />
                     </Pressable>
                   )}
                 </View>
@@ -4615,12 +5278,12 @@ const Player = ({route}: Props): React.JSX.Element => {
                   maxToRenderPerBatch={10}
                   windowSize={5}
                   contentContainerStyle={{
-                    paddingVertical: 8,
+                    paddingVertical: 10,
                     paddingHorizontal: 12,
                   }}
                   getItemLayout={(_data, index) => ({
-                    length: 70,
-                    offset: 70 * index,
+                    length: 80,
+                    offset: 80 * index,
                     index,
                   })}
                   renderItem={({item: ep, index}) => {
@@ -4641,6 +5304,11 @@ const Player = ({route}: Props): React.JSX.Element => {
                     const rawImage =
                       ep?.image || ep?.poster || (ep as any)?.still_path;
                     const imageUri = getValidImageUri(rawImage);
+                    const cached = readCachedProgress(ep?.link);
+                    const progressRatio =
+                      cached.duration > 0
+                        ? cached.position / cached.duration
+                        : 0;
 
                     return (
                       <SidebarEpisodeRow
@@ -4652,6 +5320,8 @@ const Player = ({route}: Props): React.JSX.Element => {
                         isActive={isActive}
                         isFocusable={showEpisodeSidebar}
                         primaryColor={primary}
+                        isLight={playerIsLight}
+                        progressRatio={progressRatio}
                         onSelect={() => {
                           if (!isActive) {
                             setActiveEpisode(ep);
@@ -4675,6 +5345,20 @@ const Player = ({route}: Props): React.JSX.Element => {
           primaryColor={primary}
           hasNextServer={hasNextServer}
           isTV={isTV}
+          onSwitchDecoder={
+            Platform.OS === 'android' &&
+            playbackError.title === 'Video Decoding Failed'
+              ? () => {
+                  setPlaybackError(null);
+                  void changeVideoDecoder();
+                }
+              : undefined
+          }
+          switchDecoderLabel={
+            decoderMode === 'hardware'
+              ? 'Switch to SW decoder'
+              : 'Switch to HW decoder'
+          }
           onTryNextServer={() => {
             setPlaybackError(null);
             if (!switchToNextStream()) {
@@ -4737,19 +5421,19 @@ const SkipButton = ({
           alignItems: 'center',
           alignSelf: 'flex-start',
           backgroundColor:
-            !isTV && focused ? focusColor : 'rgba(20, 20, 20, 0.55)',
-          borderColor: focused ? '#FFFFFF' : 'rgba(255, 255, 255, 0.28)',
+            !isTV && focused ? focusColor : 'rgba(14, 18, 28, 0.78)',
+          borderColor: focused ? '#F5F3EE' : 'rgba(245, 243, 238, 0.24)',
           borderWidth: focused ? 2 : 1,
-          borderRadius: 24,
-          paddingVertical: 8,
+          borderRadius: 999,
+          paddingVertical: 9,
           paddingHorizontal: 16,
           gap: 6,
-          transform: [{scale: isTV ? 1 : focused ? 1.08 : pressed ? 0.95 : 1}],
+          transform: [{scale: isTV ? 1 : focused ? 1.06 : pressed ? 0.96 : 1}],
         }}>
         <Text
           numberOfLines={1}
           style={{
-            color: 'rgba(255, 255, 255, 0.95)',
+            color: 'rgba(245, 243, 238, 0.96)',
             fontWeight: '700',
             fontSize: 13,
             letterSpacing: 0.2,
@@ -4758,8 +5442,8 @@ const SkipButton = ({
         </Text>
         <Feather
           name="chevrons-right"
-          size={18}
-          color="rgba(255, 255, 255, 0.95)"
+          size={17}
+          color="rgba(245, 243, 238, 0.96)"
         />
       </View>
     </Pressable>

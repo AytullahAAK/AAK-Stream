@@ -5,7 +5,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import {TVFocusable} from './tv';
 import EpisodeRowContent from './EpisodeRowContent';
 import {useM3Colors} from '../theme/M3PaletteContext';
-import {LEGACY_TERTIARY_BACKGROUND} from '../theme/seeds';
+import {getThemeFromColors} from '../theme/tokens';
 import {isTV} from '../lib/tv';
 import {useTVRemote} from '../lib/tv/useTVRemote';
 import {useTVFocusBorderColor} from '../lib/tv/useTVFocusBorderColor';
@@ -38,6 +38,7 @@ export default function ManagedEpisodeRow({
 }: Props) {
   const navigation = useContext(NavigationContext);
   const colors = useM3Colors();
+  const {glass} = getThemeFromColors(colors);
   const focusBorderColor = useTVFocusBorderColor();
   const [focused, setFocused] = useState(false);
   const lastHold = useRef(0);
@@ -69,11 +70,11 @@ export default function ManagedEpisodeRow({
         marginVertical: 6,
         gap: 4,
         minHeight: 76,
-        borderRadius: 14,
-        backgroundColor: LEGACY_TERTIARY_BACKGROUND,
+        borderRadius: 16,
+        backgroundColor: colors.surfaceContainerLow,
         borderWidth: 1,
         borderColor:
-          selected && selecting ? colors.primary : 'rgba(255,255,255,0.08)',
+          selected && selecting ? colors.primary : glass.border,
       }}>
       <TVFocusable
         ref={controlRef}
@@ -94,7 +95,7 @@ export default function ManagedEpisodeRow({
         borderRadius={14}
         focusScale={1}
         focusBorderColor={focusBorderColor}
-        focusedStyle={{backgroundColor: '#262626'}}
+        focusedStyle={{backgroundColor: colors.surfaceContainerHigh}}
         style={{
           flex: 1,
           minHeight: 76,
@@ -116,8 +117,8 @@ export default function ManagedEpisodeRow({
           description={description}
           thumbnail={thumbnail}
           accentColor={colors.primary}
-          textColor="#F5F0EF"
-          mutedTextColor="#D4CBC9"
+          textColor={colors.onSurface}
+          mutedTextColor={colors.onSurfaceVariant}
           onShowDetails={selecting ? undefined : onShowDetails}
         />
       </TVFocusable>

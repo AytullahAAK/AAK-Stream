@@ -46,6 +46,7 @@ import ProviderSettingsModal from './components/ProviderSettingsModal';
 import type {ProviderDiagnosticProgress} from '../../lib/services/providerDiagnostics';
 import AppText from '../../components/ui/Text';
 import {useM3Colors} from '../../theme/M3PaletteContext';
+import {getThemeFromColors} from '../../theme/tokens';
 import {TVFocusable, TVFocusGuide} from '../../components/tv';
 import {isTV} from '../../lib/tv';
 import useTVNavigationStore from '../../lib/zustand/tvNavigationStore';
@@ -106,6 +107,7 @@ const Extensions = ({navigation, route}: Props) => {
   }, [registerBackFocus]);
   const colors = useM3Colors();
   const primary = colors.primary;
+  const {isDark, glass} = getThemeFromColors(colors);
   const activeExtensionProvider = useContentStore(state => state.provider);
   const setActiveExtensionProvider = useContentStore(
     state => state.setProvider,
@@ -659,8 +661,12 @@ const Extensions = ({navigation, route}: Props) => {
 
   return (
     <TVFocusGuide autoFocus={true} trapFocusRight={true} trapFocusDown={true} style={{flex: 1}}>
-      <View style={{flex: 1, height: '100%', width: '100%', backgroundColor: colors.background, paddingTop: isTV ? 40 : 20}}>
-        <StatusBar backgroundColor={colors.background} barStyle="light-content" />
+      <View style={{flex: 1, height: '100%', width: '100%', backgroundColor: 'transparent', paddingTop: isTV ? 40 : 20}}>
+        <StatusBar
+          backgroundColor="transparent"
+          translucent
+          barStyle={isDark ? 'light-content' : 'dark-content'}
+        />
         <View className="flex-row items-center justify-between px-4 pb-4 pt-2">
           <TVFocusable
             ref={backButtonRef}
@@ -678,7 +684,7 @@ const Extensions = ({navigation, route}: Props) => {
               alignItems: 'center',
               justifyContent: 'center',
               backgroundColor: colors.surfaceContainerHigh,
-              borderColor: 'rgba(255, 255, 255, 0.08)',
+              borderColor: glass.border,
               borderRadius: 16,
               borderWidth: 1,
             }}>

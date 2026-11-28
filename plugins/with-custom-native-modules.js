@@ -168,6 +168,9 @@ allprojects {
       'VideoIntentPackage()',
       'AnimatedSplashPackage()',
       'EpisodeCheckPackage()',
+      'AppRestartPackage()',
+      'DeviceActivationPackage()',
+      'ApkVerificationPackage()',
     ];
 
     for (const pkg of packagesToAdd) {
@@ -347,7 +350,7 @@ tasks.configureEach { task ->
       if (!app.service) app.service = [];
       const serviceName = '.RemoteDeliveryService';
       const exists = app.service.some(
-        s => s.$ && (s.$['android:name'] === serviceName || s.$['android:name'] === 'com.vega.RemoteDeliveryService'),
+        s => s.$ && (s.$['android:name'] === serviceName || s.$['android:name'] === 'com.vega.RemoteDeliveryService' || s.$['android:name'] === 'com.aak.stream.RemoteDeliveryService'),
       );
       if (!exists) {
         app.service.push({
@@ -360,7 +363,7 @@ tasks.configureEach { task ->
         });
       }
       const deliveryService = app.service.find(
-        s => s.$ && (s.$['android:name'] === serviceName || s.$['android:name'] === 'com.vega.RemoteDeliveryService'),
+        s => s.$ && (s.$['android:name'] === serviceName || s.$['android:name'] === 'com.vega.RemoteDeliveryService' || s.$['android:name'] === 'com.aak.stream.RemoteDeliveryService'),
       );
       if (deliveryService) deliveryService.$['android:stopWithTask'] = 'false';
     }

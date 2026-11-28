@@ -17,10 +17,16 @@ export const RatingsPage: React.FC<RatingsPageProps> = ({
   onInteract,
 }) => {
   const colors = useM3Colors();
-  const [isReviewExpanded, setIsReviewExpanded] = useState(false);
+  const [expandedReviews, setExpandedReviews] = useState<Record<number, boolean>>({});
   const histogram = data.ratingsHistogram ?? [];
   const maxVotes = Math.max(...histogram.map(h => h.voteCount), 1);
   const voteCountFormatted = formatCount(data.voteCount);
+  const reviewList =
+    data.reviews && data.reviews.length > 0
+      ? data.reviews
+      : data.featuredReview
+        ? [data.featuredReview]
+        : [];
 
   return (
     <>
@@ -127,87 +133,92 @@ export const RatingsPage: React.FC<RatingsPageProps> = ({
         ) : null}
       </View>
 
-      {/* Featured Review */}
-      {data.featuredReview ? (
-        <View
-          style={{
-            backgroundColor: colors.surfaceContainerLow,
-            borderColor: colors.outlineVariant,
-            borderRadius: 22,
-            borderWidth: 1,
-            gap: 10,
-            padding: 18,
-          }}>
-          <AppText
-            role="labelMediumEmphasized"
+      {/* User Reviews */}
+      {reviewList.map((review, index) => {
+        const isExpanded = Boolean(expandedReviews[index]);
+        return (
+          <View
+            key={`review-${index}-${review.author || 'anon'}`}
             style={{
-              color: colors.primary,
-              letterSpacing: 0.5,
-              textTransform: 'uppercase',
+              backgroundColor: colors.surfaceContainerLow,
+              borderColor: colors.outlineVariant,
+              borderRadius: 22,
+              borderWidth: 1,
+              gap: 10,
+              marginBottom: index < reviewList.length - 1 ? 14 : 0,
+              padding: 18,
             }}>
-            Featured Review
-          </AppText>
-
-          {data.featuredReview.rating ? (
-            <View
+            <AppText
+              role="labelMediumEmphasized"
               style={{
-                alignItems: 'center',
-                flexDirection: 'row',
-                gap: 4,
+                color: colors.primary,
+                letterSpacing: 0.5,
+                textTransform: 'uppercase',
               }}>
-              <MaterialCommunityIcons name="star" size={16} color="#f5c518" />
+              {index === 0 ? 'Featured Review' : `Review ${index + 1}`}
+            </AppText>
+
+            {review.rating ? (
+              <View
+                style={{
+                  alignItems: 'center',
+                  flexDirection: 'row',
+                  gap: 4,
+                }}>
+                <MaterialCommunityIcons name="star" size={16} color="#f5c518" />
+                <AppText
+                  role="labelLargeEmphasized"
+                  style={{ color: colors.onSurface }}>
+                  {review.rating}/10
+                </AppText>
+              </View>
+            ) : null}
+
+            {review.summary ? (
               <AppText
-                role="labelLargeEmphasized"
+                role="titleMediumEmphasized"
                 style={{ color: colors.onSurface }}>
-                {data.featuredReview.rating}/10
+                {review.summary}
               </AppText>
-            </View>
-          ) : null}
+            ) : null}
 
-          {data.featuredReview.summary ? (
-            <AppText
-              role="titleMediumEmphasized"
-              style={{ color: colors.onSurface }}>
-              {data.featuredReview.summary}
-            </AppText>
-          ) : null}
-
-          {data.featuredReview.text ? (
-            <AppText
-              role="bodyMedium"
-              numberOfLines={isReviewExpanded ? undefined : 6}
-              style={{ color: colors.onSurfaceVariant, lineHeight: 20 }}>
-              {data.featuredReview.text}
-            </AppText>
-          ) : null}
-
-          {data.featuredReview.text && data.featuredReview.text.length > 200 ? (
-            <TVFocusable
-              onPress={() => {
-                onInteract?.();
-                setIsReviewExpanded(prev => !prev);
-              }}
-              borderRadius={8}
-              focusScale={1.05}
-              style={{ alignSelf: 'flex-start', paddingVertical: 4 }}>
+            {review.text ? (
               <AppText
-                role="labelLargeEmphasized"
-                style={{ color: colors.primary }}>
-                {isReviewExpanded ? 'Show less' : 'Read more'}
+                role="bodyMedium"
+                numberOfLines={isExpanded ? undefined : 6}
+                style={{ color: colors.onSurfaceVariant, lineHeight: 20 }}>
+                {review.text}
               </AppText>
-            </TVFocusable>
-          ) : null}
+            ) : null}
 
-          {data.featuredReview.author ? (
-            <AppText
-              role="bodySmall"
-              style={{ color: colors.onSurfaceVariant, opacity: 0.8 }}>
-              By {data.featuredReview.author}
-              {data.featuredReview.date ? ` • ${data.featuredReview.date}` : ''}
-            </AppText>
-          ) : null}
-        </View>
-      ) : null}
+            {review.text && review.text.length > 200 ? (
+              <TVFocusable
+                onPress={() => {
+                  onInteract?.();
+                  setExpandedReviews(prev => ({ ...prev, [index]: !prev[index] }));
+                }}
+                borderRadius={8}
+                focusScale={1.05}
+                style={{ alignSelf: 'flex-start', paddingVertical: 4 }}>
+                <AppText
+                  role="labelLargeEmphasized"
+                  style={{ color: colors.primary }}>
+                  {isExpanded ? 'Show less' : 'Read more'}
+                </AppText>
+              </TVFocusable>
+            ) : null}
+
+            {review.author ? (
+              <AppText
+                role="bodySmall"
+                style={{ color: colors.onSurfaceVariant, opacity: 0.8 }}>
+                By {review.author}
+                {review.date ? ` • ${review.date}` : ''}
+              </AppText>
+            ) : null}
+          </View>
+        );
+      })}
     </>
   );
 };

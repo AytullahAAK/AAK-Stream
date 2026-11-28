@@ -51,7 +51,7 @@ const DisableProviders = ({navigation}: any) => {
       <ScrollView
         focusable={false}
         accessible={false}
-        className="h-full w-full bg-m3-background"
+        className="h-full w-full bg-transparent"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{paddingBottom: 40, paddingTop: 20}}>
         <View className="px-5">

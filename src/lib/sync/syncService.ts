@@ -55,12 +55,25 @@ const isSyncActive = () =>
 
 let initialized = false;
 let applyingRemoteState = false;
+let syncSuspendedForRestart = false;
 let publishTimer: ReturnType<typeof setTimeout> | undefined;
 let syncRequest: Promise<void> | undefined;
 let previousDownloads: Record<string, DownloadItem> = {};
 let previousHistory: ContinueWatchingItem[] = [];
 let previousWatchList: WatchListItem[] = [];
 let previousCollections: LibraryCollection[] = [];
+
+export const suspendSyncForRestart = (): void => {
+  syncSuspendedForRestart = true;
+  if (publishTimer) {
+    clearTimeout(publishTimer);
+    publishTimer = undefined;
+  }
+};
+
+export const resumeSyncAfterRestartFailure = (): void => {
+  syncSuspendedForRestart = false;
+};
 
 const DEVICE_OWNER_KEY = 'vega-sync-device-owner';
 const getDeviceId = () => {
@@ -376,11 +389,11 @@ const applyRemoteHistory = (history: Record<string, SyncedHistory>) => {
 // are normal when Syncthing restores an older snapshot, not proof of a new device.
 let publishQueue: Promise<void> = Promise.resolve();
 export const publishSyncManifest = (): Promise<void> => {
-  if (!isSyncActive()) {
+  if (syncSuspendedForRestart || !isSyncActive()) {
     return Promise.resolve();
   }
   const publish = publishQueue.then(async () => {
-    if (!isSyncActive()) return;
+    if (syncSuspendedForRestart || !isSyncActive()) return;
     const location = settingsStorage.getDownloadLocationConfig();
     if (!location || !isSafDownloadLocation(location)) return;
     await writeMobileSyncManifest(location, buildManifest());
@@ -390,7 +403,7 @@ export const publishSyncManifest = (): Promise<void> => {
 };
 
 const schedulePublish = () => {
-  if (!isSyncActive()) {
+  if (syncSuspendedForRestart || !isSyncActive()) {
     return;
   }
   if (applyingRemoteState || publishTimer) {
@@ -668,7 +681,7 @@ const runSharedFolderSync = async (): Promise<void> => {
 };
 
 export const syncFromSharedFolder = (): Promise<void> => {
-  if (!isSyncActive()) {
+  if (syncSuspendedForRestart || !isSyncActive()) {
     return Promise.resolve();
   }
   if (!syncRequest) {

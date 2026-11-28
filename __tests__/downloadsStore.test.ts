@@ -1,4 +1,4 @@
-import {beforeEach, describe, expect, it, jest} from '@jest/globals';
+import {afterEach, beforeEach, describe, expect, it, jest} from '@jest/globals';
 
 const mockStorageValues = new Map<string, string>();
 
@@ -29,15 +29,23 @@ import {
   createSeriesDownloadId,
 } from '../src/lib/downloadId';
 import useDownloadsStore, {
+  discardDownloadsPersistForRestart,
   migrateLegacyDownloads,
+  prepareDownloadsPersistForRestoreRestart,
+  resumeDownloadsPersist,
   selectCompletedDownloads,
   selectCurrentDownloads,
 } from '../src/lib/zustand/downloadsStore';
 
 describe('downloads store', () => {
   beforeEach(() => {
+    resumeDownloadsPersist();
     mockStorageValues.clear();
     useDownloadsStore.setState({downloads: {}, storageFullHold: false});
+  });
+
+  afterEach(() => {
+    resumeDownloadsPersist();
   });
 
   it('uses the same download IDs as desktop', () => {
@@ -238,4 +246,50 @@ describe('downloads store', () => {
     expect(useDownloadsStore.getState().storageFullHold).toBe(false);
   });
 
+  it('discards debounced download writes when restarting after erase', () => {
+    jest.useFakeTimers();
+    try {
+      const id = createDirectDownloadId('Queued Show', 0);
+      useDownloadsStore.getState().enqueueDownload({
+        id,
+        title: 'Queued Show',
+        type: 'movie',
+        url: 'https://example.com/q.mp4',
+      });
+      const key = useDownloadsStore.persist.getOptions().name;
+      useDownloadsStore.getState().updateProgress(id, 500, 1000, 100);
+      discardDownloadsPersistForRestart();
+      mockStorageValues.clear();
+      jest.runAllTimers();
+      expect(mockStorageValues.has(key)).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('flushes pending progress and suspends late writes on restore restart', () => {
+    jest.useFakeTimers();
+    try {
+      const id = createDirectDownloadId('Restore Show', 0);
+      useDownloadsStore.getState().enqueueDownload({
+        id,
+        title: 'Restore Show',
+        type: 'movie',
+        url: 'https://example.com/r.mp4',
+      });
+      useDownloadsStore.getState().updateProgress(id, 250, 1000, 100);
+      prepareDownloadsPersistForRestoreRestart();
+
+      const key = useDownloadsStore.persist.getOptions().name;
+      const saved = JSON.parse(mockStorageValues.get(key));
+      expect(saved.state.downloads[id].downloadedBytes).toBe(250);
+
+      useDownloadsStore.getState().updateProgress(id, 900, 1000, 100);
+      jest.runAllTimers();
+      const savedAfter = JSON.parse(mockStorageValues.get(key));
+      expect(savedAfter.state.downloads[id].downloadedBytes).toBe(250);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

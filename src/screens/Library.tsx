@@ -37,7 +37,7 @@ import useWatchListStore from '../lib/zustand/watchListStore';
 import useLocalContentStore from '../lib/zustand/localContentStore';
 import {localLibraryItem} from '../lib/localContent/library';
 import {useM3Colors} from '../theme/M3PaletteContext';
-import {AAK_GLASS} from '../theme/tokens';
+import {getThemeFromColors} from '../theme/tokens';
 import {isTV} from '../lib/tv';
 import {TVFocusable, TVFocusGuide} from '../components/tv';
 import {useTVFocusBorderColor} from '../lib/tv/useTVFocusBorderColor';
@@ -67,6 +67,7 @@ type EditorState =
 const Library = () => {
   const insets = useSafeAreaInsets();
   const colors = useM3Colors();
+  const {isDark, glass} = getThemeFromColors(colors);
   const floatingTabBarInset = useFloatingTabBarInset();
   const focusBorderColor = useTVFocusBorderColor();
   const {width: screenWidth} = useWindowDimensions();
@@ -536,10 +537,10 @@ const Library = () => {
       trapFocusUp={true}
       style={{
         flex: 1,
-        backgroundColor: colors.background,
+        backgroundColor: 'transparent',
         paddingTop: isTV ? 0 : insets.top,
       }}>
-      <StatusBar />
+      <StatusBar style={isDark ? 'light' : 'dark'} />
 
       {/* Top Selection Header Toolbar */}
       {isSelectionMode ? (
@@ -613,7 +614,7 @@ const Library = () => {
         </View>
       ) : (
         <View
-          className="w-full bg-m3-background"
+          className="w-full bg-transparent"
           style={{
             paddingTop: Platform.OS === 'android' ? (isTV ? 4 : 15) : 0,
           }}
@@ -656,7 +657,7 @@ const Library = () => {
                     padding: 8,
                     borderRadius: 18,
                     backgroundColor: colors.surfaceContainerHigh,
-                    borderColor: 'rgba(255, 255, 255, 0.08)',
+                    borderColor: glass.border,
                     borderWidth: 1,
                   }}>
                   <MaterialCommunityIcons name="sort" size={22} color={colors.primary} />
@@ -671,7 +672,7 @@ const Library = () => {
                     padding: 8,
                     borderRadius: 18,
                     backgroundColor: colors.surfaceContainerHigh,
-                    borderColor: 'rgba(255, 255, 255, 0.08)',
+                    borderColor: glass.border,
                     borderWidth: 1,
                   }}>
                   <MaterialCommunityIcons name="folder-play-outline" size={22} color={colors.primary} />
@@ -689,7 +690,7 @@ const Library = () => {
                     style={{
                       alignItems: 'center',
                       backgroundColor: colors.surfaceContainerHigh,
-                      borderColor: 'rgba(255, 255, 255, 0.08)',
+                      borderColor: glass.border,
                       borderRadius: 18,
                       borderWidth: 1,
                       height: 36,
@@ -722,7 +723,7 @@ const Library = () => {
                     style={{
                       alignItems: 'center',
                       backgroundColor: colors.surfaceContainerHigh,
-                      borderColor: 'rgba(255, 255, 255, 0.08)',
+                      borderColor: glass.border,
                       borderRadius: 18,
                       borderWidth: 1,
                       flexDirection: 'row',
@@ -798,7 +799,7 @@ const Library = () => {
                   style={{
                     alignItems: 'center',
                     backgroundColor: colors.surfaceContainerLow,
-                    borderColor: AAK_GLASS.border,
+                    borderColor: glass.border,
                     borderRadius: 28,
                     borderWidth: 1,
                     justifyContent: 'center',
@@ -842,8 +843,8 @@ const Library = () => {
           <View
             style={{
               alignItems: 'center',
-              backgroundColor: AAK_GLASS.fillStrong,
-              borderColor: AAK_GLASS.borderStrong,
+              backgroundColor: glass.fillStrong,
+              borderColor: glass.borderStrong,
               borderRadius: 24,
               borderWidth: 1,
               elevation: 8,

@@ -29,6 +29,8 @@ import {
 } from './FloatingTabBarInsetContext';
 import {GlassTabBarItem, type GlassTabItem} from './GlassTabBarItem';
 import {useGlassTabBarGesture} from './useGlassTabBarGesture';
+import {useM3Colors} from '../../theme/M3PaletteContext';
+import {getThemeFromColors} from '../../theme/tokens';
 
 export type {GlassTabItem};
 
@@ -42,20 +44,24 @@ interface GlassTabBarProps {
   onSelect: (index: number, options?: {skipHaptic?: boolean}) => boolean;
 }
 
-import {AAK_GLASS} from '../../theme/tokens';
-
 const SUBPAGE_TRANSITION_MS = 200;
-const GLASS_GRADIENT_COLORS = [
-  'rgba(22, 26, 35, 0.76)',
-  'rgba(10, 12, 17, 0.84)',
+const DARK_GLASS_GRADIENT = [
+  'rgba(23, 27, 37, 0.78)',
+  'rgba(11, 13, 18, 0.88)',
+];
+const LIGHT_GLASS_GRADIENT = [
+  'rgba(250, 248, 244, 0.84)',
+  'rgba(235, 231, 224, 0.92)',
 ];
 
 const GlassTabBarBackdrop = React.memo(function GlassTabBarBackdrop({
   blurActive,
   blurTarget,
+  isDark,
 }: {
   blurActive: boolean;
   blurTarget?: View;
+  isDark: boolean;
 }) {
   const blurTargetRef = useMemo(
     () => (blurTarget ? {current: blurTarget} : undefined),
@@ -67,15 +73,15 @@ const GlassTabBarBackdrop = React.memo(function GlassTabBarBackdrop({
       {blurActive && (Platform.OS === 'ios' || blurTarget) && (
         <BlurView
           style={StyleSheet.absoluteFill}
-          tint="systemChromeMaterialDark"
-          intensity={75}
+          tint={isDark ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'}
+          intensity={isDark ? 75 : 85}
           blurReductionFactor={3.5}
           blurMethod={blurTarget ? 'dimezisBlurView' : undefined}
           blurTarget={blurTargetRef}
         />
       )}
       <LinearGradient
-        colors={GLASS_GRADIENT_COLORS}
+        colors={isDark ? DARK_GLASS_GRADIENT : LIGHT_GLASS_GRADIENT}
         style={StyleSheet.absoluteFill}
       />
     </View>
@@ -91,6 +97,8 @@ export const GlassTabBar = React.memo(function GlassTabBar({
   blurTarget,
   onSelect,
 }: GlassTabBarProps) {
+  const colors = useM3Colors();
+  const {isDark, glass} = getThemeFromColors(colors);
   const insets = useSafeAreaInsets();
   const {width: windowWidth} = useWindowDimensions();
   const reducedMotion = Boolean(useReducedMotion());
@@ -228,6 +236,9 @@ export const GlassTabBar = React.memo(function GlassTabBar({
           styles.shadowShell,
           {
             borderRadius: pillRadius,
+            shadowOpacity: isDark ? 0.45 : 0.14,
+            shadowRadius: isDark ? 18 : 16,
+            elevation: isDark ? 14 : 8,
             width: items.length * 68 + GLASS_BAR_PADDING * 2,
           },
         ]}>
@@ -239,22 +250,29 @@ export const GlassTabBar = React.memo(function GlassTabBar({
               {
                 height: pillHeight,
                 borderRadius: pillRadius,
+                borderColor: glass.borderStrong,
                 paddingHorizontal: GLASS_BAR_PADDING,
                 backgroundColor:
                   Platform.OS === 'ios' || blurTarget
                     ? 'transparent'
-                    : 'rgba(22, 22, 26, 0.88)',
+                    : glass.fillStrong,
               },
             ]}>
             <GlassTabBarBackdrop
               blurActive={blurActive}
               blurTarget={blurTarget}
+              isDark={isDark}
             />
             <Animated.View
               pointerEvents="none"
               style={[
                 styles.glassSelection,
-                {width: tabWidth, borderRadius: selectionRadius},
+                {
+                  backgroundColor: glass.selectionFill,
+                  borderColor: glass.border,
+                  width: tabWidth,
+                  borderRadius: selectionRadius,
+                },
                 lens,
               ]}>
               <Animated.View
@@ -262,7 +280,11 @@ export const GlassTabBar = React.memo(function GlassTabBar({
                 style={[
                   StyleSheet.absoluteFill,
                   styles.glassSelectionHighlight,
-                  {borderRadius: selectionRadius},
+                  {
+                    backgroundColor: glass.selectionHighlight,
+                    borderColor: glass.borderStrong,
+                    borderRadius: selectionRadius,
+                  },
                   pressHighlight,
                 ]}
               />
@@ -308,7 +330,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexDirection: 'row',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: AAK_GLASS.borderStrong,
     overflow: 'hidden',
   },
   glassSelection: {
@@ -317,12 +338,8 @@ const styles = StyleSheet.create({
     bottom: GLASS_BAR_PADDING,
     start: GLASS_BAR_PADDING,
     borderWidth: StyleSheet.hairlineWidth,
-    backgroundColor: AAK_GLASS.selectionFill,
-    borderColor: AAK_GLASS.border,
   },
   glassSelectionHighlight: {
     borderWidth: StyleSheet.hairlineWidth,
-    backgroundColor: AAK_GLASS.selectionHighlight,
-    borderColor: AAK_GLASS.borderStrong,
   },
 });

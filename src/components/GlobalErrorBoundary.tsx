@@ -6,12 +6,12 @@ import {
   Dimensions,
   Clipboard,
 } from 'react-native';
-import useThemeStore from '../lib/zustand/themeStore';
+import {useM3Colors} from '../theme/M3PaletteContext';
 import TVTouchable from './tv/TVTouchable';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Application from 'expo-application';
-import * as Updates from 'expo-updates';
 import Constants from 'expo-constants';
+import {restartApp} from '../lib/appRestart';
 import {showAppDialog} from '../lib/zustand/appDialogStore';
 import {getCrashlytics, isFirebaseNativeReady} from '../lib/utils/firebaseSafe';
 import {hideBootSplash} from '../lib/utils/bootSplash';
@@ -95,13 +95,7 @@ export default class GlobalErrorBoundary extends React.Component<
 
   handleRestart = async () => {
     try {
-      // Try to reload the app using Expo Updates
-      if (Updates.isEnabled) {
-        await Updates.reloadAsync();
-      } else {
-        // Fallback: reset the error boundary state
-        this.resetError();
-      }
+      await restartApp('Error boundary recovery');
     } catch (reloadError) {
       console.error('Failed to reload app:', reloadError);
       this.resetError();
@@ -196,12 +190,13 @@ const ErrorFallbackUI: React.FC<ErrorFallbackUIProps> = ({
   onToggleDetails,
   onShowReport,
 }) => {
-  const {primary} = useThemeStore();
+  const colors = useM3Colors();
+  const primary = colors.primary;
   const {width} = Dimensions.get('window');
   const isTablet = width > 768;
 
   return (
-    <View className="flex-1 bg-black">
+    <View className="flex-1" style={{backgroundColor: colors.background}}>
       <ScrollView
         className="flex-1"
         contentContainerStyle={{
@@ -212,39 +207,63 @@ const ErrorFallbackUI: React.FC<ErrorFallbackUIProps> = ({
         <View className="items-center mb-8">
           <View
             className="w-20 h-20 rounded-full items-center justify-center mb-4"
-            style={{backgroundColor: `${primary}20`}}>
-            <Ionicons name="warning" size={40} color="#ef4444" />
+            style={{backgroundColor: colors.errorContainer}}>
+            <Ionicons name="warning" size={40} color={colors.error} />
           </View>
 
-          <Text className="text-white text-2xl font-bold text-center mb-2">
+          <Text
+            className="text-2xl font-bold text-center mb-2"
+            style={{color: colors.onBackground}}>
             Oops! Something went wrong
           </Text>
 
-          <Text className="text-gray-400 text-base text-center leading-6">
+          <Text
+            className="text-base text-center leading-6"
+            style={{color: colors.onSurfaceVariant}}>
             The app encountered an unexpected error and needs to restart.
           </Text>
         </View>
 
-        <View className="bg-gray-900 rounded-lg p-4 mb-6">
-          <Text className="text-red-400 text-sm font-medium mb-2">
+        <View
+          className="rounded-2xl p-4 mb-6"
+          style={{
+            backgroundColor: colors.surfaceContainerLow,
+            borderColor: colors.outlineVariant,
+            borderWidth: 1,
+          }}>
+          <Text
+            className="text-sm font-medium mb-2"
+            style={{color: colors.error}}>
             Error Details:
           </Text>
-          <Text className="text-gray-300 text-sm">
+          <Text className="text-sm" style={{color: colors.onSurface}}>
             {error.message || 'Unknown error occurred'}
           </Text>
         </View>
 
         {showDetails && (
-          <View className="bg-gray-900 rounded-lg p-4 mb-6">
-            <Text className="text-orange-400 text-sm font-medium mb-2">
+          <View
+            className="rounded-2xl p-4 mb-6"
+            style={{
+              backgroundColor: colors.surfaceContainerLow,
+              borderColor: colors.outlineVariant,
+              borderWidth: 1,
+            }}>
+            <Text
+              className="text-sm font-medium mb-2"
+              style={{color: colors.primary}}>
               Technical Details:
             </Text>
             <ScrollView className="max-h-32">
-              <Text className="text-gray-400 text-xs font-mono">
+              <Text
+                className="text-xs font-mono"
+                style={{color: colors.onSurfaceVariant}}>
                 {error.stack}
               </Text>
               {errorInfo?.componentStack && (
-                <Text className="text-gray-500 text-xs font-mono mt-2">
+                <Text
+                  className="text-xs font-mono mt-2"
+                  style={{color: colors.onSurfaceVariant}}>
                   Component Stack:{'\n'}
                   {errorInfo.componentStack}
                 </Text>
@@ -257,11 +276,14 @@ const ErrorFallbackUI: React.FC<ErrorFallbackUIProps> = ({
           <TVTouchable
             hasTVPreferredFocus
             onPress={onRestart}
-            className="bg-red-600 rounded-lg py-4 px-6 items-center"
+            className="rounded-2xl py-4 px-6 items-center"
+            style={{backgroundColor: colors.error}}
             activeOpacity={0.8}>
             <View className="flex-row items-center">
-              <Ionicons name="refresh" size={20} color="white" />
-              <Text className="text-white font-semibold text-base ml-2">
+              <Ionicons name="refresh" size={20} color={colors.onError} />
+              <Text
+                className="font-semibold text-base ml-2"
+                style={{color: colors.onError}}>
                 Restart App
               </Text>
             </View>
@@ -269,14 +291,22 @@ const ErrorFallbackUI: React.FC<ErrorFallbackUIProps> = ({
 
           <TVTouchable
             onPress={onReset}
-            className="rounded-lg py-4 px-6 items-center border border-gray-600"
-            style={{backgroundColor: `${primary}20`}}
+            className="rounded-2xl py-4 px-6 items-center"
+            style={{
+              backgroundColor: colors.secondaryContainer,
+              borderColor: colors.outlineVariant,
+              borderWidth: 1,
+            }}
             activeOpacity={0.8}>
             <View className="flex-row items-center">
-              <Ionicons name="arrow-back" size={20} color={primary} />
+              <Ionicons
+                name="arrow-back"
+                size={20}
+                color={colors.onSecondaryContainer}
+              />
               <Text
                 className="font-semibold text-base ml-2"
-                style={{color: primary}}>
+                style={{color: colors.onSecondaryContainer}}>
                 Try Again
               </Text>
             </View>
@@ -285,15 +315,18 @@ const ErrorFallbackUI: React.FC<ErrorFallbackUIProps> = ({
           <View className="flex-row space-x-3">
             <TVTouchable
               onPress={onToggleDetails}
-              className="flex-1 bg-gray-800 rounded-lg py-3 px-4 items-center"
+              className="flex-1 rounded-xl py-3 px-4 items-center"
+              style={{backgroundColor: colors.surfaceContainerHigh}}
               activeOpacity={0.8}>
               <View className="flex-row items-center">
                 <Ionicons
                   name={showDetails ? 'eye-off' : 'eye'}
                   size={16}
-                  color="#9ca3af"
+                  color={colors.onSurfaceVariant}
                 />
-                <Text className="text-gray-400 text-sm ml-2">
+                <Text
+                  className="text-sm ml-2"
+                  style={{color: colors.onSurfaceVariant}}>
                   {showDetails ? 'Hide' : 'Show'} Details
                 </Text>
               </View>
@@ -301,23 +334,34 @@ const ErrorFallbackUI: React.FC<ErrorFallbackUIProps> = ({
 
             <TVTouchable
               onPress={onShowReport}
-              className="flex-1 bg-gray-800 rounded-lg py-3 px-4 items-center"
+              className="flex-1 rounded-xl py-3 px-4 items-center"
+              style={{backgroundColor: colors.surfaceContainerHigh}}
               activeOpacity={0.8}>
               <View className="flex-row items-center">
-                <Ionicons name="bug" size={16} color="#9ca3af" />
-                <Text className="text-gray-400 text-sm ml-2">Report</Text>
+                <Ionicons name="bug" size={16} color={colors.onSurfaceVariant} />
+                <Text
+                  className="text-sm ml-2"
+                  style={{color: colors.onSurfaceVariant}}>
+                  Report
+                </Text>
               </View>
             </TVTouchable>
           </View>
         </View>
 
-        <View className="mt-8 pt-6 border-t border-gray-800">
-          <Text className="text-gray-500 text-xs text-center">
+        <View
+          className="mt-8 pt-6 border-t"
+          style={{borderTopColor: colors.outlineVariant}}>
+          <Text
+            className="text-xs text-center"
+            style={{color: colors.onSurfaceVariant}}>
             App Version: {Application.nativeApplicationVersion} (
             {Application.nativeBuildVersion})
           </Text>
-          <Text className="text-gray-600 text-xs text-center mt-1">
-            If this keeps happening, report on github or discord
+          <Text
+            className="text-xs text-center mt-1"
+            style={{color: colors.onSurfaceVariant}}>
+            Report diagnostics from Settings → About & updates
           </Text>
         </View>
       </ScrollView>

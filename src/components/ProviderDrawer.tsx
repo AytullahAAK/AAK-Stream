@@ -1,34 +1,50 @@
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {View, Text, BackHandler, StyleSheet, findNodeHandle} from 'react-native';
+import {
+  View,
+  Text,
+  BackHandler,
+  StyleSheet,
+  TouchableOpacity,
+  findNodeHandle,
+} from 'react-native';
 // The gesture handler ScrollView lets a held row take over from scrolling.
 import {ScrollView} from 'react-native-gesture-handler';
-import React, {useEffect} from 'react';
+import React, {useCallback, useEffect} from 'react';
 import useContentStore from '../lib/zustand/contentStore';
+import {
+  extensionStorage,
+  type ProviderExtension,
+} from '../lib/storage/extensionStorage';
+import {showAppDialog} from '../lib/zustand/appDialogStore';
 import {MaterialIcons} from '@expo/vector-icons';
 import {useM3Colors} from '../theme/M3PaletteContext';
-import {AAK_GLASS, AAK_SURFACES} from '../theme/tokens';
+import {getThemeFromColors} from '../theme/tokens';
 import AakBrandMark from './AakBrandMark';
 import {isTV} from '../lib/tv';
 import {TVFocusable, TVFocusGuide} from './tv';
 import {useTVFocusBorderColor} from '../lib/tv/useTVFocusBorderColor';
 import ProviderIcon from './ProviderIcon';
 import ProviderAdultBadge from './ProviderAdultBadge';
-import {useBrowsingProvider, useVisibleInstalledProviders} from '../lib/hooks/useVisibleProviders';
+import {
+  useBrowsingProvider,
+  useVisibleInstalledProviders,
+} from '../lib/hooks/useVisibleProviders';
 import ReorderableProviderList from './ReorderableProviderList';
 import {useFloatingTabBarInset} from './navigation/FloatingTabBarInsetContext';
 
 interface ProviderDrawerProps {
   onClose: () => void;
-  /** The mobile drawer renders its content while closed. */
+  /** Controls hardware back interception while visible. */
   isOpen?: boolean;
-  onSelectProvider?: (
-    provider: import('../lib/storage/extensionStorage').ProviderExtension,
-  ) => void;
+  /** Floating translucent popup styling removes drawer side-border & top status bar padding. */
+  floating?: boolean;
+  onSelectProvider?: (provider: ProviderExtension) => void;
 }
 
 const ProviderDrawer = ({
   onClose,
   isOpen = true,
+  floating = false,
   onSelectProvider,
 }: ProviderDrawerProps) => {
   const provider = useBrowsingProvider();
@@ -37,7 +53,9 @@ const ProviderDrawer = ({
   const hasSelectedProvider = installedProviders.some(
     item => item.value === provider.value,
   );
-  const primary = useM3Colors().primary;
+  const colors = useM3Colors();
+  const {surfaces, glass, isDark} = getThemeFromColors(colors);
+  const primary = colors.primary;
   const insets = useSafeAreaInsets();
   const floatingTabBarInset = useFloatingTabBarInset();
   const focusBorderColor = useTVFocusBorderColor(primary);
@@ -45,16 +63,18 @@ const ProviderDrawer = ({
   const closeRef = React.useRef<View>(null);
   const firstProviderRef = React.useRef<View>(null);
   const [closeNode, setCloseNode] = React.useState<number | null>(null);
-  const [firstProviderNode, setFirstProviderNode] = React.useState<number | null>(null);
+  const [firstProviderNode, setFirstProviderNode] = React.useState<number | null>(
+    null,
+  );
 
-  const handleClose = React.useCallback(() => {
-    if (Date.now() - mountTimeRef.current < 350) return;
+  const handleClose = useCallback(() => {
+    if (Date.now() - mountTimeRef.current < 160) return;
     onClose();
   }, [onClose]);
 
-  const handleSelectProvider = React.useCallback(
-    (item: any) => {
-      if (Date.now() - mountTimeRef.current < 350) return;
+  const handleSelectProvider = useCallback(
+    (item: ProviderExtension) => {
+      if (Date.now() - mountTimeRef.current < 160) return;
       if (onSelectProvider) onSelectProvider(item);
       else {
         setProvider(item);
@@ -64,8 +84,45 @@ const ProviderDrawer = ({
     [setProvider, onClose, onSelectProvider],
   );
 
+  const handleRemoveProvider = useCallback((item: ProviderExtension) => {
+    const label = item.display_name || 'this source';
+    showAppDialog({
+      title: `Remove "${label}"?`,
+      message:
+        'This will uninstall the content source from AAK Stream. Your Watchlist, Downloads, and Watch History stay untouched.',
+      variant: 'warning',
+      actions: [
+        {label: 'Cancel'},
+        {
+          label: 'Remove',
+          variant: 'destructive',
+          onPress: () => {
+            extensionStorage.uninstallProvider(item.value, item.source?.author);
+            const remaining = extensionStorage.getInstalledProviders() || [];
+            const store = useContentStore.getState();
+            store.setInstalledProviders(remaining);
+            if (
+              store.provider?.value === item.value &&
+              (store.provider?.source?.author ?? '') ===
+                (item.source?.author ?? '')
+            ) {
+              store.setProvider(
+                remaining[0] || {
+                  value: '',
+                  display_name: '',
+                  source: {author: '', url: ''},
+                  type: '',
+                  version: '',
+                },
+              );
+            }
+          },
+        },
+      ],
+    });
+  }, []);
+
   useEffect(() => {
-    // A closed drawer must not swallow back presses for the whole app.
     if (!isOpen) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       handleClose();
@@ -82,29 +139,33 @@ const ProviderDrawer = ({
       trapFocusDown={true}
       style={{
         flex: 1,
-        backgroundColor: isTV ? AAK_SURFACES.base : 'rgba(9, 11, 16, 0.96)',
-        borderRightColor: AAK_GLASS.border,
-        borderRightWidth: StyleSheet.hairlineWidth,
+        backgroundColor: floating
+          ? 'transparent'
+          : isTV
+            ? surfaces.base
+            : glass.fillStrong,
+        borderRightColor: floating ? 'transparent' : glass.border,
+        borderRightWidth: floating ? 0 : StyleSheet.hairlineWidth,
       }}>
       <View
         style={{
-          borderBottomColor: AAK_GLASS.border,
+          borderBottomColor: glass.border,
           borderBottomWidth: StyleSheet.hairlineWidth,
           flexDirection: 'row',
           justifyContent: 'space-between',
           alignItems: 'center',
-          paddingBottom: 16,
-          paddingHorizontal: 16,
-          paddingTop: isTV ? 28 : insets.top + 14,
+          paddingBottom: floating ? 14 : 16,
+          paddingHorizontal: floating ? 18 : 16,
+          paddingTop: floating ? 18 : isTV ? 28 : insets.top + 14,
         }}>
-        <AakBrandMark size="sm" compact subtitle="Content source" />
+        <AakBrandMark size="sm" compact subtitle="Content sources" />
         {isTV ? (
           <TVFocusable
             ref={closeRef}
             onLayout={() => setCloseNode(findNodeHandle(closeRef.current))}
             nextFocusDown={firstProviderNode}
             accessibilityRole="button"
-            accessibilityLabel="Close drawer"
+            accessibilityLabel="Close sources popup"
             hasTVPreferredFocus={false}
             onPress={handleClose}
             borderRadius={20}
@@ -112,14 +173,34 @@ const ProviderDrawer = ({
             focusBorderColor={focusBorderColor}
             style={{
               alignItems: 'center',
-              backgroundColor: 'rgba(255, 255, 255, 0.08)',
+              backgroundColor: colors.surfaceContainerHigh,
+              borderColor: glass.border,
               borderRadius: 20,
+              borderWidth: 1,
               height: 40,
               justifyContent: 'center',
               width: 40,
             }}>
-            <MaterialIcons name="close" size={24} color="#FFFFFF" />
+            <MaterialIcons name="close" size={22} color={colors.onSurface} />
           </TVFocusable>
+        ) : floating ? (
+          <TouchableOpacity
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="Close sources popup"
+            onPress={handleClose}
+            style={{
+              alignItems: 'center',
+              backgroundColor: glass.pillFill,
+              borderColor: glass.border,
+              borderRadius: 18,
+              borderWidth: StyleSheet.hairlineWidth,
+              height: 36,
+              justifyContent: 'center',
+              width: 36,
+            }}>
+            <MaterialIcons name="close" size={18} color={colors.onSurface} />
+          </TouchableOpacity>
         ) : null}
       </View>
 
@@ -133,7 +214,12 @@ const ProviderDrawer = ({
         <ScrollView
           showsVerticalScrollIndicator={false}
           className="flex-1 px-2"
-          contentContainerStyle={{paddingBottom: Math.max(64, floatingTabBarInset)}}>
+          contentContainerStyle={{
+            paddingTop: floating ? 8 : 4,
+            paddingBottom: floating
+              ? 14
+              : Math.max(64, floatingTabBarInset),
+          }}>
           {/* TV keeps a plain list: rows are picked with the remote. */}
           {isTV &&
             installedProviders.map((item, index) => {
@@ -144,57 +230,107 @@ const ProviderDrawer = ({
                 : index === 0;
 
               return (
-                <TVFocusable
+                <View
                   key={item.value}
-                  ref={index === 0 ? firstProviderRef : undefined}
-                  onLayout={index === 0 ? () => setFirstProviderNode(findNodeHandle(firstProviderRef.current)) : undefined}
-                  nextFocusUp={index === 0 ? closeNode : undefined}
-                  hasTVPreferredFocus={isPreferred}
-                  onPress={() => handleSelectProvider(item)}
-                  borderRadius={12}
-                  focusScale={1.03}
-                  focusBorderColor={focusBorderColor}
                   style={{
                     alignItems: 'center',
-                    backgroundColor: isSelected
-                      ? 'rgba(255, 255, 255, 0.15)'
-                      : 'rgba(255, 255, 255, 0.04)',
-                    borderRadius: 12,
                     flexDirection: 'row',
-                    justifyContent: 'space-between',
+                    gap: 8,
                     marginVertical: 3,
-                    paddingHorizontal: 16,
-                    paddingVertical: 13,
                   }}>
-                  {({focused}) => (
-                    <>
-                      <View
-                        style={{alignItems: 'center', flexDirection: 'row'}}>
-                        <ProviderIcon
-                          uri={item.icon}
-                          name={item.display_name}
-                          size={24}
-                          background="rgba(255, 255, 255, 0.08)"
-                          color={focused || isSelected ? primary : '#888'}
-                        />
-                        <Text
-                          style={{
-                            color:
-                              focused || isSelected ? '#FFFFFF' : '#B0B0B0',
-                            fontSize: 16.5,
-                            fontWeight: focused || isSelected ? '700' : '500',
-                            marginLeft: 10,
-                          }}>
-                          {item.display_name}
-                        </Text>
-                        {item.adult === true && <ProviderAdultBadge />}
-                      </View>
-                      {isSelected && (
-                        <MaterialIcons name="check" size={22} color={primary} />
-                      )}
-                    </>
-                  )}
-                </TVFocusable>
+                  <TVFocusable
+                    ref={index === 0 ? firstProviderRef : undefined}
+                    onLayout={
+                      index === 0
+                        ? () =>
+                            setFirstProviderNode(
+                              findNodeHandle(firstProviderRef.current),
+                            )
+                        : undefined
+                    }
+                    nextFocusUp={index === 0 ? closeNode : undefined}
+                    hasTVPreferredFocus={isPreferred}
+                    onPress={() => handleSelectProvider(item)}
+                    borderRadius={12}
+                    focusScale={1.03}
+                    focusBorderColor={focusBorderColor}
+                    style={{
+                      alignItems: 'center',
+                      backgroundColor: isSelected
+                        ? colors.secondaryContainer
+                        : isDark
+                          ? 'rgba(255, 255, 255, 0.04)'
+                          : colors.surfaceContainerLow,
+                      borderColor: isSelected ? colors.primary : glass.border,
+                      borderWidth: 1,
+                      borderRadius: 14,
+                      flex: 1,
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      paddingHorizontal: 16,
+                      paddingVertical: 13,
+                    }}>
+                    {({focused}) => (
+                      <>
+                        <View
+                          style={{alignItems: 'center', flexDirection: 'row'}}>
+                          <ProviderIcon
+                            uri={item.icon}
+                            name={item.display_name}
+                            size={24}
+                            background={colors.surfaceContainerHighest}
+                            color={
+                              focused || isSelected
+                                ? primary
+                                : colors.onSurfaceVariant
+                            }
+                          />
+                          <Text
+                            style={{
+                              color:
+                                focused || isSelected
+                                  ? colors.onSurface
+                                  : colors.onSurfaceVariant,
+                              fontSize: 16,
+                              fontWeight: focused || isSelected ? '700' : '500',
+                              marginLeft: 10,
+                            }}>
+                            {item.display_name}
+                          </Text>
+                          {item.adult === true && <ProviderAdultBadge />}
+                        </View>
+                        {isSelected && (
+                          <MaterialIcons name="check" size={22} color={primary} />
+                        )}
+                      </>
+                    )}
+                  </TVFocusable>
+                  <TVFocusable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${item.display_name}`}
+                    onPress={() => handleRemoveProvider(item)}
+                    borderRadius={12}
+                    focusScale={1.06}
+                    focusBorderColor={focusBorderColor}
+                    style={{
+                      alignItems: 'center',
+                      backgroundColor: isDark
+                        ? 'rgba(255, 255, 255, 0.04)'
+                        : colors.surfaceContainerLow,
+                      borderColor: glass.border,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      height: 44,
+                      justifyContent: 'center',
+                      width: 44,
+                    }}>
+                    <MaterialIcons
+                      name="close"
+                      size={18}
+                      color={colors.onSurfaceVariant}
+                    />
+                  </TVFocusable>
+                </View>
               );
             })}
           {!isTV && (
@@ -203,6 +339,7 @@ const ProviderDrawer = ({
               selectedValue={provider.value}
               primary={primary}
               onSelect={handleSelectProvider}
+              onRemove={handleRemoveProvider}
             />
           )}
         </ScrollView>

@@ -41,9 +41,11 @@ export default function PlayerMoreMenu({
             width: '85%',
             maxWidth: 440,
             maxHeight: '90%',
-            padding: 14,
-            backgroundColor: '#171717',
-            borderRadius: 20,
+            padding: 16,
+            backgroundColor: 'rgba(15, 19, 28, 0.94)',
+            borderColor: 'rgba(255, 255, 255, 0.16)',
+            borderWidth: 1,
+            borderRadius: 24,
           }}>
           <View
             style={{
@@ -97,12 +99,12 @@ export default function PlayerMoreMenu({
                   minHeight: 44,
                   marginBottom: i < controls.length - 1 ? 8 : 0,
                   borderRadius: 16,
-                  backgroundColor: '#252525',
+                  backgroundColor: 'rgba(255, 255, 255, 0.06)',
                   borderWidth: 1,
-                  borderColor: '#333',
+                  borderColor: 'rgba(255, 255, 255, 0.12)',
                 }}>
                 <View style={{width: 40 * appearance.scale, height: 40 * appearance.scale,
-                  borderRadius: 12, backgroundColor: '#323232', alignItems: 'center', justifyContent: 'center'}}>
+                  borderRadius: 12, backgroundColor: 'rgba(255, 255, 255, 0.09)', alignItems: 'center', justifyContent: 'center'}}>
                   <PlayerControlIcon
                     control={control}
                     size={24 * appearance.scale}

@@ -19,8 +19,27 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('react-native-gesture-handler', () => ({ScrollView: 'DrawerScrollView'}));
 jest.mock('../src/lib/zustand/contentStore', () => ({
   __esModule: true,
-  default: (select: (state: object) => unknown) =>
-    select({provider: mockProviders[0] ?? {value: ''}, installedProviders: mockProviders}),
+  default: Object.assign(
+    (select: (state: object) => unknown) =>
+      select({provider: mockProviders[0] ?? {value: ''}, installedProviders: mockProviders}),
+    {
+      getState: () => ({
+        provider: mockProviders[0] ?? {value: ''},
+        installedProviders: mockProviders,
+        setInstalledProviders: jest.fn(),
+        setProvider: jest.fn(),
+      }),
+    },
+  ),
+}));
+jest.mock('../src/lib/storage/extensionStorage', () => ({
+  extensionStorage: {
+    uninstallProvider: jest.fn(),
+    getInstalledProviders: () => [],
+  },
+}));
+jest.mock('../src/lib/zustand/appDialogStore', () => ({
+  showAppDialog: jest.fn(),
 }));
 jest.mock('@expo/vector-icons', () => ({MaterialIcons: 'MaterialIcons'}));
 jest.mock('../src/theme/M3PaletteContext', () => ({

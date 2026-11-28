@@ -42,6 +42,7 @@ type SettingType = 'bool' | 'string' | 'number' | 'array';
 // cannot bring back. Buffer sizes (forwardBufferMB, backBufferMB) are also
 // left out because their safe limits depend on the device's physical RAM and heap.
 const BACKUP_SETTINGS: Record<string, SettingType> = {
+  [SettingsKeys.THEME_MODE]: 'string',
   [SettingsKeys.PRIMARY_COLOR]: 'string',
   [SettingsKeys.IS_CUSTOM_THEME]: 'bool',
   [SettingsKeys.SHOW_TAB_BAR_LABELS]: 'bool',
@@ -412,6 +413,7 @@ export const restoreBackup = (backup: VegaBackup): void => {
     primary: settingsStorage.getPrimaryColor(),
     isCustom: settingsStorage.isCustomTheme(),
     source: settingsStorage.getAccentSource(),
+    themeMode: settingsStorage.getThemeMode(),
   });
 
   const {installed, sources, modules, disabled, selected} =

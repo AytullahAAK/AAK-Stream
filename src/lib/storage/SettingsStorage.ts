@@ -12,9 +12,11 @@ import {
  * Storage keys for settings
  */
 export type VerificationWindowPolicy = 'ask' | 'allow' | 'block';
+export type ThemeMode = 'light' | 'dark' | 'system';
 
 export enum SettingsKeys {
   // UI preferences
+  THEME_MODE = 'themeMode',
   PRIMARY_COLOR = 'primaryColor',
   IS_CUSTOM_THEME = 'isCustomTheme',
   SHOW_TAB_BAR_LABELS = 'showTabBarLabels',
@@ -94,7 +96,7 @@ export enum SettingsKeys {
   SUBTITLE_EDGE_COLOR = 'subtitleEdgeColor',
   SUBTITLE_OUTLINE_WIDTH = 'subtitleOutlineWidth',
 
-  LIST_VIEW_TYPE = 'viewType',
+  LIST_VIEW_TYPE = 'listViewType',
 
   // Telemetry (privacy)
   TELEMETRY_OPT_IN = 'telemetryOptIn',
@@ -187,8 +189,8 @@ const isAllowedPlaybackSpeed = (value: unknown): value is number =>
   value >= PLAYBACK_SPEED_MIN && value <= PLAYBACK_SPEED_MAX &&
   Math.abs(value / PLAYBACK_SPEED_STEP - Math.round(value / PLAYBACK_SPEED_STEP)) < 1e-6;
 
-const DEFAULT_FORWARD_BUFFER_MB = 64;
-const DEFAULT_BACK_BUFFER_MB = 0;
+const DEFAULT_FORWARD_BUFFER_MB = 96;
+const DEFAULT_BACK_BUFFER_MB = 16;
 
 /** Rounds to the slider step and clamps; falls back for missing values. */
 const clampBufferMB = (
@@ -259,6 +261,17 @@ export class SettingsStorage {
   }
 
   // Theme settings
+  getThemeMode(): ThemeMode {
+    const mode = mainStorage.getString(SettingsKeys.THEME_MODE);
+    return mode === 'light' || mode === 'dark' || mode === 'system'
+      ? mode
+      : 'system';
+  }
+
+  setThemeMode(mode: ThemeMode): void {
+    mainStorage.setString(SettingsKeys.THEME_MODE, mode);
+  }
+
   getPrimaryColor(): string {
     return mainStorage.getString(SettingsKeys.PRIMARY_COLOR) || '#FFFFFF';
   }
@@ -499,7 +512,7 @@ export class SettingsStorage {
   }
 
   isAmbientVideoEnabled(): boolean {
-    return mainStorage.getBool(SettingsKeys.AMBIENT_VIDEO, false);
+    return mainStorage.getBool(SettingsKeys.AMBIENT_VIDEO, true);
   }
 
   setAmbientVideoEnabled(enabled: boolean): void {
@@ -508,7 +521,7 @@ export class SettingsStorage {
 
   getAmbientIntensity(): number {
     const value = mainStorage.getNumber(SettingsKeys.AMBIENT_INTENSITY);
-    return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0.35;
+    return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1;
   }
 
   setAmbientIntensity(value: number): void {
@@ -517,7 +530,7 @@ export class SettingsStorage {
 
   getAmbientSpread(): number {
     const value = mainStorage.getNumber(SettingsKeys.AMBIENT_SPREAD);
-    return typeof value === 'number' && Number.isFinite(value) ? Math.max(0.1, Math.min(3, value)) : 1;
+    return typeof value === 'number' && Number.isFinite(value) ? Math.max(0.1, Math.min(3, value)) : 1.5;
   }
 
   setAmbientSpread(value: number): void {
@@ -526,7 +539,7 @@ export class SettingsStorage {
 
   getAmbientResponseMs(): number {
     const value = mainStorage.getNumber(SettingsKeys.AMBIENT_RESPONSE);
-    return typeof value === 'number' && Number.isFinite(value) ? Math.round(Math.max(16, Math.min(1000, value))) : 220;
+    return typeof value === 'number' && Number.isFinite(value) ? Math.round(Math.max(16, Math.min(1000, value))) : 16;
   }
 
   setAmbientResponseMs(value: number): void {
@@ -800,7 +813,7 @@ export class SettingsStorage {
     const opacityStr = mainStorage.getString(SettingsKeys.SUBTITLE_OPACITY);
     return opacityStr !== undefined && opacityStr !== ''
       ? parseFloat(opacityStr)
-      : 1;
+      : 0;
   }
 
   setSubtitleOpacity(opacity: number): void {
@@ -880,7 +893,7 @@ export class SettingsStorage {
   }
 
   getSubtitleOutlineWidth(): number {
-    return mainStorage.getNumber(SettingsKeys.SUBTITLE_OUTLINE_WIDTH) ?? 2;
+    return mainStorage.getNumber(SettingsKeys.SUBTITLE_OUTLINE_WIDTH) ?? 3;
   }
 
   setSubtitleOutlineWidth(width: number): void {
@@ -889,7 +902,7 @@ export class SettingsStorage {
 
   getListViewType(): number {
     return parseInt(
-      mainStorage.getString(SettingsKeys.LIST_VIEW_TYPE) || '1',
+      mainStorage.getString(SettingsKeys.LIST_VIEW_TYPE) || '2',
       10,
     );
   }

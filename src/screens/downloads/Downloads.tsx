@@ -37,6 +37,7 @@ import useDownloadsStore, {
 import useLocalContentStore from '../../lib/zustand/localContentStore';
 import {useShallow} from 'zustand/react/shallow';
 import {useM3Colors} from '../../theme/M3PaletteContext';
+import {getThemeFromColors} from '../../theme/tokens';
 import CurrentDownloadsSection from '../settings/components/CurrentDownloadsSection';
 import MissingDownloadsSection from '../settings/components/MissingDownloadsSection';
 import DownloadsEmptyState from './components/DownloadsEmptyState';
@@ -48,6 +49,7 @@ import {deleteDownloadedMediaGroups} from './utils/deleteDownloadGroups';
 const Downloads = () => {
   const insets = useSafeAreaInsets();
   const colors = useM3Colors();
+  const {isDark, glass} = getThemeFromColors(colors);
   const floatingTabBarInset = useFloatingTabBarInset();
   const focusBorderColor = useTVFocusBorderColor();
   const navigation =
@@ -323,8 +325,8 @@ const Downloads = () => {
       destinations={currentDownloads.length > 0
         ? [currentDownloadActionRef]
         : hasCards ? [firstCardRef] : [exploreButtonRef]}
-      style={{flex: 1, backgroundColor: colors.background, paddingTop: isTV ? 0 : insets.top}}>
-      <StatusBar />
+      style={{flex: 1, backgroundColor: 'transparent', paddingTop: isTV ? 0 : insets.top}}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
 
       {isSelectionMode ? (
         <DownloadsSelectionHeader
@@ -385,7 +387,7 @@ const Downloads = () => {
                     style={{
                       alignItems: 'center',
                       backgroundColor: colors.surfaceContainerHigh,
-                      borderColor: 'rgba(255, 255, 255, 0.08)',
+                      borderColor: glass.border,
                       borderRadius: 18,
                       borderWidth: 1,
                       flexDirection: 'row',

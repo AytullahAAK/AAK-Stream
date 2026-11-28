@@ -93,12 +93,13 @@ export const Seekbar = ({
   const live = timeline?.isLive === true;
   const canSeek = timeline?.canSeek ?? duration > 0;
   const timestampStyle = {
-    color: 'hsl(0, 0%, 70%)',
+    color: 'rgba(245, 243, 238, 0.88)',
     fontSize: 12 * controlScale,
     lineHeight: 16 * controlScale,
     includeFontPadding: false,
-    fontWeight: '300' as const,
-    letterSpacing: 0.2,
+    fontWeight: '600' as const,
+    fontVariant: ['tabular-nums'] as ('tabular-nums')[],
+    letterSpacing: 0.25,
   };
 
   return (
@@ -106,7 +107,7 @@ export const Seekbar = ({
       style={{
         // Bottom row retains a 44dp touch target when controls shrink.
         marginBottom: 10 + Math.max(44, 44 * controlScale) + controlScale,
-        paddingHorizontal: 12,
+        paddingHorizontal: 14,
         flexDirection: 'row',
         justifyContent: 'center',
         alignItems: 'center',
@@ -213,7 +214,7 @@ export const Seekbar = ({
           <View
             style={{
               width: cachedPosition,
-              backgroundColor: '#dedede',
+              backgroundColor: 'rgba(255, 255, 255, 0.34)',
               height: 2 * size,
               position: 'absolute',
               top: 0,
@@ -313,6 +314,10 @@ export const Seekbar = ({
                 width: 8 * size,
                 height: 8 * size,
                 borderRadius: 4 * size,
+                shadowColor: seekColor || '#FFF',
+                shadowOpacity: 0.45,
+                shadowRadius: 6,
+                shadowOffset: {width: 0, height: 0},
               },
             ]}
             pointerEvents="none"

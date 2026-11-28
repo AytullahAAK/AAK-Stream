@@ -1,11 +1,12 @@
 import {SettingsSearchAnchor} from '../../../components/ui/SettingsSearchTarget';
 import React, {useState} from 'react';
-import {Platform, Pressable, ToastAndroid, View} from 'react-native';
+import {Platform, ToastAndroid, useColorScheme, View} from 'react-native';
 import {isDynamicColorAvailable} from '@expo/ui/jetpack-compose';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import useThemeStore from '../../../lib/zustand/themeStore';
+import useThemeStore, {type ThemeMode} from '../../../lib/zustand/themeStore';
 import {M3_SEEDS} from '../../../theme/seeds';
 import {useM3Colors} from '../../../theme/M3PaletteContext';
+import {getThemeFromColors} from '../../../theme/tokens';
 import AppText from '../../../components/ui/Text';
 import Surface from '../../../components/ui/Surface';
 import SettingsSwitchRow from '../../../components/ui/SettingsSwitchRow';
@@ -23,12 +24,42 @@ const LAUNCHER_ICONS: Array<{id: LauncherIcon; label: string; color: string}> =
     {id: 'lavender', label: 'Twilight', color: '#B2A4D4'},
   ];
 
+const THEME_MODE_OPTIONS: Array<{
+  mode: ThemeMode;
+  label: string;
+  subtitle: string;
+  icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+}> = [
+  {
+    mode: 'system',
+    label: 'System Default',
+    subtitle: 'Follow device theme',
+    icon: 'cellphone-cog',
+  },
+  {
+    mode: 'light',
+    label: 'Matte Light',
+    subtitle: 'Warm champagne ambient',
+    icon: 'white-balance-sunny',
+  },
+  {
+    mode: 'dark',
+    label: 'Refined Dark',
+    subtitle: 'Obsidian ambient glow',
+    icon: 'weather-night',
+  },
+];
+
 const AppearancePreference = () => {
   const source = useThemeStore(state => state.source);
   const setSource = useThemeStore(state => state.setSource);
   const primary = useThemeStore(state => state.primary);
   const setPrimary = useThemeStore(state => state.setPrimary);
+  const themeMode = useThemeStore(state => state.themeMode ?? 'system');
+  const setThemeMode = useThemeStore(state => state.setThemeMode);
+  const systemScheme = useColorScheme();
   const colors = useM3Colors();
+  const {glass} = getThemeFromColors(colors);
   const [launcherIcon, setSelectedLauncherIcon] = useState<LauncherIcon>(() =>
     settingsStorage.getLauncherIcon(),
   );
@@ -37,11 +68,95 @@ const AppearancePreference = () => {
   );
 
   const wallpaperActive = source === 'wallpaper';
+  const activeSystemHint =
+    themeMode === 'system'
+      ? `Currently following Android (${systemScheme === 'light' ? 'Matte Light' : 'Refined Dark'} ambient)`
+      : themeMode === 'light'
+        ? 'Warm champagne ivory with soft ambient illumination'
+        : 'Obsidian midnight slate with diffused ambient lighting';
 
   return (
     <View className="mb-6">
       <AppText role="labelLarge" className="mb-3 text-m3-on-surface-variant">
-        Appearance
+        Theme
+      </AppText>
+      <Surface level="low" className="mb-6 overflow-hidden">
+        <View className="p-4">
+          <SettingsSearchAnchor label="Theme mode">
+            <AppText role="bodyLargeEmphasized" className="text-m3-on-surface">
+              Theme mode
+            </AppText>
+          </SettingsSearchAnchor>
+          <AppText role="bodySmall" className="mt-1 text-m3-on-surface-variant">
+            {activeSystemHint}
+          </AppText>
+          <View className="mt-4 flex-row gap-2.5">
+            {THEME_MODE_OPTIONS.map(option => {
+              const selected = themeMode === option.mode;
+              return (
+                <TVFocusable
+                  key={option.mode}
+                  testID={`theme-mode-${option.mode}`}
+                  accessibilityRole="radio"
+                  accessibilityLabel={`${option.label}: ${option.subtitle}`}
+                  accessibilityState={{selected}}
+                  borderRadius={16}
+                  onPress={() => setThemeMode(option.mode)}
+                  style={{
+                    flex: 1,
+                    alignItems: 'center',
+                    backgroundColor: selected
+                      ? colors.secondaryContainer
+                      : colors.surfaceContainerHigh,
+                    borderColor: selected ? colors.primary : glass.border,
+                    borderRadius: 16,
+                    borderWidth: selected ? 1.5 : 1,
+                    minHeight: 84,
+                    justifyContent: 'center',
+                    paddingHorizontal: 8,
+                    paddingVertical: 12,
+                  }}>
+                  <MaterialCommunityIcons
+                    name={option.icon}
+                    size={22}
+                    color={
+                      selected ? colors.primary : colors.onSurfaceVariant
+                    }
+                  />
+                  <AppText
+                    role="labelLargeEmphasized"
+                    numberOfLines={1}
+                    style={{
+                      color: selected
+                        ? colors.onSecondaryContainer
+                        : colors.onSurface,
+                      marginTop: 8,
+                      textAlign: 'center',
+                    }}>
+                    {option.label}
+                  </AppText>
+                  <AppText
+                    role="labelSmall"
+                    numberOfLines={1}
+                    style={{
+                      color: selected
+                        ? colors.onSecondaryContainer
+                        : colors.onSurfaceVariant,
+                      marginTop: 2,
+                      opacity: selected ? 0.85 : 1,
+                      textAlign: 'center',
+                    }}>
+                    {option.subtitle}
+                  </AppText>
+                </TVFocusable>
+              );
+            })}
+          </View>
+        </View>
+      </Surface>
+
+      <AppText role="labelLarge" className="mb-3 text-m3-on-surface-variant">
+        Accent & Icon
       </AppText>
       <Surface level="low" className="overflow-hidden">
         <TVFocusable
@@ -97,7 +212,7 @@ const AppearancePreference = () => {
             </AppText>
           </SettingsSearchAnchor>
           <AppText role="bodySmall" className="mt-1 text-m3-on-surface-variant">
-            Choose a curated seed for AAK Stream's dark palette
+            Choose a curated accent for AAK Stream's palette
           </AppText>
           <View className="mt-4 flex-row flex-wrap gap-3">
             {M3_SEEDS.map(seed => {

@@ -10,6 +10,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import {isTV} from '../../lib/tv/constants';
 import {useM3Colors} from '../../theme/M3PaletteContext';
+import {getThemeFromColors} from '../../theme/tokens';
 import type {Info} from '../../lib/providers/types';
 import useMetadataOverrideStore, {
   metadataOverrideKey,
@@ -35,11 +36,18 @@ export default function ProviderMetadataDialog({
   onSearchTitle?: () => void;
 }) {
   const colors = useM3Colors();
+  const {glass} = getThemeFromColors(colors);
   const insets = useSafeAreaInsets();
   const [picker, setPicker] = useState(false);
+  const overrideKey = metadataOverrideKey(provider, link);
   const metadata = useMetadataOverrideStore(
-    state => state.overrides[metadataOverrideKey(provider, link)],
+    state => state.overrides?.[overrideKey],
   );
+  const sourceMode = useMetadataOverrideStore(
+    state => state.sourceModes?.[overrideKey] ?? 'imdb',
+  );
+  const usingProviderMetadata = !metadata && sourceMode === 'provider';
+
   const [episodeMetadata, setEpisodeMetadata] = useState(false);
   useEffect(() => {
     if (visible) setEpisodeMetadata(metadata?.useEpisodeMetadata === true);
@@ -51,6 +59,7 @@ export default function ProviderMetadataDialog({
     setPicker(false);
     onClose();
   };
+
   return (
     <Modal
       visible={visible}
@@ -137,15 +146,17 @@ export default function ProviderMetadataDialog({
               position: 'absolute',
               right: 16,
               top: isTV ? 90 : insets.top + 60,
-              width: metadata ? 232 : 192,
+              width: 242,
               paddingVertical: 8,
-              borderRadius: 16,
+              borderRadius: 18,
+              borderWidth: 1,
+              borderColor: glass.border,
               backgroundColor: colors.surfaceContainerHigh,
-              elevation: 8,
+              elevation: 10,
               shadowColor: '#000',
-              shadowOpacity: 0.2,
-              shadowRadius: 12,
-              shadowOffset: {width: 0, height: 4},
+              shadowOpacity: 0.22,
+              shadowRadius: 14,
+              shadowOffset: {width: 0, height: 6},
             }}>
             {onSearchTitle && (
               <TVFocusable
@@ -173,7 +184,7 @@ export default function ProviderMetadataDialog({
                   style={{
                     color: colors.onSurface,
                     fontSize: 14,
-                    fontWeight: '400',
+                    fontWeight: '500',
                     letterSpacing: 0,
                     flex: 1,
                   }}>
@@ -203,14 +214,48 @@ export default function ProviderMetadataDialog({
                 style={{
                   color: colors.onSurface,
                   fontSize: 14,
-                  fontWeight: '400',
+                  fontWeight: '500',
                   letterSpacing: 0,
                   flex: 1,
                 }}>
                 Edit metadata
               </AppText>
             </TVFocusable>
-            {metadata && (
+            {usingProviderMetadata ? (
+              <TVFocusable
+                borderRadius={10}
+                accessibilityRole="button"
+                accessibilityLabel="Use IMDb metadata"
+                onPress={() => {
+                  useMetadataOverrideStore
+                    .getState()
+                    .setMetadataSourceMode(provider, link, 'imdb');
+                  close();
+                }}
+                style={{
+                  minHeight: 48,
+                  paddingHorizontal: 16,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                }}>
+                <MaterialCommunityIcons
+                  name="star-box-outline"
+                  size={20}
+                  color={colors.primary}
+                />
+                <AppText
+                  style={{
+                    color: colors.onSurface,
+                    fontSize: 14,
+                    fontWeight: '500',
+                    letterSpacing: 0,
+                    flex: 1,
+                  }}>
+                  Use IMDb metadata
+                </AppText>
+              </TVFocusable>
+            ) : (
               <TVFocusable
                 borderRadius={10}
                 accessibilityRole="button"
@@ -218,7 +263,7 @@ export default function ProviderMetadataDialog({
                 onPress={() => {
                   useMetadataOverrideStore
                     .getState()
-                    .setMetadata(provider, link);
+                    .setMetadataSourceMode(provider, link, 'provider');
                   close();
                 }}
                 style={{
@@ -231,13 +276,13 @@ export default function ProviderMetadataDialog({
                 <MaterialCommunityIcons
                   name="restore"
                   size={20}
-                  color={colors.onSurface}
+                  color={colors.onSurfaceVariant}
                 />
                 <AppText
                   style={{
                     color: colors.onSurface,
                     fontSize: 14,
-                    fontWeight: '400',
+                    fontWeight: '500',
                     letterSpacing: 0,
                     flex: 1,
                   }}>

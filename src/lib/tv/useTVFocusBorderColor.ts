@@ -1,9 +1,10 @@
 import {useMemo} from 'react';
 import useThemeStore from '../zustand/themeStore';
-import {useM3Colors} from '../../theme/M3PaletteContext';
+import {useM3Colors, useM3HostTheme} from '../../theme/M3PaletteContext';
 import {isTV} from './constants';
 
 const WHITE_ACCENT_FOCUS_GRAY = '#9E9E9E';
+const LIGHT_FOCUS_SLATE = '#222630';
 
 const FORBIDDEN_FOCUS_HEXES = new Set([
   '#E50914',
@@ -44,6 +45,8 @@ const isForbiddenColor = (color?: string): boolean => {
 
 const useTVBorderColor = (overrideColor?: string): string => {
   const m3Colors = useM3Colors();
+  const hostTheme = useM3HostTheme();
+  const isLight = hostTheme.colorScheme === 'light';
   const themePrimary = useThemeStore(state => state.primary);
   const accentSource = useThemeStore(state => state.source);
 
@@ -53,26 +56,26 @@ const useTVBorderColor = (overrideColor?: string): string => {
       accentSource === 'custom' &&
       themePrimary?.trim().toUpperCase() === '#FFFFFF'
     ) {
-      return WHITE_ACCENT_FOCUS_GRAY;
+      return isLight ? LIGHT_FOCUS_SLATE : WHITE_ACCENT_FOCUS_GRAY;
     }
 
     if (overrideColor && !isForbiddenColor(overrideColor)) {
       return overrideColor.trim();
     }
 
-    if (themePrimary && !isForbiddenColor(themePrimary)) {
-      return themePrimary.trim();
-    }
-
     if (m3Colors?.primary && !isForbiddenColor(m3Colors.primary)) {
       return m3Colors.primary.trim();
     }
 
-    return '#FFFFFF';
-  }, [overrideColor, themePrimary, accentSource, m3Colors?.primary]);
+    if (!isLight && themePrimary && !isForbiddenColor(themePrimary)) {
+      return themePrimary.trim();
+    }
+
+    return isLight ? LIGHT_FOCUS_SLATE : '#FFFFFF';
+  }, [overrideColor, themePrimary, accentSource, m3Colors?.primary, isLight]);
 };
 
 export const useTVFocusBorderColor = isTV
   ? useTVBorderColor
-  : (overrideColor?: string): string => overrideColor || '#FFFFFF';
+  : (overrideColor?: string): string => overrideColor || '#787C85';
 export default useTVFocusBorderColor;

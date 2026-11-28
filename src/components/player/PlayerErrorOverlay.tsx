@@ -20,6 +20,8 @@ interface PlayerErrorOverlayProps {
   onTryNextServer: () => void;
   onRetry: () => void;
   onGoBack: () => void;
+  onSwitchDecoder?: () => void;
+  switchDecoderLabel?: string;
 }
 
 function ActionButton({
@@ -87,6 +89,8 @@ export default function PlayerErrorOverlay({
   onTryNextServer,
   onRetry,
   onGoBack,
+  onSwitchDecoder,
+  switchDecoderLabel,
 }: PlayerErrorOverlayProps) {
   const [copied, setCopied] = useState(false);
 
@@ -160,6 +164,17 @@ export default function PlayerErrorOverlay({
             textColor="#F4F4F5"
             onPress={onRetry}
           />
+          {onSwitchDecoder && switchDecoderLabel ? (
+            <ActionButton
+              label={switchDecoderLabel}
+              icon="memory"
+              isTV={isTV}
+              backgroundColor="rgba(255, 255, 255, 0.12)"
+              borderColor="rgba(255, 255, 255, 0.2)"
+              textColor="#F4F4F5"
+              onPress={onSwitchDecoder}
+            />
+          ) : null}
           <ActionButton
             label="Go back"
             icon="arrow-back"
@@ -182,7 +197,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(9, 9, 12, 0.88)',
+    backgroundColor: 'rgba(8, 10, 16, 0.78)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
@@ -192,11 +207,11 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 460,
-    backgroundColor: '#18181B',
-    borderRadius: 16,
+    backgroundColor: 'rgba(15, 19, 28, 0.94)',
+    borderRadius: 22,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
-    padding: 20,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    padding: 22,
     gap: 14,
   },
   headerRow: {

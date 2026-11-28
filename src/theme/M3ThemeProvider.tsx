@@ -1,66 +1,96 @@
 import React, {useMemo} from 'react';
-import {View} from 'react-native';
-import {vars} from 'nativewind';
+import {useColorScheme, View} from 'react-native';
 import {getMaterialColors} from '@expo/ui/jetpack-compose';
+import {vars} from 'nativewind';
+import useThemeStore from '../lib/zustand/themeStore';
 import {M3_COLOR_ROLES, roleToCssVar} from './colors';
 import {
-  AAK_SURFACE_ROLES,
+  AAKThemeContext,
+  M3HostThemeContext,
+  M3PaletteContext,
+} from './M3PaletteContext';
+import {
   createCoherentAccentRoles,
   DEFAULT_SEED,
+  getAAKSurfaceRoles,
 } from './seeds';
-import {AAK_SURFACES} from './tokens';
-import {M3HostThemeContext, M3PaletteContext} from './M3PaletteContext';
-import useThemeStore from '../lib/zustand/themeStore';
-
-export const FIXED_THEME_PRIMARY = '#E4E4E4';
+import {getAAKThemeTokens, type AAKColorScheme} from './tokens';
 
 export const M3ThemeProvider = ({children}: {children: React.ReactNode}) => {
   const primary = useThemeStore(state => state.primary);
   const source = useThemeStore(state => state.source);
+  const themeMode = useThemeStore(state => state.themeMode ?? 'system');
+  const systemColorScheme = useColorScheme();
+
+  const resolvedScheme: AAKColorScheme =
+    themeMode === 'system'
+      ? systemColorScheme === 'light'
+        ? 'light'
+        : 'dark'
+      : themeMode;
+
+  const {surfaces, glass} = useMemo(
+    () => getAAKThemeTokens(resolvedScheme),
+    [resolvedScheme],
+  );
+
   const palette = useMemo(() => {
     const generatedPalette = getMaterialColors({
-      scheme: 'dark',
+      scheme: resolvedScheme,
       ...(source === 'custom' ? {seedColor: primary} : {}),
     });
     const customAccentRoles =
       source === 'custom' && primary.toUpperCase() === DEFAULT_SEED
-        ? createCoherentAccentRoles(DEFAULT_SEED)
+        ? createCoherentAccentRoles(DEFAULT_SEED, resolvedScheme)
         : {};
+    const surfaceRoles = getAAKSurfaceRoles(resolvedScheme);
     return {
       ...generatedPalette,
       ...customAccentRoles,
-      ...AAK_SURFACE_ROLES,
-      background: AAK_SURFACES.canvas,
-      onBackground: AAK_SURFACES.inkPrimary,
-      onSurface: AAK_SURFACES.inkPrimary,
-      onSurfaceVariant: AAK_SURFACES.inkSecondary,
-      outline: AAK_SURFACES.outline,
-      outlineVariant: AAK_SURFACES.outlineHairline,
+      ...surfaceRoles,
+      background: surfaces.canvas,
+      onBackground: surfaces.inkPrimary,
+      onSurface: surfaces.inkPrimary,
+      onSurfaceVariant: surfaces.inkSecondary,
+      outline: surfaces.outline,
+      outlineVariant: surfaces.outlineHairline,
     } as const;
-  }, [primary, source]);
-  const hostTheme = useMemo(
-    () => ({
-      colorScheme: 'dark' as const,
-      ...(source === 'custom' ? {seedColor: primary} : {}),
-    }),
-    [primary, source],
-  );
+  }, [primary, resolvedScheme, source, surfaces]);
 
-  const style = useMemo(() => {
-    const entries = M3_COLOR_ROLES.map(role => [
-      roleToCssVar(role),
-      palette[role],
-    ]);
-    return vars(Object.fromEntries(entries));
+  const themeVars = useMemo(() => {
+    const cssVars: Record<string, string> = {};
+    for (const role of M3_COLOR_ROLES) {
+      cssVars[roleToCssVar(role)] = String(palette[role]);
+    }
+    return vars(cssVars);
   }, [palette]);
 
+  const hostTheme = useMemo(
+    () => ({
+      colorScheme: resolvedScheme,
+      ...(source === 'custom' ? {seedColor: primary} : {}),
+    }),
+    [primary, resolvedScheme, source],
+  );
+
+  const aakTheme = useMemo(
+    () => ({
+      colorScheme: resolvedScheme,
+      isDark: resolvedScheme === 'dark',
+      themeMode,
+      surfaces,
+      glass,
+    }),
+    [glass, resolvedScheme, surfaces, themeMode],
+  );
+
   return (
-    <M3HostThemeContext.Provider value={hostTheme}>
-      <M3PaletteContext.Provider value={palette}>
-        <View style={[{flex: 1}, style]}>{children}</View>
-      </M3PaletteContext.Provider>
-    </M3HostThemeContext.Provider>
+    <AAKThemeContext.Provider value={aakTheme}>
+      <M3HostThemeContext.Provider value={hostTheme}>
+        <M3PaletteContext.Provider value={palette}>
+          <View style={[{flex: 1}, themeVars]}>{children}</View>
+        </M3PaletteContext.Provider>
+      </M3HostThemeContext.Provider>
+    </AAKThemeContext.Provider>
   );
 };
-
-export {useM3Colors} from './M3PaletteContext';

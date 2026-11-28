@@ -22,21 +22,18 @@ export const DEFAULT_HIDDEN_PLAYER_CONTROLS: readonly PlayerControlId[] = ['rota
 export const MAX_TOP_CONTROLS = 5;
 
 export const defaultPlayerControlLayout = (): PlayerControlLayout => ({
-  top: ['sleep', 'lock', 'cast', 'decoder'],
+  top: ['lock', 'episodes', 'settings'],
   bottom: [
+    'decoder',
     'audio',
     'subtitle',
-    'speed',
     'pip',
     'server',
     'resize',
-    'episodes',
     'next',
-    'rotate',
-    'settings',
   ],
-  bottomRight: [],
-  more: [],
+  bottomRight: ['rotate'],
+  more: ['cast', 'speed', 'sleep'],
 });
 
 export const getTopControlLimit = (width: number) =>

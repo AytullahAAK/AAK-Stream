@@ -195,16 +195,16 @@ it('keeps drag gestures stable and saves only the completed drop', () => {
   const gesture = pan();
   act(() => gesture.start({x: 10, y: 10, absoluteX: 10, absoluteY: 114}));
   expect(pan()).toBe(gesture);
-  act(() => gesture.update({translationX: 150, translationY: -74}));
+  act(() => gesture.update({translationX: 0, translationY: -74}));
   expect(onSave).not.toHaveBeenCalled();
-  act(() => gesture.end({absoluteX: 160, absoluteY: 40}));
+  act(() => gesture.end({absoluteX: 10, absoluteY: 40}));
   press('To top');
   expect(onHaptic).toHaveBeenCalledTimes(3);
-  expect(onSave.mock.calls.at(-1)![0].top).toEqual(['sleep', 'lock', 'cast', 'decoder', 'audio']);
+  expect(onSave.mock.calls.at(-1)![0].top).toEqual(['lock', 'episodes', 'audio', 'settings']);
   act(() => tree.unmount());
 });
 
-it('supports dragging a control to the empty right side, then moving it back', () => {
+it('supports dragging a control to the right side, then moving it back', () => {
   const {tree, press, onSave} = makeEditor();
   const token = () => tree.root.findAllByType(GestureDetector).find(node =>
     node.findAllByProps({accessibilityLabel: 'Move audio'}).length > 0)!;
@@ -212,11 +212,11 @@ it('supports dragging a control to the empty right side, then moving it back', (
 
   act(() => token().props.gesture.pan.start({x: 10, y: 10, absoluteX: 10, absoluteY: 106}));
   act(() => token().props.gesture.pan.end({absoluteX: width * 0.75, absoluteY: 108}));
-  expect(onSave.mock.calls.at(-1)![0].bottomRight).toEqual(['audio']);
+  expect(onSave.mock.calls.at(-1)![0].bottomRight).toEqual(['rotate', 'audio']);
   expect(onSave.mock.calls.at(-1)![0].bottom).not.toContain('audio');
 
   press('To bottom left');
-  expect(onSave.mock.calls.at(-1)![0].bottomRight).toEqual([]);
+  expect(onSave.mock.calls.at(-1)![0].bottomRight).toEqual(['rotate']);
   expect(onSave.mock.calls.at(-1)![0].bottom).toContain('audio');
   act(() => tree.unmount());
 });
@@ -238,12 +238,14 @@ it('supports TV moves and does not save rejected moves into a full row', () => {
   mockIsTV = true;
   const {tree, press, onSave} = makeEditor();
   press('Move speed'); press('To top');
-  expect(onSave.mock.calls.at(-1)![0].top).toEqual(['sleep', 'lock', 'cast', 'decoder', 'speed']);
+  expect(onSave.mock.calls.at(-1)![0].top).toEqual(['lock', 'episodes', 'speed', 'settings']);
+  press('Move decoder'); press('To top');
+  expect(onSave.mock.calls.at(-1)![0].top).toEqual(['lock', 'episodes', 'speed', 'decoder', 'settings']);
   onSave.mockClear();
   press('Move audio'); press('To top');
   expect(onSave).not.toHaveBeenCalled();
   press('To menu');
-  expect(onSave.mock.calls.at(-1)![0].more).toEqual(['audio']);
+  expect(onSave.mock.calls.at(-1)![0].more).toEqual(['cast', 'sleep', 'audio']);
   act(() => tree.unmount());
 });
 
@@ -283,9 +285,9 @@ it('routes TV selection into actions and Up back to the selected tile and header
       controls={controls} color="#fff" exitUpHandle={99} onChange={jest.fn()} />,
       {createNodeMock: () => ({})});});
     const button = (label: string) => tree.root.findAllByType(TVFocusable).find(node => node.props.accessibilityLabel === label)!;
-    act(() => button('Move sleep').props.onLayout());
-    expect(button('Move sleep').props.nextFocusUp).toBe(99);
-    act(() => button('Move sleep').props.onPress());
+    act(() => button('Move lock').props.onLayout());
+    expect(button('Move lock').props.nextFocusUp).toBe(99);
+    act(() => button('Move lock').props.onPress());
     act(() => jest.advanceTimersByTime(50));
     expect(focus).toHaveBeenCalledWith(123, 'requestTVFocus', []);
     expect(button('Move left').props.nextFocusUp).toBe(123);

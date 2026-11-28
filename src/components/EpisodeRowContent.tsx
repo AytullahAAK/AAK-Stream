@@ -12,6 +12,7 @@ type EpisodeRowContentProps = {
   accentColor: string;
   textColor: string;
   mutedTextColor: string;
+  statusLabel?: string;
   onShowDetailsPressIn?: () => void;
   onShowDetails?: () => void;
 };
@@ -35,6 +36,7 @@ const EpisodeRowContent = ({
   accentColor,
   textColor,
   mutedTextColor,
+  statusLabel,
   onShowDetailsPressIn,
   onShowDetails,
 }: EpisodeRowContentProps) => {
@@ -88,12 +90,39 @@ const EpisodeRowContent = ({
         <EpisodeThumbnail uri={imageUri} accentColor={accentColor} />
       )}
       <View className="min-w-0 flex-1">
-        <Text
-          role="titleMedium"
-          numberOfLines={descriptionText ? 1 : 2}
-          style={{color: textColor}}>
-          {title}
-        </Text>
+        <View
+          style={{
+            alignItems: 'center',
+            flexDirection: 'row',
+            gap: 6,
+          }}>
+          <Text
+            role="titleMedium"
+            numberOfLines={descriptionText ? 1 : 2}
+            style={{color: textColor, flex: 1, fontWeight: '600'}}>
+            {title}
+          </Text>
+          {statusLabel ? (
+            <View
+              style={{
+                backgroundColor: `${accentColor}22`,
+                borderRadius: 999,
+                paddingHorizontal: 7,
+                paddingVertical: 2,
+              }}>
+              <Text
+                role="labelSmall"
+                style={{
+                  color: accentColor,
+                  fontSize: 10,
+                  fontWeight: '700',
+                  letterSpacing: 0.4,
+                }}>
+                {statusLabel}
+              </Text>
+            </View>
+          ) : null}
+        </View>
         {descriptionText ? (
           <View style={{marginTop: 2, position: 'relative'}}>
             <Text

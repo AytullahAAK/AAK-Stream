@@ -97,12 +97,30 @@ export const SourcePickerModal: React.FC<SourcePickerModalProps> = ({
                   padding: 4,
                 }}>
                 <View className="flex-1">
-                  <View className="flex-row items-center gap-1">
+                  <View className="flex-row items-center gap-1.5">
                     <Text
                       className="font-semibold"
                       style={{color: colors.onSurface}}>
                       {source.author}
                     </Text>
+                    {source.author.toLowerCase() === 'zenda-cross' && (
+                      <View
+                        style={{
+                          backgroundColor: colors.secondaryContainer,
+                          borderRadius: 999,
+                          paddingHorizontal: 8,
+                          paddingVertical: 2,
+                        }}>
+                        <Text
+                          style={{
+                            color: colors.onSecondaryContainer,
+                            fontSize: 10,
+                            fontWeight: '700',
+                          }}>
+                          Built-in
+                        </Text>
+                      </View>
+                    )}
                     {sourceTokenStorage.has(source.author) && (
                       <MaterialCommunityIcons
                         name="lock"

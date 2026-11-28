@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {BackHandler, Pressable, Text, View} from 'react-native';
+import {BackHandler, Image, Pressable, Text, View} from 'react-native';
 import {isTV} from '../lib/tv/constants';
 import {TVFocusGuide} from './tv';
 import {readableOnColor} from '../theme/seeds';
@@ -7,6 +7,8 @@ import {readableOnColor} from '../theme/seeds';
 interface AutoNextOverlayProps {
   seconds: number;
   focusColor: string;
+  nextTitle?: string;
+  posterUri?: string;
   onPlayNow: () => void;
   onCancel: () => void;
 }
@@ -16,6 +18,8 @@ interface AutoNextOverlayProps {
 const AutoNextOverlay = ({
   seconds,
   focusColor,
+  nextTitle,
+  posterUri,
   onPlayNow,
   onCancel,
 }: AutoNextOverlayProps) => {
@@ -50,45 +54,98 @@ const AutoNextOverlay = ({
     return () => subscription.remove();
   }, []);
 
+  const progressRatio =
+    seconds > 0 ? Math.max(0, Math.min(1, (seconds - remaining) / seconds)) : 1;
+
   return (
     <View
       accessibilityLiveRegion="polite"
       style={{
-        backgroundColor: 'rgba(20, 20, 20, 0.85)',
-        borderColor: 'rgba(255, 255, 255, 0.28)',
+        backgroundColor: 'rgba(13, 16, 24, 0.88)',
+        borderColor: 'rgba(255, 255, 255, 0.22)',
         borderWidth: 1,
-        borderRadius: 16,
-        paddingVertical: 12,
-        paddingHorizontal: 16,
-        gap: 10,
+        borderRadius: 20,
+        overflow: 'hidden',
+        width: 296,
+        maxWidth: '100%',
+        shadowColor: '#000',
+        shadowOpacity: 0.45,
+        shadowRadius: 18,
+        shadowOffset: {width: 0, height: 8},
       }}>
-      <Text
+      <View style={{paddingVertical: 13, paddingHorizontal: 14, gap: 11}}>
+        <View style={{flexDirection: 'row', alignItems: 'center', gap: 11}}>
+          {posterUri ? (
+            <Image
+              source={{uri: posterUri}}
+              resizeMode="cover"
+              style={{
+                width: 68,
+                height: 44,
+                borderRadius: 10,
+                backgroundColor: 'rgba(255,255,255,0.08)',
+              }}
+            />
+          ) : null}
+          <View style={{flex: 1, minWidth: 0}}>
+            <Text
+              style={{
+                color: 'rgba(245, 243, 238, 0.68)',
+                fontWeight: '700',
+                fontSize: 11,
+                letterSpacing: 0.4,
+                textTransform: 'uppercase',
+              }}>
+              {`Next episode in ${remaining}s`}
+            </Text>
+            {nextTitle ? (
+              <Text
+                numberOfLines={1}
+                style={{
+                  color: '#F5F3EE',
+                  fontWeight: '700',
+                  fontSize: 13.5,
+                  marginTop: 2,
+                }}>
+                {nextTitle}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+        <TVFocusGuide
+          trapFocusLeft
+          trapFocusRight
+          trapFocusUp
+          trapFocusDown
+          style={{flexDirection: 'row', gap: 8}}>
+          <OverlayButton
+            label="Play now"
+            focusColor={focusColor}
+            primary
+            preferredFocus
+            onPress={onPlayNow}
+          />
+          <OverlayButton
+            label="Cancel"
+            focusColor={focusColor}
+            onPress={onCancel}
+          />
+        </TVFocusGuide>
+      </View>
+      <View
         style={{
-          color: 'rgba(255, 255, 255, 0.95)',
-          fontWeight: '700',
-          fontSize: 14,
+          height: 3,
+          width: '100%',
+          backgroundColor: 'rgba(255, 255, 255, 0.14)',
         }}>
-        {`Next episode in ${remaining}s`}
-      </Text>
-      <TVFocusGuide
-        trapFocusLeft
-        trapFocusRight
-        trapFocusUp
-        trapFocusDown
-        style={{flexDirection: 'row', gap: 10}}>
-        <OverlayButton
-          label="Play now"
-          focusColor={focusColor}
-          primary
-          preferredFocus
-          onPress={onPlayNow}
+        <View
+          style={{
+            height: '100%',
+            width: `${Math.round(progressRatio * 100)}%`,
+            backgroundColor: focusColor,
+          }}
         />
-        <OverlayButton
-          label="Cancel"
-          focusColor={focusColor}
-          onPress={onCancel}
-        />
-      </TVFocusGuide>
+      </View>
     </View>
   );
 };
@@ -119,19 +176,26 @@ const OverlayButton = ({
       onBlur={() => setFocused(false)}>
       <View
         style={{
-          backgroundColor: primary ? focusColor : 'rgba(255, 255, 255, 0.12)',
-          borderColor: focused ? '#FFFFFF' : 'transparent',
-          borderWidth: 2,
-          borderRadius: 20,
-          paddingVertical: 6,
+          backgroundColor: primary ? focusColor : 'rgba(255, 255, 255, 0.10)',
+          borderColor: focused
+            ? '#FFFFFF'
+            : primary
+              ? 'transparent'
+              : 'rgba(255, 255, 255, 0.16)',
+          borderWidth: focused ? 2 : 1,
+          borderRadius: 999,
+          paddingVertical: 7,
           paddingHorizontal: 14,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 5,
         }}>
         <Text
           numberOfLines={1}
           style={{
-            color: primary ? readableOnColor(focusColor) : '#FFFFFF',
+            color: primary ? readableOnColor(focusColor) : '#F5F3EE',
             fontWeight: '700',
-            fontSize: 13,
+            fontSize: 12.5,
           }}>
           {label}
         </Text>

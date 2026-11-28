@@ -1,4 +1,15 @@
 {
   "cSpell.words": ["notifee", "RNFS"],
-  "npm.packageManager": "npm"
+  "npm.packageManager": "npm",
+  "java.compile.nullAnalysis.mode": "automatic",
+  "java.configuration.updateBuildConfiguration": "disabled",
+  "java.import.gradle.enabled": false,
+  "java.autobuild.enabled": false,
+  "java.import.exclusions": [
+    "**/node_modules/**",
+    "**/android/build/**",
+    "**/.gradle/**",
+    "**/build/**"
+  ],
+  "gradle.autoDetect": "off"
 }

@@ -219,8 +219,18 @@ export const FactsPage: React.FC<FactsPageProps> = ({ data }) => {
               color: colors.onSurfaceVariant,
               lineHeight: 22,
             }}>
-            {[...data.networks, ...data.companies].slice(0, 6).join(' · ')}
+            {Array.from(new Set([...data.networks, ...data.companies])).join(' · ')}
           </AppText>
+        </View>
+      ) : null}
+      {data.spokenLanguages?.length ? (
+        <View style={{ marginTop: 22 }}>
+          <AppText
+            role="titleMediumEmphasized"
+            style={{ color: colors.onBackground, marginBottom: 8 }}>
+            Languages
+          </AppText>
+          <ChipList items={data.spokenLanguages} />
         </View>
       ) : null}
       {data.countries.length || data.originalLanguage ? (
@@ -231,9 +241,9 @@ export const FactsPage: React.FC<FactsPageProps> = ({ data }) => {
             lineHeight: 22,
             marginTop: 22,
           }}>
-          {[...data.countries, data.originalLanguage]
-            .filter(Boolean)
-            .join(' · ')}
+          {Array.from(
+            new Set([...data.countries, data.originalLanguage].filter(Boolean)),
+          ).join(' · ')}
         </AppText>
       ) : null}
     </>

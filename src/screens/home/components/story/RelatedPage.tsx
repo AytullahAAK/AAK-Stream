@@ -37,7 +37,9 @@ export const RelatedPage: React.FC<RelatedPageProps> = ({
               }}
               style={{
                 backgroundColor: colors.surfaceContainerLow,
+                borderColor: colors.outlineVariant,
                 borderRadius: 22,
+                borderWidth: 1,
                 flexBasis: isTV ? undefined : '47%',
                 flexGrow: isTV ? 0 : 1,
                 overflow: 'hidden',

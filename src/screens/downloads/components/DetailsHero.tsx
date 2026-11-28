@@ -4,6 +4,7 @@ import LinearGradient from 'react-native-linear-gradient';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {useM3Colors} from '../../../theme/M3PaletteContext';
+import {getThemeFromColors} from '../../../theme/tokens';
 import {isTV} from '../../../lib/tv';
 import {TVFocusable} from '../../../components/tv';
 import {useTVFocusBorderColor} from '../../../lib/tv/useTVFocusBorderColor';
@@ -33,6 +34,7 @@ export default function DetailsHero({
 }: DetailsHeroProps) {
   const insets = useSafeAreaInsets();
   const colors = useM3Colors();
+  const {isDark, glass} = getThemeFromColors(colors);
   const focusBorderColor = useTVFocusBorderColor();
   const [readMore, setReadMore] = useState(false);
   const [titleHeight, setTitleHeight] = useState(0);
@@ -61,7 +63,11 @@ export default function DetailsHero({
       </View>
       <View className="relative h-[340px] w-full">
         <LinearGradient
-          colors={['rgba(0,0,0,0.08)', 'rgba(0,0,0,0.18)', '#000000']}
+          colors={
+            isDark
+              ? ['rgba(15, 19, 28, 0.10)', 'rgba(15, 19, 28, 0.28)', colors.background]
+              : ['rgba(239, 233, 223, 0.08)', 'rgba(239, 233, 223, 0.64)', colors.background]
+          }
           locations={[0, 0.55, 1]}
           className="absolute h-full w-full"
         />
@@ -103,8 +109,10 @@ export default function DetailsHero({
           onPress={onBack}
           style={{
             alignItems: 'center',
-            backgroundColor: 'rgba(23,23,23,0.88)',
+            backgroundColor: colors.surfaceContainerHigh,
+            borderColor: glass.border,
             borderRadius: 18,
+            borderWidth: 1,
             height: 48,
             justifyContent: 'center',
             marginLeft: isTV ? 24 : 20,
@@ -134,7 +142,25 @@ export default function DetailsHero({
       </View>
 
       {synopsis ? (
-        <View className="bg-black px-5 pt-3">
+        <View className="px-5 pt-3" style={{backgroundColor: 'transparent'}}>
+          <LinearGradient
+            pointerEvents="none"
+            colors={[
+              colors.background,
+              colors.background.startsWith('#') && colors.background.length === 7
+                ? `${colors.background}00`
+                : isDark
+                  ? 'rgba(15, 19, 28, 0)'
+                  : 'rgba(239, 233, 223, 0)',
+            ]}
+            style={{
+              height: 120,
+              left: 0,
+              position: 'absolute',
+              right: 0,
+              top: 0,
+            }}
+          />
           <View className="mb-7">
             <Text
               className="mb-2 text-xl font-bold"

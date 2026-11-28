@@ -11,6 +11,7 @@ type PlayerMenuRowProps = {
   tags?: string[];
   selected?: boolean;
   accentColor: string;
+  isLight?: boolean;
   icon?: keyof typeof MaterialIcons.glyphMap;
   hasTVPreferredFocus?: boolean;
   onTVFocus?: () => void;
@@ -24,6 +25,7 @@ const PlayerMenuRow = React.forwardRef<View, PlayerMenuRowProps>(({
   tags,
   selected = false,
   accentColor,
+  isLight = false,
   icon,
   hasTVPreferredFocus = false,
   onTVFocus,
@@ -36,19 +38,30 @@ const PlayerMenuRow = React.forwardRef<View, PlayerMenuRowProps>(({
     ...(tags || []),
   ];
 
+  const primaryTextColor = isLight ? '#1D1B18' : '#F5F3EE';
+  const secondaryTextColor = isLight ? 'rgba(29, 27, 24, 0.62)' : 'rgba(245, 243, 238, 0.58)';
+  const chipBg = isLight ? 'rgba(29, 27, 24, 0.08)' : 'rgba(255, 255, 255, 0.12)';
+  const rowBg = selected
+    ? (isLight ? 'rgba(29, 27, 24, 0.10)' : 'rgba(255, 255, 255, 0.12)')
+    : (isLight ? 'rgba(29, 27, 24, 0.04)' : 'rgba(255, 255, 255, 0.045)');
+  const rowBorder = selected
+    ? accentColor
+    : (isLight ? 'rgba(29, 27, 24, 0.10)' : 'rgba(255, 255, 255, 0.08)');
+
   const content = (
     <>
       {icon && (
         <MaterialIcons
           name={icon}
           size={21}
-          color={selected ? accentColor : 'rgba(255,255,255,0.78)'}
+          color={selected ? accentColor : secondaryTextColor}
           style={{marginRight: 12}}
         />
       )}
       <View className="min-w-0 flex-1">
         <Text
-          className="text-base font-semibold text-white"
+          className="text-base font-semibold"
+          style={{color: primaryTextColor}}
           numberOfLines={1}>
           {title}
         </Text>
@@ -58,8 +71,10 @@ const PlayerMenuRow = React.forwardRef<View, PlayerMenuRowProps>(({
               <View
                 key={idx}
                 className="rounded-md px-2 py-0.5"
-                style={{backgroundColor: 'rgba(255,255,255,0.12)'}}>
-                <Text className="text-[10px] font-bold text-white uppercase tracking-wider">
+                style={{backgroundColor: chipBg}}>
+                <Text
+                  className="text-[10px] font-bold uppercase tracking-wider"
+                  style={{color: primaryTextColor}}>
                   {t}
                 </Text>
               </View>
@@ -68,7 +83,8 @@ const PlayerMenuRow = React.forwardRef<View, PlayerMenuRowProps>(({
         )}
         {!!detail && (
           <Text
-            className="mt-0.5 text-xs text-white/55"
+            className="mt-0.5 text-xs"
+            style={{color: secondaryTextColor}}
             numberOfLines={1}>
             {detail}
           </Text>
@@ -93,11 +109,9 @@ const PlayerMenuRow = React.forwardRef<View, PlayerMenuRowProps>(({
         accessibilityState={{selected}}
         className="mx-1 my-1 min-h-12 flex-row items-center rounded-xl px-3 py-2.5"
         style={{
-          backgroundColor: selected
-            ? 'rgba(255,255,255,0.11)'
-            : 'rgba(255,255,255,0.045)',
+          backgroundColor: rowBg,
           borderWidth: 1,
-          borderColor: selected ? accentColor : 'rgba(255,255,255,0.07)',
+          borderColor: rowBorder,
         }}
         onPress={onPress}>
         {content}
@@ -120,9 +134,9 @@ const PlayerMenuRow = React.forwardRef<View, PlayerMenuRowProps>(({
       onBlur={() => setTvFocused(false)}
       className="mx-1 my-1 min-h-12 flex-row items-center rounded-xl px-3 py-2.5"
       style={{
-        backgroundColor: 'rgba(255,255,255,0.045)',
+        backgroundColor: rowBg,
         borderWidth: tvFocused ? 2.5 : 1,
-        borderColor: tvFocused ? focusBorderColor : 'rgba(255,255,255,0.07)',
+        borderColor: tvFocused ? focusBorderColor : rowBorder,
       }}
       onPress={onPress}>
       {content}

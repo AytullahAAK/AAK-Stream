@@ -16,6 +16,7 @@ import {useM3HostTheme} from '../theme/M3PaletteContext';
 type Props = {
   value: number;
   accentColor: string;
+  isLight?: boolean;
   onChange: (speed: number) => void;
   onTVFocus: () => void;
 };
@@ -26,7 +27,11 @@ const snapSpeed = (speed: number) =>
   );
 
 const PlayerSpeedControl = forwardRef<View, Props>(
-  ({value, accentColor, onChange, onTVFocus}, ref) => {
+  ({value, accentColor, isLight = false, onChange, onTVFocus}, ref) => {
+    const primaryText = isLight ? '#1D1B18' : '#F5F3EE';
+    const mutedText = isLight ? 'rgba(29,27,24,0.58)' : 'rgba(245,243,238,0.68)';
+    const pillBg = isLight ? 'rgba(29,27,24,0.07)' : 'rgba(255,255,255,0.08)';
+    const selectedPillBg = isLight ? 'rgba(29,27,24,0.14)' : 'rgba(255,255,255,0.16)';
     const hostTheme = useM3HostTheme();
     const [draft, setDraft] = useState(value);
     const draftRef = React.useRef(value);
@@ -52,7 +57,7 @@ const PlayerSpeedControl = forwardRef<View, Props>(
         contentContainerStyle={{paddingHorizontal: 8, paddingBottom: 8}}>
         <Text
           style={{
-            color: 'white',
+            color: primaryText,
             fontSize: 15,
             fontWeight: '700',
             textAlign: 'center',
@@ -63,7 +68,7 @@ const PlayerSpeedControl = forwardRef<View, Props>(
         <Text
           accessibilityLiveRegion="polite"
           style={{
-            color: 'white',
+            color: primaryText,
             fontSize: 19,
             fontWeight: '700',
             textAlign: 'center',
@@ -92,14 +97,14 @@ const PlayerSpeedControl = forwardRef<View, Props>(
               width: 36,
               height: 36,
               borderRadius: 18,
-              backgroundColor: '#262626',
+              backgroundColor: pillBg,
               alignItems: 'center',
               justifyContent: 'center',
             }}>
             <MaterialCommunityIcons
               name="minus"
               size={22}
-              color={draft <= MIN ? '#777777' : 'white'}
+              color={draft <= MIN ? mutedText : primaryText}
             />
           </TVFocusable>
           <View style={{flex: 1}}>
@@ -155,14 +160,14 @@ const PlayerSpeedControl = forwardRef<View, Props>(
               width: 36,
               height: 36,
               borderRadius: 18,
-              backgroundColor: '#262626',
+              backgroundColor: pillBg,
               alignItems: 'center',
               justifyContent: 'center',
             }}>
             <MaterialCommunityIcons
               name="plus"
               size={22}
-              color={draft >= MAX ? '#777777' : 'white'}
+              color={draft >= MAX ? mutedText : primaryText}
             />
           </TVFocusable>
         </View>
@@ -184,20 +189,22 @@ const PlayerSpeedControl = forwardRef<View, Props>(
                 paddingHorizontal: 10,
                 paddingVertical: 4,
                 borderRadius: 18,
-                backgroundColor: draft === speed ? '#444444' : '#262626',
+                backgroundColor: draft === speed ? selectedPillBg : pillBg,
+                borderWidth: 1,
+                borderColor: draft === speed ? accentColor : 'transparent',
                 alignItems: 'center',
                 justifyContent: 'center',
               }}>
               <Text
                 style={{
-                  color: draft === speed ? accentColor : 'white',
+                  color: draft === speed ? accentColor : primaryText,
                   fontSize: 13,
                   fontWeight: '700',
                 }}>
                 {Number.isInteger(speed) ? speed.toFixed(1) : speed}x
               </Text>
               {speed === 1 && (
-                <Text style={{color: '#bbbbbb', fontSize: 10}}>Normal</Text>
+                <Text style={{color: mutedText, fontSize: 10}}>Normal</Text>
               )}
             </TVFocusable>
           ))}

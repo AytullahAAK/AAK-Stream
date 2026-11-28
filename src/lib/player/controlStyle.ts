@@ -12,8 +12,8 @@ export type PlayerControlStyle = {
   scale: number;
 };
 export const defaultPlayerControlStyle = (): PlayerControlStyle => ({
-  labels: 'full',
-  rightLabels: 'full',
+  labels: 'hidden',
+  rightLabels: 'hidden',
   alignment: 'distributed',
   backgroundOpacity: 0,
   titleBackground: false,

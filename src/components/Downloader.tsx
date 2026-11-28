@@ -39,7 +39,6 @@ import {
 } from '../lib/downloadLocation';
 import DownloadLocationDialog from './DownloadLocationDialog';
 import { useM3Colors } from '../theme/M3PaletteContext';
-import { LEGACY_TERTIARY_BACKGROUND } from '../theme/seeds';
 import { showAppDialog } from '../lib/zustand/appDialogStore';
 
 const DOWNLOAD_PROGRESS_SIZE = 42;
@@ -549,7 +548,7 @@ const DownloadComponent = ({
       <View
         collapsable={false}
         className="h-12 w-12 flex-row items-center justify-center rounded-full"
-        style={{ backgroundColor: LEGACY_TERTIARY_BACKGROUND }}>
+        style={{ backgroundColor: colors.surfaceContainerHigh }}>
         {isTV ? (
           <TVFocusable
             ref={downloadButtonRef}

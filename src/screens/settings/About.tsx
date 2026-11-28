@@ -4,214 +4,35 @@ import {View, ToastAndroid, BackHandler, findNodeHandle} from 'react-native';
 // import pkg from '../../../package.json';
 import React, {useState, useRef, useCallback} from 'react';
 import {settingsStorage} from '../../lib/storage';
-import * as RNFS from '@dr.pogodin/react-native-fs';
 import * as Application from 'expo-application';
 import Constants from 'expo-constants';
-import {notificationService} from '../../lib/services/Notification';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import {useM3Colors} from '../../theme/M3PaletteContext';
+import {getThemeFromColors} from '../../theme/tokens';
+import AakBrandMark from '../../components/AakBrandMark';
+import {TVFocusable, TVFocusGuide} from '../../components/tv';
+import {isTV} from '../../lib/tv';
 import SettingsChoiceDialog from '../../components/ui/SettingsChoiceDialog';
 import SettingsRow from '../../components/ui/SettingsRow';
 import SettingsSection from '../../components/ui/SettingsSection';
 import SettingsSwitchRow from '../../components/ui/SettingsSwitchRow';
 import AppText from '../../components/ui/Text';
 import LoadingIndicator from '../../components/ui/LoadingIndicator';
-import useAppDialogStore, {
-  showAppDialog,
-  type GlobalAppDialog,
-} from '../../lib/zustand/appDialogStore';
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import {useM3Colors} from '../../theme/M3PaletteContext';
-import {AAK_GLASS} from '../../theme/tokens';
-import AakBrandMark from '../../components/AakBrandMark';
-import {TVFocusable, TVFocusGuide} from '../../components/tv';
-import {isTV} from '../../lib/tv';
 import {
   isDetailedLoggingEnabled,
   setDetailedLogging,
   shareLogs,
   clearLogs,
 } from '../../lib/logging/vegaLog';
-import {selectUpdate} from '../../lib/services/appUpdateReleases';
+import {
+  checkForAppUpdate,
+  handleUpdateChannelChange,
+  promptAvailableUpdateDialog,
+} from '../../lib/services/appUpdateService';
+import {useAppUpdateStore} from '../../lib/zustand/appUpdateStore';
 import {useRemoteStore} from '../../lib/remote/remoteStore';
-
-const deletePartialFile = async (filePath: string) => {
-  try {
-    if (await RNFS.exists(filePath)) {
-      await RNFS.unlink(filePath);
-    }
-  } catch {}
-};
-
-const downloadUpdate = async (url: string, name: string) => {
-  let currentDialog: GlobalAppDialog | undefined;
-  let cancelDownload: (() => void) | undefined;
-
-  const show = (dialog: GlobalAppDialog) => {
-    if (currentDialog && useAppDialogStore.getState().dialog !== currentDialog) {
-      return;
-    }
-    currentDialog = dialog;
-    showAppDialog(dialog);
-  };
-
-  const updateId = `update-${Date.now()}`;
-  const filePath = `${RNFS.CachesDirectoryPath}/${updateId}-${name}`;
-  const showInstall = (allowed: boolean, error?: string) => {
-    let opening = false;
-    show({
-      title: 'Update downloaded',
-      message: error ?? (allowed
-        ? 'The update is ready to install.'
-        : 'Allow AAK Stream to install unknown apps in Android settings, then return here to install the update.'),
-      actions: [
-        {label: 'Close'},
-        {
-          label: allowed ? 'Install' : 'Allow permission',
-          variant: 'primary',
-          dismissOnPress: false,
-          onPress: async () => {
-            if (opening || useAppDialogStore.getState().dialog !== currentDialog) {
-              return;
-            }
-            opening = true;
-            show({
-              title: 'Update downloaded',
-              message: allowed ? 'Opening installer…' : 'Opening Android settings…',
-              actions: [{label: 'Close'}],
-            });
-            try {
-              const hasPermission = await notificationService.hasUnknownAppSourcesPermission();
-              if (useAppDialogStore.getState().dialog !== currentDialog) {
-                return;
-              }
-              if (allowed && hasPermission) {
-                await notificationService.launchApkInstaller(filePath);
-                showInstall(true);
-              } else {
-                showInstall(hasPermission || (!allowed &&
-                  await notificationService.requestUnknownAppSourcesPermission()));
-              }
-            } catch (error) {
-              console.warn('[update] Install action failed:', error);
-              showInstall(allowed, allowed
-                ? 'Could not open the installer. Try again.'
-                : 'Could not open Android settings. Try again.');
-            }
-          },
-        },
-      ],
-    });
-  };
-
-  let expectedSize = 0;
-  let cancelled = false;
-  let notificationsAllowed = false;
-  let lastNotificationAt = 0;
-  let progressNotifications = Promise.resolve();
-
-  const showProgress = (written: number, total: number) => {
-    if (cancelled) return;
-
-    const progress = total > 0 ? Math.min(written / total, 1) : null;
-    const message = progress === null
-      ? written > 0 ? `${(written / 1048576).toFixed(1)} MB downloaded` : 'Preparing download…'
-      : `${Math.floor(progress * 100)}% downloaded`;
-    show({
-      title: 'Downloading update',
-      message,
-      progress,
-      onDismiss: () => {
-        cancelled = true;
-        cancelDownload?.();
-      },
-      actions: [{label: 'Cancel'}],
-    });
-
-    const now = Date.now();
-    if (!notificationsAllowed || now - lastNotificationAt < 1000) return;
-    lastNotificationAt = now;
-    progressNotifications = progressNotifications
-      .then(() => notificationService.displayUpdateNotification({
-        id: updateId,
-        title: 'Downloading update',
-        body: message,
-        onlyAlertOnce: true,
-        progress: {current: Math.floor((progress ?? 0) * 100), max: 100, indeterminate: progress === null},
-      }))
-      .catch(error => console.warn('[update] Progress notification failed:', error));
-  };
-
-  showProgress(0, 0);
-  try {
-    notificationsAllowed = await notificationService.ensureDownloadPermission().catch(() => false);
-    if (cancelled || useAppDialogStore.getState().dialog !== currentDialog) return;
-    showProgress(0, 0);
-    const {jobId, promise} = RNFS.downloadFile({
-      fromUrl: url,
-      progressInterval: 250,
-      toFile: filePath,
-      begin: res => {
-        expectedSize = res.contentLength;
-        showProgress(0, expectedSize);
-      },
-      progress: res => showProgress(res.bytesWritten, res.contentLength),
-    });
-    cancelDownload = () => {
-      RNFS.stopDownload(jobId);
-    };
-
-    const res = await promise;
-    if (res.statusCode !== 200 || res.bytesWritten <= 0 ||
-        (expectedSize > 0 && res.bytesWritten !== expectedSize)) {
-      throw new Error(`Incomplete APK download (HTTP ${res.statusCode})`);
-    }
-    cancelDownload = undefined;
-    if (cancelled || useAppDialogStore.getState().dialog !== currentDialog) {
-      await deletePartialFile(filePath);
-      return;
-    }
-  } catch (error) {
-    await deletePartialFile(filePath);
-    if (!cancelled) {
-      console.warn('[update] Download failed:', error);
-      show({
-        title: 'Update download failed',
-        message: 'Check your connection and try again.',
-        variant: 'error',
-        actions: [
-          {label: 'Close'},
-          {
-            label: 'Retry',
-            variant: 'primary',
-            dismissOnPress: false,
-            onPress: () => void downloadUpdate(url, name),
-          },
-        ],
-      });
-    }
-    return;
-  } finally {
-    if (notificationsAllowed && lastNotificationAt > 0) {
-      void progressNotifications
-        .then(() => notificationService.cancelNotification(updateId))
-        .catch(error => console.warn('[update] Could not clear progress notification:', error));
-    }
-  }
-
-  if (notificationsAllowed) {
-    void notificationService.displayUpdateNotification({
-      id: 'downloadComplete',
-      title: 'Update downloaded',
-      body: 'Tap to install',
-      data: {filePath, action: 'install'},
-    }).catch(error => console.warn('[update] Completion notification failed:', error));
-  }
-
-  const allowed = await notificationService.hasUnknownAppSourcesPermission().catch(error => {
-    console.warn('[update] Permission check failed:', error);
-    return false;
-  });
-  showInstall(allowed);
-};
+import AppUpdateExperienceCard from '../../components/settings/AppUpdateExperienceCard';
+import {useFloatingTabBarInset} from '../../components/navigation/FloatingTabBarInsetContext';
 
 // handle check for update
 export const checkForUpdate = async (
@@ -220,13 +41,23 @@ export const checkForUpdate = async (
   showToast: boolean = true,
 ) => {
   setUpdateLoading(true);
-  // Standalone AAK Stream builds do not pull upstream Vega APKs automatically.
-  void downloadUpdate;
-  void selectUpdate;
-  if (showToast) {
-    ToastAndroid.show('AAK Stream is up to date', ToastAndroid.SHORT);
+  try {
+    const outcome = await checkForAppUpdate({force: true});
+    if (outcome.status === 'available' && outcome.update) {
+      promptAvailableUpdateDialog(outcome.update);
+    } else if (outcome.status === 'error') {
+      if (showToast) {
+        ToastAndroid.show(
+          outcome.errorMessage || 'Failed to check for updates',
+          ToastAndroid.SHORT,
+        );
+      }
+    } else if (showToast) {
+      ToastAndroid.show('AAK Stream is up to date', ToastAndroid.SHORT);
+    }
+  } finally {
+    setUpdateLoading(false);
   }
-  setUpdateLoading(false);
 };
 
 const updateChannels = [
@@ -237,6 +68,8 @@ const updateChannels = [
 const About = ({navigation}: any) => {
   const isPlayStore = Boolean(Constants.expoConfig?.extra?.isPlayStore);
   const colors = useM3Colors();
+  const {glass} = getThemeFromColors(colors);
+  const floatingTabBarInset = useFloatingTabBarInset();
   const backRef = useRef<View>(null);
   const autoDownloadRef = useRef<View>(null);
   const [backHandle, setBackHandle] = useState<number | null>(null);
@@ -255,6 +88,9 @@ const About = ({navigation}: any) => {
   );
   const [exportingLogs, setExportingLogs] = useState(false);
   const [clearingLogs, setClearingLogs] = useState(false);
+  const updateStatus = useAppUpdateStore(state => state.status);
+  const availableUpdate = useAppUpdateStore(state => state.availableUpdate);
+  const updateErrorMessage = useAppUpdateStore(state => state.errorMessage);
 
   const handleClearLogs = async () => {
     setClearingLogs(true);
@@ -312,8 +148,11 @@ const About = ({navigation}: any) => {
       <SettingsSearchScrollView
         focusable={false}
         accessible={false}
-        style={{flex: 1, backgroundColor: colors.background}}
-        contentContainerStyle={{padding: 20, paddingBottom: 40}}
+        style={{flex: 1, backgroundColor: 'transparent'}}
+        contentContainerStyle={{
+          padding: 20,
+          paddingBottom: 40 + floatingTabBarInset,
+        }}
         showsVerticalScrollIndicator={false}>
         <View className="mb-7">
           <View style={{flexDirection: 'row', alignItems: 'center', marginBottom: 12}}>
@@ -354,18 +193,18 @@ const About = ({navigation}: any) => {
           style={{
             alignItems: 'center',
             backgroundColor: colors.surfaceContainerLow,
-            borderColor: AAK_GLASS.border,
+            borderColor: glass.border,
             borderRadius: 24,
             borderWidth: 1,
-            marginBottom: 24,
+            marginBottom: 16,
             paddingHorizontal: 20,
-            paddingVertical: 22,
+            paddingVertical: 20,
           }}>
           <AakBrandMark size="lg" showWordmark />
           <View
             style={{
-              backgroundColor: AAK_GLASS.pillFill,
-              borderColor: AAK_GLASS.border,
+              backgroundColor: glass.pillFill,
+              borderColor: glass.border,
               borderRadius: 999,
               borderWidth: 1,
               marginTop: 12,
@@ -379,6 +218,17 @@ const About = ({navigation}: any) => {
             </AppText>
           </View>
         </View>
+
+        {!isPlayStore && (
+          <AppUpdateExperienceCard
+            updateChannel={updateChannel}
+            autoDownloadEnabled={autoDownload}
+            onSelectChannel={channel => {
+              setUpdateChannel(channel);
+              void handleUpdateChannelChange(channel).catch(() => {});
+            }}
+          />
+        )}
 
         <SettingsSection title="App">
           <SettingsRow
@@ -418,11 +268,23 @@ const About = ({navigation}: any) => {
               />
               <SettingsRow
                 title="Check for updates"
-                description="Compare this build with the latest release"
+                description={
+                  updateStatus === 'available' && availableUpdate
+                    ? `Update available: v${availableUpdate.version} · Tap to view changelog`
+                    : updateStatus === 'ready_to_install' && availableUpdate
+                      ? `Verified v${availableUpdate.version} ready to install`
+                      : updateStatus === 'error' && updateErrorMessage
+                        ? updateErrorMessage
+                        : updateStatus === 'up_to_date'
+                          ? `AAK Stream v${Application.nativeApplicationVersion || ''} is up to date`
+                          : 'Compare this build with the latest GitHub release'
+                }
                 icon="update"
                 divider={false}
                 trailing={
-                  updateLoading ? <LoadingIndicator size={14} /> : undefined
+                  updateLoading || updateStatus === 'checking' ? (
+                    <LoadingIndicator size={14} />
+                  ) : undefined
                 }
                 onPress={
                   updateLoading
@@ -472,9 +334,9 @@ const About = ({navigation}: any) => {
           selected={updateChannel}
           onDismiss={() => setChannelChooserOpen(false)}
           onSelect={channel => {
-            settingsStorage.setUpdateChannel(channel);
             setUpdateChannel(channel);
             setChannelChooserOpen(false);
+            void handleUpdateChannelChange(channel).catch(() => {});
           }}
         />
       )}

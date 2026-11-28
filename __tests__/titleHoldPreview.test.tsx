@@ -160,6 +160,7 @@ jest.mock('react-native-video', () => ({
   ResizeMode: {CONTAIN: 'contain'},
   ViewType: {TEXTURE: 0, SURFACE: 1},
 }));
+jest.mock('../src/components/RichTitlePreviewModal', () => 'RichTitlePreviewModal');
 
 jest.mock('../src/lib/zustand/contentStore', () => ({
   __esModule: true,
@@ -414,16 +415,24 @@ describe('Slider and TitlePreviewHost interactions', () => {
     act(() => tree.unmount());
   });
 
-  it('ignores cards without a preview and when preview is disabled', () => {
+  it('opens quick info trailer preview when direct preview is absent and ignores hold when preview is disabled', () => {
     let tree!: renderer.ReactTestRenderer;
     act(() => {
       tree = renderSliderWithHost(true);
     });
 
     const cards = tree.root.findAllByType(TouchableOpacity);
-    expect(cards[2].props.onLongPress).toBeUndefined();
-    expect(useTitlePreviewStore.getState().activePreview).toBeUndefined();
-    expect(mockHapticTrigger).not.toHaveBeenCalled();
+    expect(cards[2].props.onLongPress).toBeDefined();
+    act(() => {
+      cards[2].props.onLongPress();
+    });
+    expect(useTitlePreviewStore.getState().activePreview?.richTitle?.title).toBe(
+      'No Preview Show',
+    );
+    expect(mockHapticTrigger).toHaveBeenCalledTimes(1);
+    act(() => {
+      useTitlePreviewStore.getState().dismissPreview();
+    });
 
     act(() => {
       useNavigationPreferencesStore.setState({holdPreviewEnabled: false});

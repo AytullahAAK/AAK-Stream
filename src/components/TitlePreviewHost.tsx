@@ -15,11 +15,12 @@ import useTitlePreviewStore, {
   type ActiveTitlePreview,
 } from '../lib/zustand/titlePreviewStore';
 import {TVFocusable} from './tv';
+import RichTitlePreviewModal from './RichTitlePreviewModal';
 
 const DEFAULT_PREVIEW_ASPECT_RATIO = 16 / 9;
 
 function TitlePreviewOverlay({
-  activePreview,
+  activePreview: activePreviewRaw,
   onDismiss,
 }: {
   activePreview: ActiveTitlePreview;
@@ -59,21 +60,25 @@ function TitlePreviewOverlay({
     };
   }, [onDismiss]);
 
+  const activePreview = activePreviewRaw?.preview;
+  if (!activePreview) {
+    return null;
+  }
   const effectiveMediaType = useGifFallback
     ? 'gif'
-    : activePreview.preview.mediaType;
+    : activePreview.mediaType;
   const maxStageHeight = Math.max(180, Math.round(windowHeight * 0.52));
 
   const handleOpen = useCallback(() => {
-    const openDetails = activePreview.onOpenDetails;
+    const openDetails = activePreviewRaw.onOpenDetails;
     onDismiss();
     openDetails?.();
-  }, [activePreview.onOpenDetails, onDismiss]);
+  }, [activePreviewRaw.onOpenDetails, onDismiss]);
 
   return (
     <View
-      pointerEvents={activePreview.dismissOnRelease ? 'none' : 'auto'}
-      accessibilityViewIsModal={!activePreview.dismissOnRelease}
+      pointerEvents={activePreviewRaw.dismissOnRelease ? 'none' : 'auto'}
+      accessibilityViewIsModal={!activePreviewRaw.dismissOnRelease}
       style={[
         StyleSheet.absoluteFill,
         {
@@ -84,7 +89,7 @@ function TitlePreviewOverlay({
           backgroundColor: 'rgba(0, 0, 0, 0.72)',
         },
       ]}>
-      {!activePreview.dismissOnRelease ? (
+      {!activePreviewRaw.dismissOnRelease ? (
         <Pressable
           accessibilityLabel="Dismiss preview"
           focusable={false}
@@ -120,8 +125,8 @@ function TitlePreviewOverlay({
           {effectiveMediaType === 'gif' ? (
             <Image
               source={{
-                uri: activePreview.preview.url,
-                headers: activePreview.preview.headers,
+                uri: activePreview.url,
+                headers: activePreview.headers,
               }}
               resizeMode="contain"
               style={StyleSheet.absoluteFill}
@@ -133,8 +138,8 @@ function TitlePreviewOverlay({
             <Video
               ref={videoRef}
               source={{
-                uri: activePreview.preview.url,
-                headers: activePreview.preview.headers,
+                uri: activePreview.url,
+                headers: activePreview.headers,
               }}
               viewType={ViewType.TEXTURE}
               resizeMode={ResizeMode.CONTAIN}
@@ -167,7 +172,7 @@ function TitlePreviewOverlay({
                 if (!isScrubbing.current) setPosition(currentTime);
               }}
               onError={() => {
-                if (!activePreview.preview.explicitType && !useGifFallback) {
+                if (!activePreview.explicitType && !useGifFallback) {
                   setUseGifFallback(true);
                 } else {
                   onDismiss();
@@ -176,7 +181,7 @@ function TitlePreviewOverlay({
             />
           ) : null}
 
-          {!activePreview.dismissOnRelease && activePreview.onOpenDetails ? (
+          {!activePreviewRaw.dismissOnRelease && activePreviewRaw.onOpenDetails ? (
             <TVFocusable
               registerScreenFocus={false}
               accessibilityRole="button"
@@ -188,7 +193,7 @@ function TitlePreviewOverlay({
             />
           ) : null}
 
-          {!activePreview.dismissOnRelease &&
+          {!activePreviewRaw.dismissOnRelease &&
           effectiveMediaType === 'video' &&
           hasAudio ? (
             <TVFocusable
@@ -215,7 +220,7 @@ function TitlePreviewOverlay({
               />
             </TVFocusable>
           ) : null}
-          {!activePreview.dismissOnRelease && effectiveMediaType === 'video' && duration > 0 ? (
+          {!activePreviewRaw.dismissOnRelease && effectiveMediaType === 'video' && duration > 0 ? (
             <View
               accessible
               accessibilityRole="adjustable"
@@ -254,6 +259,16 @@ const TitlePreviewHost = () => {
 
   if (!activePreview) {
     return null;
+  }
+
+  if (activePreview.richTitle) {
+    return (
+      <RichTitlePreviewModal
+        key={activePreview.sessionId}
+        activePreview={activePreview}
+        onDismiss={handleDismiss}
+      />
+    );
   }
 
   return (

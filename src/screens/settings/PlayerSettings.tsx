@@ -54,6 +54,7 @@ export default function PlayerSettings({navigation}: Props) {
   const [ambientSpread, setAmbientSpread] = useState(() => Math.round(settingsStorage.getAmbientSpread() * 100));
   const [ambientResponseMs, setAmbientResponseMs] = useState(() => settingsStorage.getAmbientResponseMs());
   useFocusEffect(useCallback(() => {
+    setControlStyle(settingsStorage.getPlayerControlStyle());
     setAmbientVideo(settingsStorage.isAmbientVideoEnabled());
     setAmbientIntensity(Math.round(settingsStorage.getAmbientIntensity() * 100));
     setAmbientSpread(Math.round(settingsStorage.getAmbientSpread() * 100));
@@ -148,57 +149,99 @@ export default function PlayerSettings({navigation}: Props) {
             <SettingsRow title="Subtitle style" description="Font, colors, background, placement, and more"
               icon="subtitles-outline" divider={false} onPress={() => navigation.navigate('SubTitlesPreferences')} />
           </SettingsSection>
+
+          {Platform.OS === 'android' && (
+            <SettingsSection title="Ambient lighting">
+              <SettingsSwitchRow
+                title="Ambient lighting"
+                description="Soft video colors in the black bars around the picture"
+                value={ambientVideo}
+                divider={ambientVideo}
+                onValueChange={next => {
+                  settingsStorage.setAmbientVideoEnabled(next);
+                  setAmbientVideo(next);
+                }}
+              />
+              {ambientVideo && (
+                <>
+                  <SettingsSliderRow
+                    title="Ambient intensity"
+                    value={ambientIntensity}
+                    min={0}
+                    max={100}
+                    step={5}
+                    valueDisplay={`${ambientIntensity}%`}
+                    widestValue="100%"
+                    onValueChange={setAmbientIntensity}
+                    onValueChangeFinished={value =>
+                      settingsStorage.setAmbientIntensity(value / 100)
+                    }
+                  />
+                  <SettingsSliderRow
+                    title="Ambient spread"
+                    description="Above 100%, the glow retains more color at the screen edges"
+                    value={ambientSpread}
+                    min={10}
+                    max={300}
+                    step={5}
+                    valueDisplay={`${ambientSpread}%`}
+                    widestValue="300%"
+                    onValueChange={setAmbientSpread}
+                    onValueChangeFinished={value =>
+                      settingsStorage.setAmbientSpread(value / 100)
+                    }
+                  />
+                  <SettingsSliderRow
+                    title="Ambient responsiveness"
+                    description="Lower values follow the video faster and use more power. Higher values are smoother and use less power."
+                    value={ambientResponseMs}
+                    min={16}
+                    max={1000}
+                    step={2}
+                    valueDisplay={`${ambientResponseMs} ms`}
+                    widestValue="1000 ms"
+                    divider={false}
+                    onValueChange={setAmbientResponseMs}
+                    onValueChangeFinished={value =>
+                      settingsStorage.setAmbientResponseMs(value)
+                    }
+                  />
+                </>
+              )}
+            </SettingsSection>
+          )}
+
           <SettingsSection title="Control appearance">
-            {getPlayerControlStyleRows({value: controlStyle, color: colors.primary,
-              onChange: next => {settingsStorage.setPlayerControlStyle(next); setControlStyle(next);},
-            }).map((row, index) => <View key={'appearance:' + index} style={{paddingHorizontal: 16, paddingTop: index === 0 ? 16 : 0, paddingBottom: 12}}>{row}</View>)}
+            {getPlayerControlStyleRows({
+              value: controlStyle,
+              color: colors.primary,
+              palette: {
+                text: colors.onSurface,
+                muted: colors.onSurfaceVariant,
+                surface: colors.surfaceContainerHigh,
+                border: colors.outlineVariant,
+                activeText: colors.onPrimary,
+                track: colors.surfaceContainerHighest,
+                thumbInactive: colors.outline,
+              },
+              onChange: next => {
+                settingsStorage.setPlayerControlStyle(next);
+                setControlStyle(next);
+              },
+            }).map((row, index) => (
+              <View
+                key={'appearance:' + index}
+                style={{
+                  paddingHorizontal: 16,
+                  paddingTop: index === 0 ? 16 : 0,
+                  paddingBottom: 14,
+                }}>
+                {row}
+              </View>
+            ))}
           </SettingsSection>
-          <SettingsSection title="Opening videos">
-            {supportsVideoIntents && (
-              <SettingsSwitchRow
-                title="Open videos from other apps"
-                description="Show AAK Stream in Android’s Open with and video sharing options"
-                value={openVideosFromOtherApps}
-                onValueChange={async next => {
-                  if (updatingVideoIntents.current) return;
-                  updatingVideoIntents.current = true;
-                  try {
-                    await setVideoIntentsEnabled(next);
-                    settingsStorage.setOpenVideosFromOtherAppsEnabled(next);
-                    setOpenVideosFromOtherApps(next);
-                  } catch {
-                    ToastAndroid.show('Unable to update video opening support', ToastAndroid.SHORT);
-                  } finally {
-                    updatingVideoIntents.current = false;
-                  }
-                }}
-              />
-            )}
-            {!isTV && (
-              <SettingsSwitchRow
-                title="Ask for local file first"
-                description="Before loading online streams, offer to play a video file from this device"
-                value={askLocalFileFirst}
-                onValueChange={next => {
-                  settingsStorage.setAskLocalFileFirst(next);
-                  setAskLocalFileFirst(next);
-                }}
-              />
-            )}
-            {!isTV && (
-              <SettingsSwitchRow
-                title="Always cast mode"
-                description="Stream directly to TV instead of opening the local phone player"
-                value={alwaysCastMode}
-                divider={false}
-                onValueChange={next => {
-                  settingsStorage.setAlwaysCastMode(next);
-                  setAlwaysCastMode(next);
-                }}
-              />
-            )}
-          </SettingsSection>
-          <SettingsSection title="Playback">
+
+          <SettingsSection title="Playback & fit">
             {!isTV && (
               <SettingsSwitchRow
                 title="Auto-rotate"
@@ -240,67 +283,18 @@ export default function PlayerSettings({navigation}: Props) {
                 />
               </View>
             </View>
-            <SettingsSliderRow title="Playback speed" value={playbackSpeed}
-              min={PLAYBACK_SPEED_MIN} max={PLAYBACK_SPEED_MAX} step={PLAYBACK_SPEED_STEP}
-              valueDisplay={`${playbackSpeed.toFixed(2)}x`} widestValue="2.00x"
-              onValueChange={setPlaybackSpeed}
-              onValueChangeFinished={speed => settingsStorage.setPlaybackSpeed(speed)} />
-            {Platform.OS === 'android' && <>
-            <SettingsSwitchRow title="Ambient lighting" description="Soft video colors in the black bars around the picture"
-              value={ambientVideo} onValueChange={next => {settingsStorage.setAmbientVideoEnabled(next); setAmbientVideo(next);}} />
-            {ambientVideo && <>
-              <SettingsSliderRow title="Ambient intensity" value={ambientIntensity} min={0} max={100} step={5}
-                valueDisplay={`${ambientIntensity}%`} widestValue="100%" onValueChange={setAmbientIntensity}
-                onValueChangeFinished={value => settingsStorage.setAmbientIntensity(value / 100)} />
-              <SettingsSliderRow title="Ambient spread" description="Above 100%, the glow retains more color at the screen edges"
-                value={ambientSpread} min={10} max={300} step={5}
-                valueDisplay={`${ambientSpread}%`} widestValue="300%" onValueChange={setAmbientSpread}
-                onValueChangeFinished={value => settingsStorage.setAmbientSpread(value / 100)} />
-              <SettingsSliderRow title="Ambient responsiveness"
-                description="Lower values follow the video faster and use more power. Higher values are smoother and use less power."
-                value={ambientResponseMs} min={16} max={1000} step={2}
-                valueDisplay={`${ambientResponseMs} ms`} widestValue="1000 ms" onValueChange={setAmbientResponseMs}
-                onValueChangeFinished={value => settingsStorage.setAmbientResponseMs(value)} />
-            </>}
-            </>}
-
-            <SettingsSwitchRow
-              title="External player"
-              description="Open streams in your preferred video app"
-              value={OpenExternalPlayer}
-              onValueChange={next => {
-                settingsStorage.setBool('useExternalPlayer', next);
-                setOpenExternalPlayer(next);
-              }}
-            />
-            <ExternalAppPreference kind="player" />
-            <SettingsSwitchRow
-              title="Notification media controls"
-              value={showMediaControls}
-              onValueChange={next => {
-                settingsStorage.setShowMediaControls(next);
-                setShowMediaControls(next);
-              }}
-            />
-            <SettingsSwitchRow
-              title="Hide seek buttons"
-              value={hideSeekButtons}
-              onValueChange={next => {
-                settingsStorage.setHideSeekButtons(next);
-                setHideSeekButtons(next);
-              }}
-            />
             <SettingsSliderRow
-              title="Seek interval"
-              description="Used by double tap, seek buttons and the TV remote"
-              value={SEEK_INTERVAL_OPTIONS.indexOf(seekInterval as typeof SEEK_INTERVAL_OPTIONS[number])}
-              min={0}
-              max={SEEK_INTERVAL_OPTIONS.length - 1}
-              step={1}
-              valueDisplay={`${seekInterval} seconds`}
-              widestValue="90 seconds"
-              onValueChange={index => setSeekInterval(SEEK_INTERVAL_OPTIONS[index])}
-              onValueChangeFinished={index => settingsStorage.setSeekInterval(SEEK_INTERVAL_OPTIONS[index])}
+              title="Playback speed"
+              value={playbackSpeed}
+              min={PLAYBACK_SPEED_MIN}
+              max={PLAYBACK_SPEED_MAX}
+              step={PLAYBACK_SPEED_STEP}
+              valueDisplay={`${playbackSpeed.toFixed(2)}x`}
+              widestValue="2.00x"
+              onValueChange={setPlaybackSpeed}
+              onValueChangeFinished={speed =>
+                settingsStorage.setPlaybackSpeed(speed)
+              }
             />
             <SettingsSwitchRow
               title="Auto play next episode"
@@ -309,6 +303,44 @@ export default function PlayerSettings({navigation}: Props) {
               onValueChange={next => {
                 settingsStorage.setAutoPlayNextEpisode(next);
                 setAutoPlayNextEpisode(next);
+              }}
+            />
+            <SettingsSwitchRow
+              title="Notification media controls"
+              value={showMediaControls}
+              divider={false}
+              onValueChange={next => {
+                settingsStorage.setShowMediaControls(next);
+                setShowMediaControls(next);
+              }}
+            />
+          </SettingsSection>
+
+          <SettingsSection title="Controls & gestures">
+            <SettingsSliderRow
+              title="Seek interval"
+              description="Used by double tap, seek buttons and the TV remote"
+              value={SEEK_INTERVAL_OPTIONS.indexOf(
+                seekInterval as (typeof SEEK_INTERVAL_OPTIONS)[number],
+              )}
+              min={0}
+              max={SEEK_INTERVAL_OPTIONS.length - 1}
+              step={1}
+              valueDisplay={`${seekInterval} seconds`}
+              widestValue="90 seconds"
+              onValueChange={index =>
+                setSeekInterval(SEEK_INTERVAL_OPTIONS[index])
+              }
+              onValueChangeFinished={index =>
+                settingsStorage.setSeekInterval(SEEK_INTERVAL_OPTIONS[index])
+              }
+            />
+            <SettingsSwitchRow
+              title="Hide seek buttons"
+              value={hideSeekButtons}
+              onValueChange={next => {
+                settingsStorage.setHideSeekButtons(next);
+                setHideSeekButtons(next);
               }}
             />
             <SettingsSwitchRow
@@ -333,11 +365,70 @@ export default function PlayerSettings({navigation}: Props) {
               title="Volume boost"
               description="Allow volume up to 200% in the built-in Android player"
               value={enableVolumeBoost}
+              divider={false}
               onValueChange={next => {
                 settingsStorage.setVolumeBoostEnabled(next);
                 setEnableVolumeBoost(next);
               }}
             />
+          </SettingsSection>
+
+          <SettingsSection title="Opening & external players">
+            {supportsVideoIntents && (
+              <SettingsSwitchRow
+                title="Open videos from other apps"
+                description="Show AAK Stream in Android’s Open with and video sharing options"
+                value={openVideosFromOtherApps}
+                onValueChange={async next => {
+                  if (updatingVideoIntents.current) return;
+                  updatingVideoIntents.current = true;
+                  try {
+                    await setVideoIntentsEnabled(next);
+                    settingsStorage.setOpenVideosFromOtherAppsEnabled(next);
+                    setOpenVideosFromOtherApps(next);
+                  } catch {
+                    ToastAndroid.show(
+                      'Unable to update video opening support',
+                      ToastAndroid.SHORT,
+                    );
+                  } finally {
+                    updatingVideoIntents.current = false;
+                  }
+                }}
+              />
+            )}
+            {!isTV && (
+              <SettingsSwitchRow
+                title="Ask for local file first"
+                description="Before loading online streams, offer to play a video file from this device"
+                value={askLocalFileFirst}
+                onValueChange={next => {
+                  settingsStorage.setAskLocalFileFirst(next);
+                  setAskLocalFileFirst(next);
+                }}
+              />
+            )}
+            {!isTV && (
+              <SettingsSwitchRow
+                title="Always cast mode"
+                description="Stream directly to TV instead of opening the local phone player"
+                value={alwaysCastMode}
+                onValueChange={next => {
+                  settingsStorage.setAlwaysCastMode(next);
+                  setAlwaysCastMode(next);
+                }}
+              />
+            )}
+            <SettingsSwitchRow
+              title="External player"
+              description="Open streams in your preferred video app"
+              value={OpenExternalPlayer}
+              onValueChange={next => {
+                settingsStorage.setBool('useExternalPlayer', next);
+                setOpenExternalPlayer(next);
+              }}
+            />
+            <ExternalAppPreference kind="player" />
             <SettingsSwitchRow
               title="Download full torrent"
               description={

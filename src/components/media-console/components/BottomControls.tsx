@@ -1,11 +1,11 @@
 import type {PlaybackTimeline} from '../../../lib/player/liveTimeline';
 import React, {Dispatch, SetStateAction} from 'react';
 import {
-  // ImageBackground,
-  SafeAreaView,
   StyleSheet,
+  View,
   GestureResponderHandlers,
 } from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {NullControl} from './NullControl';
 import {Seekbar} from './Seekbar';
 import type {VideoAnimations} from '../types';
@@ -43,6 +43,7 @@ interface BottomControlsProps {
   seekThumbnailLoading: boolean;
   seekSnapPosition: number | null;
   skips?: SkipInterval[];
+  portrait?: boolean;
 }
 
 export const BottomControls = ({
@@ -71,6 +72,7 @@ export const BottomControls = ({
   seekThumbnailLoading,
   seekSnapPosition,
   skips,
+  portrait = false,
 }: BottomControlsProps) => {
   const seekbarControl = disableSeekbar ? (
     <NullControl />
@@ -101,6 +103,9 @@ export const BottomControls = ({
     />
   );
 
+  const insets = useSafeAreaInsets();
+  const horizontalInset = Math.max(0, insets.left, insets.right);
+  const bottomInset = portrait ? Math.max(0, insets.bottom) : 0;
   return (
     <AnimatedView
       pointerEvents={showControls ? 'box-none' : 'none'}
@@ -108,10 +113,15 @@ export const BottomControls = ({
         _styles.bottom,
         animations.controlsOpacity,
         animations.bottomControl,
+        bottomInset > 0 && {paddingBottom: bottomInset},
       ]}>
-      <SafeAreaView style={styles.seekBarContainer}>
+      <View
+        style={[
+          styles.seekBarContainer,
+          horizontalInset > 0 && {paddingHorizontal: horizontalInset},
+        ]}>
         {seekbarControl}
-      </SafeAreaView>
+      </View>
     </AnimatedView>
   );
 };

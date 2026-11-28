@@ -1,14 +1,12 @@
-import React, {useCallback, useState} from 'react';
+import React, {useCallback, useRef, useState} from 'react';
 import {
   BackHandler,
-  DevSettings,
   ToastAndroid,
   View,
 } from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import {useFocusEffect} from '@react-navigation/native';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
-import * as Updates from 'expo-updates';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import type {SettingsStackParamList} from '../../App';
 import BackupExportDialog from '../../components/BackupExportDialog';
@@ -18,6 +16,7 @@ import SettingsPage from '../../components/ui/SettingsPage';
 import SettingsRow from '../../components/ui/SettingsRow';
 import SettingsSection from '../../components/ui/SettingsSection';
 import SettingsSwitchRow from '../../components/ui/SettingsSwitchRow';
+import {restartAppWithStorageTransition} from '../../lib/appRestart';
 import {exportBackup, pickBackup, restoreBackup, type BackupSelection} from '../../lib/backup';
 import {clearAppCache} from '../../lib/clearAppCache';
 import {clearWebViewData} from '../../lib/clearWebViewData';
@@ -39,6 +38,7 @@ export default function DataManagement({navigation}: Props) {
   const colors = useM3Colors();
   const [backupOptionsVisible, setBackupOptionsVisible] = useState(false);
   const [syncEnabled, setSyncEnabled] = useState(() => settingsStorage.isSyncEnabled());
+  const restartingRef = useRef(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -121,18 +121,23 @@ export default function DataManagement({navigation}: Props) {
     });
   }, []);
 
-  const reloadApp = useCallback(async (reason: string) => {
-    if (Updates.isEnabled) {
-      await Updates.reloadAsync();
-      return;
-    }
-    DevSettings.reload(reason);
-  }, []);
-
   const eraseAllLocalData = useCallback(async () => {
-    clearAllMMKVStorage();
-    await reloadApp('All MMKV storage erased');
-  }, [reloadApp]);
+    if (restartingRef.current) return;
+    restartingRef.current = true;
+    try {
+      await restartAppWithStorageTransition({
+        mode: 'erase',
+        reason: 'All MMKV storage erased',
+        commitStorageChange: () => {
+          clearAllMMKVStorage();
+        },
+      });
+    } catch (error) {
+      restartingRef.current = false;
+      console.error('Failed to restart after erasing local data:', error);
+      ToastAndroid.show('Data erased, please reopen AAK Stream', ToastAndroid.LONG);
+    }
+  }, []);
 
   const confirmEraseAllLocalData = useCallback(() => {
     showAppDialog({
@@ -185,8 +190,21 @@ export default function DataManagement({navigation}: Props) {
             label: 'Restore',
             variant: 'primary',
             onPress: async () => {
-              restoreBackup(backup);
-              await reloadApp('Backup restored');
+              if (restartingRef.current) return;
+              restartingRef.current = true;
+              try {
+                await restartAppWithStorageTransition({
+                  mode: 'restore',
+                  reason: 'Backup restored',
+                  commitStorageChange: () => {
+                    restoreBackup(backup);
+                  },
+                });
+              } catch (error) {
+                restartingRef.current = false;
+                console.error('Failed to restart after restoring backup:', error);
+                ToastAndroid.show('Backup restored, please reopen AAK Stream', ToastAndroid.LONG);
+              }
             },
           },
         ],
@@ -200,7 +218,7 @@ export default function DataManagement({navigation}: Props) {
         actions: [{label: 'OK'}],
       });
     }
-  }, [reloadApp]);
+  }, []);
 
   return (
     <TVFocusGuide

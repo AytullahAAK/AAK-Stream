@@ -13,7 +13,7 @@ import {settingsStorage} from '../lib/storage';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import {RootStackParamList} from '../App';
 import {useM3Colors} from '../theme/M3PaletteContext';
-import {AAK_GLASS, AAK_SURFACES} from '../theme/tokens';
+import {getThemeFromColors} from '../theme/tokens';
 import AakBrandMark from './AakBrandMark';
 import AppText from './ui/Text';
 import * as DocumentPicker from 'expo-document-picker';
@@ -23,6 +23,7 @@ import {isTV} from '../lib/tv/constants';
 const Tutorial = () => {
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const colors = useM3Colors();
+  const {isDark, glass} = getThemeFromColors(colors);
   const {provider: currentProvider, installedProviders} = useContentStore(
     state => state,
   );
@@ -67,14 +68,14 @@ const Tutorial = () => {
   // Handle status bar color
   useFocusEffect(
     React.useCallback(() => {
-      StatusBar.setBackgroundColor(AAK_SURFACES.canvas);
-      StatusBar.setBarStyle('light-content');
+      StatusBar.setBackgroundColor(colors.background);
+      StatusBar.setBarStyle(isDark ? 'light-content' : 'dark-content');
 
       return () => {
-        StatusBar.setBackgroundColor(AAK_SURFACES.canvas);
-        StatusBar.setBarStyle('light-content');
+        StatusBar.setBackgroundColor(colors.background);
+        StatusBar.setBarStyle(isDark ? 'light-content' : 'dark-content');
       };
-    }, []),
+    }, [colors.background, isDark]),
   );
 
   const handleGoToExtensions = () => {
@@ -132,7 +133,7 @@ const Tutorial = () => {
         flex: 1,
         width: '100%',
         height: '100%',
-        backgroundColor: colors.background || AAK_SURFACES.canvas,
+        backgroundColor: colors.background,
         justifyContent: 'center',
         alignItems: 'center',
         paddingHorizontal: 24,
@@ -148,7 +149,7 @@ const Tutorial = () => {
           alignItems: 'center',
           backgroundColor: colors.surfaceContainerLow,
           borderWidth: 1,
-          borderColor: AAK_GLASS.border,
+          borderColor: glass.border,
         }}>
         <View style={{marginBottom: 18}}>
           <AakBrandMark size="xl" showWordmark={false} />
@@ -158,9 +159,9 @@ const Tutorial = () => {
             paddingHorizontal: 12,
             paddingVertical: 4,
             borderRadius: 999,
-            backgroundColor: AAK_GLASS.pillFill,
+            backgroundColor: glass.pillFill,
             borderWidth: 1,
-            borderColor: AAK_GLASS.border,
+            borderColor: glass.border,
             marginBottom: 14,
           }}>
           <AppText

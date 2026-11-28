@@ -74,7 +74,11 @@ it('shows only icons on top and preserves status labels on the bottom', () => {
   ).toHaveLength(0);
   act(() =>
     tree.update(
-      <PlayerControlBar {...props} ids={[...props.ids]} />,
+      <PlayerControlBar
+        {...props}
+        ids={[...props.ids]}
+        appearance={{...defaultPlayerControlStyle(), labels: 'short'}}
+      />,
     ),
   );
   expect(

@@ -93,6 +93,17 @@ export interface VideoPlayerProps extends ReactVideoProps {
   controlAppearance?: PlayerControlStyle;
   ambientVideoSize?: {width: number; height: number} | null;
   ambientDisabled?: boolean;
+  ambientConfig?: {
+    enabled: boolean;
+    intensity: number;
+    spread: number;
+    responseMs: number;
+  };
+  portrait?: boolean;
+  hasPreviousEpisode?: boolean;
+  hasNextEpisode?: boolean;
+  onPreviousEpisode?: () => void;
+  onNextEpisode?: () => void;
   nativeVideoViewRef?: RefObject<View | null>;
   seekbarScale?: number;
   /** Temporarily freeze playback without changing the user's pause state. */

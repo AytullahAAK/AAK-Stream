@@ -4,6 +4,7 @@ export {
   mainStorage,
   cacheStorage,
   clearAllMMKVStorage,
+  setStorageWritesFrozen,
   createZustandStorage,
 } from './StorageService';
 
@@ -21,7 +22,7 @@ export {
   PLAYBACK_SPEED_STEP,
   PLAYER_RESIZE_MODES,
 } from './SettingsStorage';
-export type {SettingsKeys, PlayerResizeMode} from './SettingsStorage';
+export type {SettingsKeys, PlayerResizeMode, ThemeMode} from './SettingsStorage';
 
 // Export WatchListStorage
 export {

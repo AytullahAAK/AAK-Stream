@@ -1,7 +1,7 @@
 import {useEffect, useMemo, useState} from 'react';
 import {extractImageAccent, getCachedImageAccent} from '../imageAccent';
 import {settingsStorage} from '../storage';
-import {useM3Colors} from '../../theme/M3PaletteContext';
+import {useM3Colors, useM3HostTheme} from '../../theme/M3PaletteContext';
 import {buildDetailPalette} from '../../theme/detailPalette';
 import type {MaterialColors} from '../../theme/colors';
 
@@ -12,6 +12,7 @@ import type {MaterialColors} from '../../theme/colors';
  */
 export const useDetailPalette = (accentImage?: string): MaterialColors => {
   const colors = useM3Colors();
+  const hostTheme = useM3HostTheme();
   const dynamicEnabled = settingsStorage.isDynamicInfoAccentEnabled();
   const cacheKey = accentImage ? `detail-bg-accent-v1:${accentImage}` : '';
   const [imageAccent, setImageAccent] = useState<string | undefined>(() =>
@@ -38,7 +39,10 @@ export const useDetailPalette = (accentImage?: string): MaterialColors => {
   }, [accentImage, cacheKey, dynamicEnabled]);
 
   return useMemo(
-    () => (imageAccent ? buildDetailPalette(colors, imageAccent) : colors),
-    [colors, imageAccent],
+    () =>
+      imageAccent
+        ? buildDetailPalette(colors, imageAccent, hostTheme.colorScheme)
+        : colors,
+    [colors, hostTheme.colorScheme, imageAccent],
   );
 };

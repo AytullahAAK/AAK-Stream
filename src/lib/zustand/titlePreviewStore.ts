@@ -1,9 +1,17 @@
 import {create} from 'zustand';
 import type {ResolvedPostPreview} from '../providers/postPreview';
 
+export interface QuickInfoPreviewPayload {
+  title: string;
+  link: string;
+  poster?: string;
+  providerValue?: string;
+}
+
 export interface ActiveTitlePreview {
   sessionId: number;
-  preview: ResolvedPostPreview;
+  preview?: ResolvedPostPreview;
+  richTitle?: QuickInfoPreviewPayload;
   dismissOnRelease: boolean;
   onOpenDetails?: () => void;
 }

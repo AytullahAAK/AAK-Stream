@@ -54,14 +54,14 @@ export default function HdrBadge({videoView, source, suspended, scale, backgroun
   // Dolby's symbol and lettering need comparable height, not the same width.
   const iconHeight = status ? status.type === 'Dolby Vision'
     ? 16 * scale : (32 * scale) / hdrIconWidth(status.type, 1) : 0;
-  const buttonWidth = status ? Math.max(56 * scale, hdrIconWidth(status.type, iconHeight) + 32) : 0;
-  const width = status ? buttonWidth + 20 * scale : 0;
+  const buttonWidth = status ? Math.max(56 * scale, hdrIconWidth(status.type, iconHeight) + 16 * scale) : 0;
+  const width = status ? buttonWidth + 12 * scale : 0;
   useEffect(() => {
     onWidthChange?.(width);
     return () => onWidthChange?.(0);
   }, [width, onWidthChange]);
   return <>
-    {status && <View style={{justifyContent: 'center', marginRight: 20 * scale,
+    {status && <View style={{justifyContent: 'center', marginRight: 12 * scale,
       backgroundColor: `rgba(0,0,0,${backgroundOpacity})`, borderRadius: 20 * scale}}>
       <TVFocusable registerScreenFocus={false} accessibilityRole="button" accessibilityLabel="HDR playback details"
         onPress={() => {onInteract(); setDetails(status);}}
@@ -74,7 +74,7 @@ export default function HdrBadge({videoView, source, suspended, scale, backgroun
       onRequestClose={() => {setDetails(null); onInteract();}}>
       <View style={{flex: 1, backgroundColor: '#000a', justifyContent: 'center', alignItems: 'center', padding: 20}}>
         <TVFocusGuide trapFocusUp trapFocusDown trapFocusLeft trapFocusRight
-          style={{width: '100%', maxWidth: 440, padding: 20, borderRadius: 20, backgroundColor: '#171717'}}>
+          style={{width: '100%', maxWidth: 440, padding: 22, borderRadius: 24, backgroundColor: 'rgba(15, 19, 28, 0.94)', borderWidth: 1, borderColor: 'rgba(244,242,237,0.16)'}}>
           <Text style={{color: '#eee', fontSize: 19, fontWeight: '700', marginBottom: 12}}>HDR playback</Text>
           {[
             ['Format', details.type], ['Resolution', details.resolution], ['Codec', details.codec],

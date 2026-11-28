@@ -5,9 +5,17 @@ import {
   beginUIInteraction,
   endUIInteraction,
 } from '../../lib/performance/idleWork';
-import {RefreshControl, ScrollView, View, Modal, Pressable} from 'react-native';
+import {
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import {BlurTargetView} from 'expo-blur';
 import {FlashList} from '@shopify/flash-list';
 import Slider from '../../components/Slider';
+import {resolveSectionPresentation} from '../../lib/home/sectionPresentation';
 import {useBrowsingProvider, useVisibleInstalledProviders} from '../../lib/hooks/useVisibleProviders';
 import useTitlePreviewStore from '../../lib/zustand/titlePreviewStore';
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
@@ -22,10 +30,11 @@ import {
   getRandomHeroPosts,
   clearHeroCache,
 } from '../../lib/hooks/useHomePageData';
-import ProviderDrawer from '../../components/ProviderDrawer';
+import ProviderSourcesPopup from '../../components/ProviderSourcesPopup';
+import type {AccountPopupRoute} from '../../components/AccountPopup';
+import BackToTopButton from '../../components/BackToTopButton';
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {HomeStackParamList} from '../../App';
-import {Drawer} from 'react-native-drawer-layout';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {Post} from '../../lib/providers/types';
 import Tutorial from '../../components/Touturial';
@@ -33,6 +42,7 @@ import {QueryErrorBoundary} from '../../components/ErrorBoundary';
 import {StatusBar} from 'expo-status-bar';
 import AppText from '../../components/ui/Text';
 import {useM3Colors} from '../../theme/M3PaletteContext';
+import {getThemeFromColors} from '../../theme/tokens';
 import ContinueWatching from '../../components/ContinueWatching';
 import StatusBarScrim from '../../components/ui/StatusBarScrim';
 import {isTV} from '../../lib/tv/constants';
@@ -55,26 +65,41 @@ const EMPTY_POSTS: Post[] = [];
 
 const homeRowKey = (row: HomeRow) => row.key;
 
-// Phones share structural recycling types; TV retains its focus/scroll policy.
+// Phones share recycling pools per section presentation mode; TV retains per-row keys.
 const homeRowType = (row: HomeRow) =>
-  isTV ? row.key : row.isLoading ? 'loading' : 'catalog';
+  isTV
+    ? row.key
+    : row.isLoading
+      ? 'loading'
+      : resolveSectionPresentation({
+          title: row.title,
+          filter: row.filter,
+          posts: row.posts,
+        }).mode;
 
 // TV focus can only move to rows that are mounted. Keep about two rows ahead
 // ready so fast D-pad presses do not run past the rendered content.
 const HOME_DRAW_DISTANCE = isTV ? 800 : 250;
 
-const Home = ({}: Props) => {
+const Home = ({navigation}: Props) => {
   const holdPreviewActive = useTitlePreviewStore(state => state.activePreview?.dismissOnRelease === true);
   const colors = useM3Colors();
+  const {isDark, glass} = getThemeFromColors(colors);
   const floatingTabBarInset = useFloatingTabBarInset();
   const isFocused = useIsFocused();
+  const flashListRef = React.useRef<any>(null);
+  const homeBlurRef = React.useRef<View | null>(null);
+  const BlurHost = BlurTargetView ?? View;
   const [statusBarScrimVisible, setStatusBarScrimVisible] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [isAccountOpen, setIsAccountOpen] = useState(false);
+  const [accountPopupMounted, setAccountPopupMounted] = useState(false);
   // Keep Home controls/hero paused until the closing slide completes.
   const [drawerSceneActive, setDrawerSceneActive] = useState(false);
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const [isAtTop, setIsAtTop] = useState(true);
   const [heroVisible, setHeroVisible] = useState(true);
+  const [showBackToTop, setShowBackToTop] = useState(false);
   const showContinueWatching = useNavigationPreferencesStore(
     state => state.showContinueWatching,
   );
@@ -137,7 +162,15 @@ const Home = ({}: Props) => {
     const offsetY = event.nativeEvent?.contentOffset?.y ?? 0;
     setStatusBarScrimVisible(offsetY > 12);
     setIsAtTop(offsetY <= 0);
-    setHeroVisible(offsetY < 410);
+    setHeroVisible(offsetY < 500);
+    setShowBackToTop(offsetY > 720);
+  }, []);
+
+  const handleBackToTop = useCallback(() => {
+    flashListRef.current?.scrollToOffset?.({
+      offset: 0,
+      animated: true,
+    });
   }, []);
 
   // Heroes are kept per provider, so a refetch does not pick new ones.
@@ -229,7 +262,7 @@ const Home = ({}: Props) => {
   ]), !isTV, isFocused);
   const providerValue = provider?.value;
   const renderRow = useCallback(
-    ({item}: {item: HomeRow}) => (
+    ({item, index}: {item: HomeRow; index: number}) => (
       <Slider
         isLoading={item.isLoading}
         title={item.title}
@@ -237,6 +270,7 @@ const Home = ({}: Props) => {
         filter={item.filter}
         providerValue={providerValue}
         scrollKey={item.key}
+        rowIndex={index}
         error={item.error}
         deferPosts={item.deferPosts}
         enableHoldPreview
@@ -245,18 +279,67 @@ const Home = ({}: Props) => {
     [providerValue],
   );
 
+  const handleJumpToCatalog = useCallback(
+    (index: number, row: HomeRow) => {
+      if (flashListRef.current?.scrollToIndex) {
+        try {
+          flashListRef.current.scrollToIndex({
+            index,
+            animated: true,
+            viewPosition: 0.05,
+          });
+          return;
+        } catch {
+          // Fall back to category screen when target row is not measured yet.
+        }
+      }
+      if (row.filter && row.filter !== 'recent' && navigation?.navigate) {
+        navigation.navigate('ScrollList', {
+          title: row.title,
+          filter: row.filter,
+          providerValue,
+          isSearch: false,
+        });
+      }
+    },
+    [navigation, providerValue],
+  );
+
   const openDrawer = useCallback(() => {
+    setIsAccountOpen(false);
     setDrawerSceneActive(true);
     setIsDrawerOpen(true);
   }, []);
   const closeDrawer = useCallback(() => setIsDrawerOpen(false), []);
-  const acknowledgeNativeClose = useCallback(() => {
-    // The library already animates overlay/gesture closes on the UI thread.
-    // Commit controlled state in finishDrawerTransition, after that slide.
+  const openAccountPopup = useCallback(() => {
+    setIsDrawerOpen(false);
+    setAccountPopupMounted(true);
+    setIsAccountOpen(true);
   }, []);
+  const closeAccountPopup = useCallback(() => setIsAccountOpen(false), []);
+  const navigateFromAccountPopup = useCallback(
+    (route: AccountPopupRoute) => {
+      const parentNav = navigation.getParent?.() as any;
+      if (parentNav?.navigate) {
+        if (route === 'Settings') {
+          parentNav.navigate('SettingsStack');
+        } else {
+          parentNav.navigate('SettingsStack', {screen: route});
+        }
+      }
+    },
+    [navigation],
+  );
   const startDrawerTransition = useCallback(() => beginUIInteraction('home-drawer'), []);
-  const startDrawerGesture = useCallback(() => beginUIInteraction('home-drawer-gesture'), []);
-  const endDrawerGesture = useCallback(() => endUIInteraction('home-drawer-gesture'), []);
+
+  useEffect(() => {
+    if (!isFocused && isDrawerOpen) {
+      setIsDrawerOpen(false);
+    }
+    if (!isFocused && isAccountOpen) {
+      setIsAccountOpen(false);
+    }
+  }, [isFocused, isDrawerOpen, isAccountOpen]);
 
   // Memoized error message - only show if there is no cached data and an error occurred
   const errorComponent = useMemo(() => {
@@ -302,33 +385,12 @@ const Home = ({}: Props) => {
     <QueryErrorBoundary>
       <GestureHandlerRootView style={{flex: 1}}>
         <StatusBarScrim visible={statusBarScrimVisible} />
-        <View className="flex-1 bg-m3-background">
-          <Drawer
-            open={!isTV && isDrawerOpen}
-            onOpen={openDrawer}
-            onClose={acknowledgeNativeClose}
-            onTransitionStart={startDrawerTransition}
-            onTransitionEnd={finishDrawerTransition}
-            onGestureStart={startDrawerGesture}
-            onGestureEnd={endDrawerGesture}
-            onGestureCancel={endDrawerGesture}
-            drawerPosition="left"
-            drawerType="front"
-            drawerStyle={{width: 200, backgroundColor: 'transparent'}}
-            swipeEdgeWidth={disableDrawer ? 0 : 70}
-            swipeEnabled={!disableDrawer && !isTV}
-            renderDrawerContent={() =>
-              !disableDrawer && !isTV ? (
-                <ProviderDrawer
-                  isOpen={isDrawerOpen}
-                  onSelectProvider={selectProvider}
-                  onClose={closeDrawer}
-                />
-              ) : null
-            }>
-            <StatusBar style="light" />
+        <View className="flex-1 bg-transparent">
+          <BlurHost ref={homeBlurRef} style={{flex: 1}}>
+            <StatusBar style={isDark || (isFocused && !statusBarScrimVisible) ? 'light' : 'dark'} />
 
             <FlashList
+              ref={flashListRef}
               scrollEnabled={!holdPreviewActive}
               data={staged.rows}
               onViewableItemsChanged={staged.onViewableItemsChanged}
@@ -344,7 +406,7 @@ const Home = ({}: Props) => {
               onScroll={handleScroll}
               scrollEventThrottle={16}
               showsVerticalScrollIndicator={false}
-              style={{backgroundColor: colors.background}}
+              style={{backgroundColor: 'transparent'}}
               contentContainerStyle={{paddingBottom: isTV ? 120 : 32 + floatingTabBarInset}}
               refreshControl={
                 <RefreshControl
@@ -359,10 +421,71 @@ const Home = ({}: Props) => {
               ListHeaderComponent={
                 <>
                   <HeroOptimized
-                    isDrawerOpen={isTV ? isDrawerOpen : drawerSceneActive}
+                    isDrawerOpen={drawerSceneActive}
+                    isAccountOpen={isAccountOpen}
                     isVisible={heroVisible}
                     onOpenDrawer={openDrawer}
+                    onOpenAccount={openAccountPopup}
                   />
+                  {!isTV && rows.length > 1 ? (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={{
+                        gap: 8,
+                        paddingHorizontal: 20,
+                        paddingTop: 14,
+                        paddingBottom: 2,
+                      }}>
+                      {rows.map((row, idx) => (
+                          <TouchableOpacity
+                            key={row.key}
+                            activeOpacity={0.74}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Jump to ${row.title}`}
+                            onPress={() => handleJumpToCatalog(idx, row)}
+                            style={{
+                              alignItems: 'center',
+                              backgroundColor:
+                                idx === 0
+                                  ? colors.primaryContainer
+                                  : glass.pillFill,
+                              borderColor:
+                                idx === 0
+                                  ? colors.outlineVariant
+                                  : glass.border,
+                              borderRadius: 999,
+                              borderWidth: 1,
+                              flexDirection: 'row',
+                              gap: 6,
+                              paddingHorizontal: 14,
+                              paddingVertical: 7,
+                            }}>
+                            {idx === 0 ? (
+                              <View
+                                style={{
+                                  backgroundColor: colors.primary,
+                                  borderRadius: 3,
+                                  height: 6,
+                                  width: 6,
+                                }}
+                              />
+                            ) : null}
+                            <AppText
+                              role="labelMediumEmphasized"
+                              numberOfLines={1}
+                              style={{
+                                color:
+                                  idx === 0
+                                    ? colors.onPrimaryContainer
+                                    : colors.onSurface,
+                              }}>
+                              {row.title}
+                            </AppText>
+                          </TouchableOpacity>
+                      ))}
+                    </ScrollView>
+                  ) : null}
                   {showContinueWatching && <ContinueWatching />}
                 </>
               }
@@ -373,37 +496,38 @@ const Home = ({}: Props) => {
                 </View>
               }
             />
-          </Drawer>
+          </BlurHost>
 
-          {isTV && isDrawerOpen ? (
-            <Modal
-              transparent
+          <BackToTopButton
+            visible={showBackToTop && !isDrawerOpen && !isAccountOpen}
+            bottomInset={floatingTabBarInset}
+            onPress={handleBackToTop}
+          />
+
+          {!disableDrawer && (
+            <ProviderSourcesPopup
               visible={isDrawerOpen}
-              animationType="fade"
-              statusBarTranslucent
-              onRequestClose={() => setIsDrawerOpen(false)}>
-              <View
-                style={{
-                  flex: 1,
-                  flexDirection: 'row',
-                  backgroundColor: 'rgba(0, 0, 0, 0.72)',
-                }}>
-                <View
-                  style={{
-                    width: 340,
-                    height: '100%',
-                    backgroundColor: colors.surfaceContainerLow,
-                  }}>
-                  <ProviderDrawer onClose={() => setIsDrawerOpen(false)} />
-                </View>
-                <Pressable
-                  style={{flex: 1}}
-                  onPress={() => setIsDrawerOpen(false)}
-                  focusable={false}
+              blurTarget={homeBlurRef}
+              onClose={closeDrawer}
+              onSelectProvider={selectProvider}
+              onTransitionStart={startDrawerTransition}
+              onTransitionEnd={finishDrawerTransition}
+            />
+          )}
+
+          {accountPopupMounted &&
+            (() => {
+              const AccountPopup = require('../../components/AccountPopup').default;
+              return (
+                <AccountPopup
+                  visible={isAccountOpen}
+                  blurTarget={homeBlurRef}
+                  onClose={closeAccountPopup}
+                  onOpenSources={openDrawer}
+                  onNavigate={navigateFromAccountPopup}
                 />
-              </View>
-            </Modal>
-          ) : null}
+              );
+            })()}
         </View>
       </GestureHandlerRootView>
     </QueryErrorBoundary>

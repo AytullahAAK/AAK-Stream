@@ -366,7 +366,7 @@ export default function FollowedShows({navigation}: Props) {
         focusable={false}
         accessible={false}
         searchFallback={activeCustomSchedule ? undefined : scheduleSearchFallback}
-        style={{backgroundColor: colors.background}}
+        style={{backgroundColor: 'transparent'}}
         contentContainerStyle={{
           padding: 20,
           paddingBottom: 40 + floatingTabBarInset,

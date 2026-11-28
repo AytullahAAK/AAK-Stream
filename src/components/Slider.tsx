@@ -1,5 +1,5 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import {useWindowDimensions, View} from 'react-native';
+import {StyleSheet, useWindowDimensions, View} from 'react-native';
 import {FlatList} from 'react-native-gesture-handler';
 import React, {
   memo,
@@ -23,9 +23,14 @@ import {
   resolvePostPreview,
   type ResolvedPostPreview,
 } from '../lib/providers/postPreview';
+import {
+  resolveSectionPresentation,
+  type CardPresentationVariant,
+} from '../lib/home/sectionPresentation';
 import SkeletonLoader from './Skeleton';
 import MediaPosterCard, {parseAspectRatio} from './MediaPosterCard';
 import {useM3Colors} from '../theme/M3PaletteContext';
+import {getThemeFromColors} from '../theme/tokens';
 import {isTV} from '../lib/tv/constants';
 import {TVFocusable, TVFocusGuide} from './tv';
 import {useTVFocusBorderColor} from '../lib/tv/useTVFocusBorderColor';
@@ -33,7 +38,6 @@ import {useTVFocusBorderColor} from '../lib/tv/useTVFocusBorderColor';
 import AppText from './ui/Text';
 import {beginUIInteraction, endUIInteraction} from '../lib/performance/idleWork';
 
-const SKELETON_CARD_SPAN = 136;
 const MAX_SKELETON_CARDS = 20;
 const rowOffsets = new Map<string, number>();
 const saveRowOffset = (key: string, offset: number) => {
@@ -42,37 +46,52 @@ const saveRowOffset = (key: string, offset: number) => {
   if (rowOffsets.size > 120) rowOffsets.delete(rowOffsets.keys().next().value!);
 };
 
-const SliderSeparator = () => <View style={{width: 14}} />;
+const SliderSeparatorDefault = () => <View style={{width: 14}} />;
+const SliderSeparatorCompact = () => <View style={{width: 12}} />;
 
 // One memoized cell per post, so the press handler stays stable and
 // MediaPosterCard skips re-rendering when the list re-renders.
 const SliderPosterItem = memo(
   ({
     item,
+    index,
+    cardVariant,
+    defaultCardWidth,
+    defaultAspectRatio,
+    defaultCardRadius,
+    showRank,
     enableHoldPreview,
     onPressItem,
     onPreviewStart,
     onPreviewRelease,
   }: {
     item: Post;
+    index: number;
+    cardVariant: CardPresentationVariant;
+    defaultCardWidth: number;
+    defaultAspectRatio: number;
+    defaultCardRadius: number;
+    showRank: boolean;
     enableHoldPreview: boolean;
     onPressItem: (item: Post) => void;
-    onPreviewStart: (item: Post, preview: ResolvedPostPreview) => number;
+    onPreviewStart: (item: Post, preview: ResolvedPostPreview | null) => number;
     onPreviewRelease: (sessionId: number) => void;
   }) => {
-    const ratio = parseAspectRatio(item.aspectRatio, 2 / 3);
-    const cardWidth = ratio > 1.2 ? 220 : ratio > 0.85 ? 150 : 124;
+    const ratio = parseAspectRatio(item.aspectRatio, defaultAspectRatio);
+    const cardWidth = ratio > 1.2 ? 232 : ratio > 0.85 ? 152 : defaultCardWidth;
+    const effectiveVariant: CardPresentationVariant =
+      ratio > 1.2 ? 'landscape' : cardVariant;
     const preview = useMemo(
       () => (enableHoldPreview ? resolvePostPreview(item) : null),
       [enableHoldPreview, item],
     );
     const activeSessionIdRef = useRef<number | null>(null);
     const handleLongPress = useCallback(() => {
-      if (!preview) {
+      if (!enableHoldPreview) {
         return;
       }
       activeSessionIdRef.current = onPreviewStart(item, preview);
-    }, [item, onPreviewStart, preview]);
+    }, [enableHoldPreview, item, onPreviewStart, preview]);
     const handleTouchRelease = useCallback(() => {
       const sessionId = activeSessionIdRef.current;
       if (sessionId === null) {
@@ -102,11 +121,13 @@ const SliderPosterItem = memo(
         title={item.title}
         poster={item.image}
         width={cardWidth}
-        aspectRatio={item.aspectRatio}
-        borderRadius={item.borderRadius}
+        aspectRatio={item.aspectRatio ?? ratio}
+        borderRadius={item.borderRadius ?? defaultCardRadius}
         cornerTag={item.cornerTag || item.tag}
+        variant={effectiveVariant}
+        rank={showRank ? index + 1 : undefined}
         onPress={handlePress}
-        onLongPress={preview ? handleLongPress : undefined}
+        onLongPress={enableHoldPreview ? handleLongPress : undefined}
         onTouchRelease={preview ? handleTouchRelease : undefined}
       />
     );
@@ -120,6 +141,7 @@ const Slider = ({
   filter,
   providerValue,
   scrollKey,
+  rowIndex,
   isSearch = false,
   error,
   deferPosts = false,
@@ -131,6 +153,7 @@ const Slider = ({
   filter: string;
   providerValue?: string;
   scrollKey?: string;
+  rowIndex?: number;
   isSearch?: boolean;
   error?: string;
   deferPosts?: boolean;
@@ -145,6 +168,7 @@ const Slider = ({
     enableHoldPreview ? (state?.holdPreviewEnabled ?? true) : false,
   );
   const colors = useM3Colors();
+  const {glass, isDark} = getThemeFromColors(colors);
   const focusBorderColor = useTVFocusBorderColor();
   const navigation =
     useNavigation<NativeStackNavigationProp<HomeStackParamList>>();
@@ -155,10 +179,13 @@ const Slider = ({
   );
   const pendingOffset = useRef<number | undefined>(undefined);
   const interactionKey = `home-row:${scrollKey ?? title}`;
-  React.useEffect(() => () => {
-    endUIInteraction(interactionKey + ":drag");
-    endUIInteraction(interactionKey + ":momentum");
-  }, [interactionKey]);
+  React.useEffect(
+    () => () => {
+      endUIInteraction(interactionKey + ':drag');
+      endUIInteraction(interactionKey + ':momentum');
+    },
+    [interactionKey],
+  );
   useLayoutEffect(() => {
     if (isTV || !scrollKey || isLoading) return;
     setSelected('');
@@ -177,19 +204,39 @@ const Slider = ({
     pendingOffset.current = undefined;
   }, []);
   const uniquePosts = useMemo(() => deduplicatePosts(posts), [posts]);
+  const presentation = useMemo(
+    () =>
+      resolveSectionPresentation({
+        title,
+        filter,
+        posts: uniquePosts,
+        rowIndex,
+        isSearch,
+      }),
+    [title, filter, uniquePosts, rowIndex, isSearch],
+  );
+
   const {width: windowWidth} = useWindowDimensions();
-  // Cards that fit on screen, plus one. The skeleton row clips overflow, so
-  // more are never seen; the post row renders this many before measuring.
+  const skeletonSpan = presentation.cardWidth + presentation.gap;
+  const skeletonHeight = Math.round(
+    presentation.cardWidth / presentation.cardAspectRatio,
+  );
   const skeletonCount = Math.min(
     MAX_SKELETON_CARDS,
-    Math.ceil(windowWidth / SKELETON_CARD_SPAN) + 1,
+    Math.ceil(windowWidth / skeletonSpan) + 1,
   );
+
+  const hasTonalBand =
+    !isSearch &&
+    (presentation.mode === 'collectionStrip' ||
+      presentation.mode === 'animeSculpted');
 
   const handleMorePress = useCallback(() => {
     navigation.navigate('ScrollList', {
       title: title,
       filter: filter,
-      providerValue: providerValue || posts[0]?.provider || fallbackProviderValue,
+      providerValue:
+        providerValue || posts[0]?.provider || fallbackProviderValue,
       isSearch: isSearch,
     });
   }, [
@@ -215,11 +262,23 @@ const Slider = ({
   );
 
   const handlePreviewStart = useCallback(
-    (item: Post, preview: ResolvedPostPreview) => {
+    (item: Post, preview: ResolvedPostPreview | null) => {
       if (settingsStorage.isHapticFeedbackEnabled()) {
         ReactNativeHapticFeedback.trigger('effectClick', {
           enableVibrateFallback: true,
           ignoreAndroidSystemSettings: false,
+        });
+      }
+      if (!preview) {
+        return useTitlePreviewStore.getState().showPreview({
+          richTitle: {
+            title: item.title,
+            link: item.link,
+            poster: item.image,
+            providerValue: item.provider || providerValue || fallbackProviderValue,
+          },
+          dismissOnRelease: false,
+          onOpenDetails: () => handleItemPress(item),
         });
       }
       const dismissOnRelease =
@@ -231,7 +290,7 @@ const Slider = ({
         onOpenDetails: () => handleItemPress(item),
       });
     },
-    [handleItemPress],
+    [fallbackProviderValue, handleItemPress, providerValue],
   );
 
   const handlePreviewRelease = useCallback((sessionId: number) => {
@@ -242,9 +301,15 @@ const Slider = ({
   }, []);
 
   const renderItem = useCallback(
-    ({item}: {item: Post}) => (
+    ({item, index}: {item: Post; index: number}) => (
       <SliderPosterItem
         item={item}
+        index={index}
+        cardVariant={presentation.cardVariant}
+        defaultCardWidth={presentation.cardWidth}
+        defaultAspectRatio={presentation.cardAspectRatio}
+        defaultCardRadius={presentation.cardRadius}
+        showRank={presentation.showRank}
         enableHoldPreview={holdPreviewEnabled}
         onPressItem={handleItemPress}
         onPreviewStart={handlePreviewStart}
@@ -256,6 +321,7 @@ const Slider = ({
       handlePreviewRelease,
       handlePreviewStart,
       holdPreviewEnabled,
+      presentation,
     ],
   );
 
@@ -268,10 +334,32 @@ const Slider = ({
     [providerValue, fallbackProviderValue],
   );
 
+  const SeparatorComponent =
+    presentation.gap <= 12 ? SliderSeparatorCompact : SliderSeparatorDefault;
+
   return (
     <TVFocusGuide
       autoFocus={false}
-      style={{gap: 14, marginTop: 28, overflow: 'visible'}}>
+      style={[
+        {
+          gap: 10,
+          marginTop: rowIndex === 0 ? 22 : 24,
+          overflow: 'visible',
+        },
+        hasTonalBand
+          ? {
+              backgroundColor: isDark
+                ? 'rgba(21, 25, 35, 0.44)'
+                : 'rgba(250, 248, 244, 0.56)',
+              borderBottomColor: glass.border,
+              borderBottomWidth: StyleSheet.hairlineWidth,
+              borderTopColor: glass.border,
+              borderTopWidth: StyleSheet.hairlineWidth,
+              paddingBottom: 12,
+              paddingTop: 18,
+            }
+          : null,
+      ]}>
       <View
         style={{
           alignItems: 'center',
@@ -279,17 +367,40 @@ const Slider = ({
           justifyContent: 'space-between',
           paddingHorizontal: 20,
         }}>
-        <AppText
-          role="titleLargeEmphasized"
-          style={{
-            color: colors.onBackground,
-            flex: 1,
-            marginRight: 12,
-            minWidth: 0,
-          }}
-          numberOfLines={1}>
-          {title}
-        </AppText>
+        <View style={{flex: 1, marginRight: 12, minWidth: 0}}>
+          {!isSearch ? (
+            <View
+              style={{
+                alignItems: 'center',
+                flexDirection: 'row',
+                gap: 6,
+                marginBottom: 2,
+              }}>
+              <MaterialCommunityIcons
+                name={presentation.icon}
+                size={12}
+                color={colors.primary}
+              />
+              <AppText
+                role="labelSmallEmphasized"
+                numberOfLines={1}
+                style={{
+                  color: colors.primary,
+                  fontSize: 10,
+                  letterSpacing: 1.2,
+                }}>
+                {presentation.kicker}
+              </AppText>
+            </View>
+          ) : null}
+          <AppText
+            role="titleLargeEmphasized"
+            style={{color: colors.onBackground}}
+            numberOfLines={1}>
+            {title}
+          </AppText>
+        </View>
+
         {filter !== 'recent' && (
           <TVFocusable
             accessibilityRole="button"
@@ -300,15 +411,13 @@ const Slider = ({
             focusBorderColor={focusBorderColor}
             style={{
               alignItems: 'center',
-              backgroundColor: colors.surfaceContainerHigh,
-              borderColor: 'rgba(255, 255, 255, 0.08)',
+              backgroundColor: glass.pillFill,
+              borderColor: glass.border,
               borderRadius: 18,
-              borderWidth: 1,
+              borderWidth: StyleSheet.hairlineWidth,
               flexShrink: 0,
               justifyContent: 'center',
               minHeight: 34,
-              // The chevron glyph has ~6dp of empty space on its right, so
-              // less right padding makes both sides look even.
               paddingLeft: 13,
               paddingRight: 7,
             }}>
@@ -323,7 +432,7 @@ const Slider = ({
               <AppText
                 role="labelLargeEmphasized"
                 numberOfLines={1}
-                style={{color: colors.primary, marginRight: 2}}>
+                style={{color: colors.onSurface, marginRight: 2}}>
                 See all
               </AppText>
               <MaterialCommunityIcons
@@ -336,17 +445,15 @@ const Slider = ({
         )}
       </View>
       {deferPosts ? (
-        // One static placeholder instead of mounting animated skeletons and
-        // native text/image cells for every incoming row in the same commit.
         <View
           accessibilityLabel={title + ' loading'}
           style={{
-            height: 243,
+            height: skeletonHeight + 48,
             marginHorizontal: 20,
-            borderRadius: 18,
+            borderRadius: presentation.cardRadius,
             backgroundColor: colors.surfaceContainerLow,
-            borderWidth: 1,
-            borderColor: 'rgba(255, 255, 255, 0.05)',
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: glass.border,
           }}
         />
       ) : isLoading ? (
@@ -354,10 +461,27 @@ const Slider = ({
           {Array.from({length: skeletonCount}).map((_, index) => (
             <View
               className="gap-2 flex mb-3 justify-center"
-              style={{marginLeft: index === 0 ? 18 : 0, marginRight: 12}}
+              style={{
+                marginLeft: index === 0 ? 20 : 0,
+                marginRight: presentation.gap - 4,
+              }}
               key={index}>
-              <SkeletonLoader height={186} width={124} />
-              <SkeletonLoader height={14} width={110} />
+              <SkeletonLoader
+                darkMode={isDark}
+                baseColor={colors.surfaceContainerHigh}
+                highlightColor={colors.surfaceContainerHighest}
+                height={skeletonHeight}
+                width={presentation.cardWidth}
+                style={{borderRadius: presentation.cardRadius}}
+              />
+              <SkeletonLoader
+                darkMode={isDark}
+                baseColor={colors.surfaceContainerHigh}
+                highlightColor={colors.surfaceContainerHighest}
+                height={14}
+                width={Math.round(presentation.cardWidth * 0.85)}
+                style={{borderRadius: 7}}
+              />
             </View>
           ))}
         </View>
@@ -366,10 +490,17 @@ const Slider = ({
           scrollEnabled={!holdPreviewActive}
           key={isTV ? undefined : scrollKey}
           ref={listRef}
-          onScrollBeginDrag={() => { restoreOffset(); beginUIInteraction(interactionKey + ":drag"); }}
-          onScrollEndDrag={() => endUIInteraction(interactionKey + ":drag")}
-          onMomentumScrollBegin={() => beginUIInteraction(interactionKey + ":momentum")}
-          onMomentumScrollEnd={() => endUIInteraction(interactionKey + ":momentum")}
+          onScrollBeginDrag={() => {
+            restoreOffset();
+            beginUIInteraction(interactionKey + ':drag');
+          }}
+          onScrollEndDrag={() => endUIInteraction(interactionKey + ':drag')}
+          onMomentumScrollBegin={() =>
+            beginUIInteraction(interactionKey + ':momentum')
+          }
+          onMomentumScrollEnd={() =>
+            endUIInteraction(interactionKey + ':momentum')
+          }
           onContentSizeChange={restoreOffset}
           onScroll={
             isTV || !scrollKey
@@ -386,17 +517,15 @@ const Slider = ({
           horizontal
           style={{overflow: 'visible'}}
           contentContainerStyle={{
-            paddingVertical: 12,
+            paddingVertical: 10,
             paddingHorizontal: 20,
             overflow: 'visible',
           }}
-          ItemSeparatorComponent={SliderSeparator}
+          ItemSeparatorComponent={SeparatorComponent}
           renderItem={renderItem}
           keyExtractor={keyExtractor}
           initialNumToRender={skeletonCount}
           maxToRenderPerBatch={isTV ? 8 : 4}
-          // Phones keep one screen of posters on each side to bound provider
-          // rebinding work. TV keeps two for held D-pad navigation.
           windowSize={isTV ? 5 : 3}
           removeClippedSubviews={false}
           ListFooterComponent={
@@ -430,11 +559,11 @@ const Slider = ({
                   onPress={handleMorePress}
                   focusScale={1.05}
                   focusBorderColor={focusBorderColor}
-                  borderRadius={18}
+                  borderRadius={presentation.cardRadius}
                   style={{
-                    width: 124,
-                    height: 186,
-                    borderRadius: 18,
+                    width: presentation.cardWidth,
+                    height: skeletonHeight,
+                    borderRadius: presentation.cardRadius,
                     backgroundColor: colors.surfaceContainerHigh,
                     alignItems: 'center',
                     justifyContent: 'center',

@@ -42,7 +42,7 @@ export default function ExternalAppPreference({kind}: {kind: ExternalAppKind}) {
     }, [kind]),
   );
 
-  const label = kind === 'player' ? 'External player' : 'External downloader';
+  const label = kind === 'player' ? 'Preferred player app' : 'Preferred downloader app';
   const choices = [
     {packageName: 'ask', name: 'Ask every time'},
     ...apps,

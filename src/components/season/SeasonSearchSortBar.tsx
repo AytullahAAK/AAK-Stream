@@ -10,6 +10,7 @@ import {
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import Text from '../ui/Text';
 import {useM3Colors} from '../../theme/M3PaletteContext';
+import {getThemeFromColors} from '../../theme/tokens';
 import {isTV} from '../../lib/tv';
 import {TVFocusable} from '../tv';
 
@@ -29,6 +30,7 @@ export const SeasonSearchSortBar: React.FC<SeasonSearchSortBarProps> = ({
   focusBorderColor,
 }) => {
   const colors = useM3Colors();
+  const {glass} = getThemeFromColors(colors);
   const [showTVSearchModal, setShowTVSearchModal] = useState(false);
 
   useEffect(() => {
@@ -186,7 +188,7 @@ export const SeasonSearchSortBar: React.FC<SeasonSearchSortBarProps> = ({
           transparent
           animationType="fade"
           onRequestClose={() => setShowTVSearchModal(false)}>
-          <View style={styles.tvModalBackdrop}>
+          <View style={[styles.tvModalBackdrop, {backgroundColor: glass.backdrop}]}>
             <View
               style={[
                 styles.tvModalCard,
@@ -208,7 +210,7 @@ export const SeasonSearchSortBar: React.FC<SeasonSearchSortBarProps> = ({
                 style={[
                   styles.tvInputContainer,
                   {
-                    backgroundColor: colors.surface || '#171717',
+                    backgroundColor: colors.surfaceContainerHighest || colors.surface,
                     borderColor: focusBorderColor,
                   },
                 ]}>
@@ -252,7 +254,10 @@ export const SeasonSearchSortBar: React.FC<SeasonSearchSortBarProps> = ({
                     }}
                     borderRadius={12}
                     focusBorderColor={focusBorderColor}
-                    style={styles.tvModalCancelBtn}>
+                    style={[
+                      styles.tvModalCancelBtn,
+                      {backgroundColor: colors.surfaceContainerHighest},
+                    ]}>
                     <Text
                       style={{
                         color: colors.onSurface,
@@ -274,7 +279,7 @@ export const SeasonSearchSortBar: React.FC<SeasonSearchSortBarProps> = ({
                   ]}>
                   <Text
                     style={{
-                      color: colors.onPrimary || '#000000',
+                      color: colors.onPrimary,
                       fontSize: 14,
                       fontWeight: '700',
                     }}>
@@ -298,7 +303,6 @@ const styles = StyleSheet.create({
   },
   tvModalBackdrop: {
     alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
     flex: 1,
     justifyContent: 'center',
     padding: 24,
@@ -325,7 +329,6 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   tvModalCancelBtn: {
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderRadius: 12,
     paddingHorizontal: 18,
     paddingVertical: 10,

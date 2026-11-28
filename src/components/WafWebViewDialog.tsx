@@ -23,6 +23,7 @@ import {
 } from '../lib/sandbox/providerCookieJar';
 import {dismissWafOperations} from '../lib/services/wafSession';
 import {useM3Colors} from '../theme/M3PaletteContext';
+import {getThemeFromColors} from '../theme/tokens';
 import AppText from './ui/Text';
 import TVTouchable from './tv/TVTouchable';
 
@@ -32,7 +33,9 @@ const GRAB_HTML_JS =
 const WafWebViewDialog = () => {
   const request = useWafStore(state => state.requests[0]);
   const remove = useWafStore(state => state.remove);
-  const {primary, onPrimary} = useM3Colors();
+  const colors = useM3Colors();
+  const {primary, onPrimary} = colors;
+  const {glass} = getThemeFromColors(colors);
 
   // The WebView mounts only after the site's native cookies are swapped for
   // the requesting author's, so it never sees another author's session.
@@ -280,25 +283,37 @@ const WafWebViewDialog = () => {
       visible={true}
       transparent={true}
       onRequestClose={() => cancel()}>
-      <View className="flex-1 bg-black/60 justify-center items-center p-4">
+      <View
+        className="flex-1 justify-center items-center p-4"
+        style={{backgroundColor: glass.backdrop}}>
         <View
-          className="bg-tertiary rounded-2xl overflow-hidden w-full"
-          style={{height: '80%', maxWidth: 560}}>
+          className="rounded-3xl overflow-hidden w-full"
+          style={{
+            backgroundColor: colors.surfaceContainerHigh,
+            borderColor: glass.border,
+            borderWidth: 1,
+            height: '80%',
+            maxWidth: 560,
+          }}>
           {/* Header */}
           <View className="flex-row items-center justify-between px-4 py-3">
             <View className="flex-1 pr-2">
               <AppText
-                className="text-white text-base font-bold"
+                style={{color: colors.onSurface}}
+                className="text-base font-bold"
                 numberOfLines={1}>
                 {request.title || 'Verify you are human'}
               </AppText>
-              <AppText className="text-white/60 text-xs" numberOfLines={2}>
+              <AppText
+                style={{color: colors.onSurfaceVariant}}
+                className="text-xs"
+                numberOfLines={2}>
                 {request.description ||
                   'Complete the challenge below, then tap Done.'}
               </AppText>
             </View>
             <TVTouchable accessibilityLabel="Cancel verification" onPress={() => cancel()} className="p-1">
-              <MaterialIcons name="close" size={22} color="#c1c4c9" />
+              <MaterialIcons name="close" size={22} color={colors.onSurfaceVariant} />
             </TVTouchable>
           </View>
 
@@ -335,8 +350,11 @@ const WafWebViewDialog = () => {
           <View className="flex-row items-center gap-3 px-4 py-3">
             <TVTouchable
               onPress={() => webViewRef.current?.reload()}
-              className="px-4 py-2 rounded-md bg-white/10">
-              <AppText className="text-white text-sm">Reload</AppText>
+              className="px-4 py-2 rounded-xl"
+              style={{backgroundColor: colors.surfaceContainerHighest}}>
+              <AppText style={{color: colors.onSurface}} className="text-sm">
+                Reload
+              </AppText>
             </TVTouchable>
             <TVTouchable
               hasTVPreferredFocus

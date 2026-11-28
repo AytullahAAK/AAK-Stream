@@ -178,25 +178,27 @@ describe('settings defaults', () => {
     expect(settingsStorage.isPlayerAutoRotateEnabled()).toBe(true);
   });
 
-  it('defaults ambient lighting off and persists a bounded intensity', () => {
-    expect(settingsStorage.isAmbientVideoEnabled()).toBe(false);
-    expect(settingsStorage.getAmbientIntensity()).toBe(0.35);
-    settingsStorage.setAmbientVideoEnabled(true);
-    settingsStorage.setAmbientIntensity(0.6);
+  it('defaults ambient lighting on with user studio profile and persists a bounded intensity', () => {
     expect(settingsStorage.isAmbientVideoEnabled()).toBe(true);
+    expect(settingsStorage.getAmbientIntensity()).toBe(1);
+    expect(settingsStorage.getAmbientSpread()).toBe(1.5);
+    expect(settingsStorage.getAmbientResponseMs()).toBe(16);
+    settingsStorage.setAmbientVideoEnabled(false);
+    settingsStorage.setAmbientIntensity(0.6);
+    expect(settingsStorage.isAmbientVideoEnabled()).toBe(false);
     expect(settingsStorage.getAmbientIntensity()).toBe(0.6);
     settingsStorage.setAmbientIntensity(5);
     expect(settingsStorage.getAmbientIntensity()).toBe(1);
     settingsStorage.setAmbientIntensity(NaN);
     expect(settingsStorage.getAmbientIntensity()).toBe(1);
     mockNumberValues.set(SettingsKeys.AMBIENT_INTENSITY, NaN);
-    expect(settingsStorage.getAmbientIntensity()).toBe(0.35);
+    expect(settingsStorage.getAmbientIntensity()).toBe(1);
   });
 
   it('persists player styling, validates saved values, and defaults corrupt JSON', () => {
     const defaults = settingsStorage.getPlayerControlStyle();
-    expect(defaults).toEqual({labels: 'full', rightLabels: 'full', alignment: 'distributed', scale: 1, backgroundOpacity: 0, titleBackground: false, seekbarScale: 1});
-    const style = {...defaults, titleBackground: true, labels: 'hidden' as const, alignment: 'right' as const, scale: 1.2, backgroundOpacity: 0.4, seekbarScale: 1.5};
+    expect(defaults).toEqual({labels: 'hidden', rightLabels: 'hidden', alignment: 'distributed', scale: 1, backgroundOpacity: 0, titleBackground: false, seekbarScale: 1});
+    const style = {...defaults, titleBackground: true, labels: 'full' as const, alignment: 'right' as const, scale: 1.2, backgroundOpacity: 0.4, seekbarScale: 1.5};
     settingsStorage.setPlayerControlStyle(style);
     expect(settingsStorage.getPlayerControlStyle()).toEqual(style);
     mockStringValues.set(SettingsKeys.PLAYER_CONTROL_STYLE, JSON.stringify({labels: 'bad', alignment: 'bad', scale: 100, backgroundOpacity: -1, seekbarScale: 999}));
@@ -212,7 +214,9 @@ describe('settings defaults', () => {
     settingsStorage.setPlayerControlLayout(layout);
     expect(settingsStorage.getPlayerControlLayout()).toEqual(layout);
     mockStringValues.set(SettingsKeys.PLAYER_CONTROL_LAYOUT, '{broken');
-    expect(settingsStorage.getPlayerControlLayout().top).toEqual(['sleep', 'lock', 'cast', 'decoder']);
+    expect(settingsStorage.getPlayerControlLayout().top).toEqual(['lock', 'episodes', 'settings']);
+    expect(settingsStorage.getForwardBufferMB()).toBe(96);
+    expect(settingsStorage.getBackBufferMB()).toBe(16);
   });
 
   it('remembers a playback speed from the picker list', () => {

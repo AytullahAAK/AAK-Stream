@@ -3,7 +3,14 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import {useNavigation, type CompositeNavigationProp} from '@react-navigation/native';
 import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import React, {useCallback, useMemo, useState} from 'react';
-import {FlatList, TouchableOpacity, View} from 'react-native';
+import {
+  FlatList,
+  Image,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import LinearGradient from 'react-native-linear-gradient';
 import ReactNativeHapticFeedback, {
   HapticFeedbackTypes,
 } from 'react-native-haptic-feedback';
@@ -11,21 +18,21 @@ import type {HomeStackParamList, RootStackParamList} from '../App';
 import {useImageAccent} from '../lib/hooks/useImageAccent';
 import {resolveContinueWatchingOfflinePlayback} from '../lib/player/offlineContinueWatching';
 import {getContinueWatchingRow} from '../lib/player/upNext';
-import {settingsStorage} from '../lib/storage';
+import {settingsStorage, watchProgressStorage} from '../lib/storage';
 import {showAppDialog} from '../lib/zustand/appDialogStore';
 import useDownloadsStore from '../lib/zustand/downloadsStore';
 import useContinueWatchingStore, {
   type ContinueWatchingItem,
 } from '../lib/zustand/continueWatchingStore';
-import {useM3Colors} from '../theme/M3PaletteContext';
-import MediaPosterCard from './MediaPosterCard';
-import AppText from './ui/Text';
-import {isTV} from '../lib/tv/constants';
-import {TVFocusable} from './tv';
 import useLocalContentStore from '../lib/zustand/localContentStore';
 import {localContentId, localContentInfo, localContentLink} from '../lib/localContent/library';
 import {getLocalContinueWatching} from '../lib/localContent/playback';
-import {watchProgressStorage} from '../lib/storage';
+import {useM3Colors} from '../theme/M3PaletteContext';
+import {getThemeFromColors} from '../theme/tokens';
+import AppText from './ui/Text';
+import {isTV} from '../lib/tv/constants';
+import {TVFocusable} from './tv';
+import {useTVFocusBorderColor} from '../lib/tv/useTVFocusBorderColor';
 
 interface ContinueWatchingCardProps {
   item: ContinueWatchingItem;
@@ -34,97 +41,356 @@ interface ContinueWatchingCardProps {
   selectionMode?: boolean;
   onOpen: (item: ContinueWatchingItem) => void;
   onLongPress: (item: ContinueWatchingItem) => void;
+  onRemove?: (item: ContinueWatchingItem) => void;
 }
 
-const ContinueWatchingCard = ({
+export function removeContinueWatchingEntry(id: string) {
+  const localId = localContentId(id);
+  if (localId) {
+    useLocalContentStore.getState().clearPlayback(localId);
+  } else {
+    useContinueWatchingStore.getState().removeItem(id);
+  }
+}
+
+export function useContinueWatchingItems(localOnly = false) {
+  const storedItems = useContinueWatchingStore(state => state.items);
+  const localTitles = useLocalContentStore(state => state.titles);
+
+  return useMemo(() => {
+    const localItems: ContinueWatchingItem[] = localTitles.flatMap(title => {
+      const target = getLocalContinueWatching(title, uri => {
+        return watchProgressStorage.getProgress(uri) || undefined;
+      });
+      if (!target) return [];
+      const link = localContentLink(title.id);
+      return [
+        {
+          id: link,
+          infoUrl: link,
+          providerValue: 'local',
+          title: title.metadata?.title || title.name,
+          episodeTitle: target.title,
+          seasonTitle: target.seasonTitle,
+          episode: {
+            id: target.episode.uri,
+            link: target.episode.uri,
+            title: target.title,
+          },
+          type: localContentInfo(title).type || 'series',
+          poster: title.metadata?.poster,
+          background: title.metadata?.background,
+          position: target.position,
+          duration: target.duration,
+          updatedAt: target.updatedAt,
+        },
+      ];
+    });
+    return getContinueWatchingRow([
+      ...(localOnly ? [] : storedItems),
+      ...localItems,
+    ]);
+  }, [storedItems, localTitles, localOnly]);
+}
+
+const formatRemainingTime = (
+  position: number,
+  duration: number,
+): string | undefined => {
+  if (!(duration > 0)) return undefined;
+  const remaining = Math.max(0, Math.round(duration - position));
+  if (remaining === 0) return undefined;
+  if (remaining < 60) return `${remaining}s left`;
+  const mins = Math.round(remaining / 60);
+  if (mins < 60) return `${mins}m left`;
+  const hrs = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
+};
+
+export const ContinueWatchingCard = ({
   item,
-  width = 124,
+  width = isTV ? 252 : 232,
   selected = false,
   selectionMode = false,
   onOpen,
   onLongPress,
+  onRemove,
 }: ContinueWatchingCardProps) => {
   const colors = useM3Colors();
-  const poster = item.poster || item.background;
+  const {glass, isDark} = getThemeFromColors(colors);
+  const focusBorderColor = useTVFocusBorderColor();
+  const artwork = item.background || item.poster;
+  const accentSource = item.poster || item.background;
   const episodeTitle =
     item.episodeTitle ||
     (item.episode?.title && item.episode.title !== item.title
       ? item.episode.title
       : undefined);
-  const progressColor = useImageAccent(poster, colors.primary);
+  const progressColor = useImageAccent(accentSource, colors.primary);
   const progress =
     item.duration > 0
       ? Math.min(100, Math.max(0, (item.position / item.duration) * 100))
       : 0;
+  const remainingLabel = formatRemainingTime(item.position, item.duration);
+  const subLabel =
+    episodeTitle && remainingLabel
+      ? `${episodeTitle} · ${remainingLabel}`
+      : episodeTitle || remainingLabel || 'Resume watching';
 
-  return (
-    <View style={{width, overflow: 'visible'}}>
-      <MediaPosterCard
-        title={item.title}
-        subtitle={episodeTitle}
-        poster={poster}
-        width={width}
-        selected={selected}
-        selectionMode={selectionMode}
-        onPress={() => onOpen(item)}
-        onLongPress={() => onLongPress(item)}
-      />
+  const renderCardBody = (focused = false) => (
+    <View style={{width}}>
       <View
         style={{
-          backgroundColor: 'rgba(245, 243, 238, 0.14)',
-          borderRadius: 2,
-          height: 3,
-          marginTop: selected ? 4 : 7,
+          aspectRatio: 16 / 9,
+          backgroundColor: colors.surfaceContainer,
+          borderColor: selected
+            ? colors.primary
+            : focused
+              ? focusBorderColor
+              : glass.border,
+          borderRadius: 18,
+          borderWidth: selected ? 2 : focused ? 2.5 : StyleSheet.hairlineWidth,
           overflow: 'hidden',
+          position: 'relative',
           width: '100%',
+          ...(isDark
+            ? {}
+            : {
+                shadowColor: '#181A1F',
+                shadowOffset: {width: 0, height: 5},
+                shadowOpacity: 0.1,
+                shadowRadius: 12,
+                elevation: 4,
+              }),
         }}>
-        <View
-          style={{
-            backgroundColor: progressColor,
-            height: 3,
-            width: `${progress}%`,
-          }}
+        {artwork ? (
+          <Image
+            source={{uri: artwork}}
+            resizeMode="cover"
+            resizeMethod="resize"
+            style={{height: '100%', width: '100%'}}
+          />
+        ) : (
+          <View
+            style={{
+              alignItems: 'center',
+              backgroundColor: colors.surfaceContainerHighest,
+              height: '100%',
+              justifyContent: 'center',
+              width: '100%',
+            }}>
+            <AppText
+              role="headlineMediumEmphasized"
+              style={{color: colors.onSurfaceVariant}}>
+              {item.title.slice(0, 1).toUpperCase()}
+            </AppText>
+          </View>
+        )}
+
+        <LinearGradient
+          pointerEvents="none"
+          colors={[
+            'rgba(10, 12, 16, 0.04)',
+            'rgba(10, 12, 16, 0.28)',
+            'rgba(10, 12, 16, 0.88)',
+          ]}
+          locations={[0.25, 0.58, 1]}
+          style={{position: 'absolute', inset: 0}}
         />
+
+        {selectionMode ? (
+          <View
+            style={{
+              alignItems: 'center',
+              backgroundColor: selected
+                ? colors.primary
+                : glass.artworkButtonFill,
+              borderColor: selected ? colors.primary : glass.artworkBorder,
+              borderRadius: 12,
+              borderWidth: 1,
+              height: 24,
+              justifyContent: 'center',
+              position: 'absolute',
+              right: 10,
+              top: 10,
+              width: 24,
+              zIndex: 5,
+            }}>
+            {selected ? (
+              <MaterialCommunityIcons
+                name="check"
+                size={15}
+                color={colors.onPrimary}
+              />
+            ) : null}
+          </View>
+        ) : remainingLabel ? (
+          <View
+            style={{
+              backgroundColor: glass.artworkPillFill,
+              borderColor: glass.artworkBorder,
+              borderRadius: 999,
+              borderWidth: StyleSheet.hairlineWidth,
+              left: 10,
+              paddingHorizontal: 8,
+              paddingVertical: 3,
+              position: 'absolute',
+              top: 10,
+              zIndex: 4,
+            }}>
+            <AppText
+              role="labelSmallEmphasized"
+              style={{
+                color: '#F5F3EE',
+                fontSize: 10,
+                fontWeight: '700',
+              }}>
+              {remainingLabel}
+            </AppText>
+          </View>
+        ) : null}
+
+        <View
+          pointerEvents="none"
+          style={{
+            alignItems: 'center',
+            bottom: 12,
+            flexDirection: 'row',
+            gap: 9,
+            left: 10,
+            position: 'absolute',
+            right: 10,
+            zIndex: 4,
+          }}>
+          <View
+            style={{
+              alignItems: 'center',
+              backgroundColor: glass.artworkButtonFill,
+              borderColor: glass.artworkBorder,
+              borderRadius: 15,
+              borderWidth: 1,
+              height: 30,
+              justifyContent: 'center',
+              width: 30,
+            }}>
+            <MaterialCommunityIcons name="play" size={16} color="#F5F3EE" />
+          </View>
+          <View
+            style={{
+              backgroundColor: 'rgba(244, 242, 237, 0.24)',
+              borderRadius: 3,
+              flex: 1,
+              height: 4,
+              overflow: 'hidden',
+            }}>
+            <View
+              style={{
+                backgroundColor: progressColor,
+                borderRadius: 3,
+                height: 4,
+                width: `${Math.max(progress, progress > 0 ? 5 : 0)}%`,
+              }}
+            />
+          </View>
+        </View>
       </View>
+
+      <AppText
+        role="labelLargeEmphasized"
+        numberOfLines={1}
+        style={{
+          color: selected ? colors.primary : colors.onSurface,
+          marginTop: 8,
+          paddingHorizontal: 2,
+        }}>
+        {item.title}
+      </AppText>
+      <AppText
+        role="labelSmall"
+        numberOfLines={1}
+        style={{
+          color: colors.onSurfaceVariant,
+          marginTop: 2,
+          paddingHorizontal: 2,
+        }}>
+        {subLabel}
+      </AppText>
+    </View>
+  );
+
+  const removeButtonOverlay =
+    !selectionMode && onRemove ? (
+      <TouchableOpacity
+        activeOpacity={0.78}
+        accessibilityRole="button"
+        accessibilityLabel={`Remove ${item.title} from Continue Watching`}
+        hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
+        onPress={() => onRemove(item)}
+        style={{
+          alignItems: 'center',
+          backgroundColor: glass.artworkButtonFill,
+          borderColor: glass.artworkBorder,
+          borderRadius: 12,
+          borderWidth: StyleSheet.hairlineWidth,
+          height: 24,
+          justifyContent: 'center',
+          position: 'absolute',
+          right: 10,
+          top: 10,
+          width: 24,
+          zIndex: 8,
+        }}>
+        <MaterialCommunityIcons name="close" size={13} color="#F5F3EE" />
+      </TouchableOpacity>
+    ) : null;
+
+  if (isTV) {
+    return (
+      <View style={{position: 'relative', width}}>
+        <TVFocusable
+          accessibilityRole="button"
+          accessibilityLabel={`${item.title}, ${subLabel}`}
+          borderRadius={18}
+          focusScale={1.03}
+          onPress={() => onOpen(item)}
+          onLongPress={() => onLongPress(item)}>
+          {({focused}) => renderCardBody(focused)}
+        </TVFocusable>
+        {removeButtonOverlay}
+      </View>
+    );
+  }
+
+  return (
+    <View style={{position: 'relative', width}}>
+      <TouchableOpacity
+        activeOpacity={0.78}
+        delayLongPress={350}
+        accessibilityRole="button"
+        accessibilityLabel={`${item.title}, ${subLabel}`}
+        onPress={() => onOpen(item)}
+        onLongPress={() => onLongPress(item)}>
+        {renderCardBody(false)}
+      </TouchableOpacity>
+      {removeButtonOverlay}
     </View>
   );
 };
 
 const ContinueWatching = ({localOnly = false}: {localOnly?: boolean}) => {
   const colors = useM3Colors();
+  const {glass} = getThemeFromColors(colors);
   const navigation = useNavigation<
     CompositeNavigationProp<
       NativeStackNavigationProp<HomeStackParamList>,
       NativeStackNavigationProp<RootStackParamList>
     >
   >();
-  const storedItems = useContinueWatchingStore(state => state.items);
-  const localTitles = useLocalContentStore(state => state.titles);
-  const removeItem = useContinueWatchingStore(state => state.removeItem);
+  const items = useContinueWatchingItems(localOnly);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const isSelectionMode = selectedIds.size > 0;
-
-  // Watched movies stay in the store (and synced history), only the row
-  // leaves them out.
-  const items = useMemo(
-    () => {
-      const localItems: ContinueWatchingItem[] = localTitles.flatMap(title => {
-        const target = getLocalContinueWatching(title, uri => {
-          return watchProgressStorage.getProgress(uri) || undefined;
-        });
-        if (!target) return [];
-        const link = localContentLink(title.id);
-        return [{id: link, infoUrl: link, providerValue: 'local',
-          title: title.metadata?.title || title.name, episodeTitle: target.title, seasonTitle: target.seasonTitle,
-          episode: {id: target.episode.uri, link: target.episode.uri, title: target.title},
-          type: localContentInfo(title).type || 'series', poster: title.metadata?.poster, background: title.metadata?.background,
-          position: target.position, duration: target.duration, updatedAt: target.updatedAt}];
-      });
-      return getContinueWatchingRow([...(localOnly ? [] : storedItems), ...localItems]);
-    },
-    [storedItems, localTitles, localOnly],
-  );
 
   const triggerHaptic = useCallback(
     (type: HapticFeedbackTypes = HapticFeedbackTypes.effectTick) => {
@@ -224,16 +490,27 @@ const ContinueWatching = ({localOnly = false}: {localOnly?: boolean}) => {
           variant: 'destructive',
           onPress: () => {
             selectedIds.forEach(id => {
-              const localId = localContentId(id);
-              if (localId) useLocalContentStore.getState().clearPlayback(localId);
-              else removeItem(id);
+              removeContinueWatchingEntry(id);
             });
             setSelectedIds(new Set());
           },
         },
       ],
     });
-  }, [selectedIds, removeItem, triggerHaptic]);
+  }, [selectedIds, triggerHaptic]);
+
+  const handleRemoveSingle = useCallback(
+    (item: ContinueWatchingItem) => {
+      triggerHaptic(HapticFeedbackTypes.effectClick);
+      removeContinueWatchingEntry(item.id);
+    },
+    [triggerHaptic],
+  );
+
+  const handleOpenSeeAll = useCallback(() => {
+    triggerHaptic(HapticFeedbackTypes.effectTick);
+    navigation.navigate('ContinueWatching', {localOnly});
+  }, [localOnly, navigation, triggerHaptic]);
 
   if (items.length === 0) {
     return null;
@@ -242,7 +519,7 @@ const ContinueWatching = ({localOnly = false}: {localOnly?: boolean}) => {
   const isAllSelected = items.length > 0 && selectedIds.size === items.length;
 
   return (
-    <View style={{gap: 14, marginTop: 28}}>
+    <View style={{gap: 10, marginTop: 22}}>
       <View
         style={{
           alignItems: 'center',
@@ -250,39 +527,63 @@ const ContinueWatching = ({localOnly = false}: {localOnly?: boolean}) => {
           justifyContent: 'space-between',
           paddingHorizontal: 20,
         }}>
-        {isSelectionMode ? (
+        <View style={{flex: 1, marginRight: 8}}>
+          <View
+            style={{
+              alignItems: 'center',
+              flexDirection: 'row',
+              gap: 6,
+              marginBottom: 2,
+            }}>
+            <MaterialCommunityIcons
+              name="play-circle-outline"
+              size={12}
+              color={colors.primary}
+            />
+            <AppText
+              role="labelSmallEmphasized"
+              style={{
+                color: colors.primary,
+                fontSize: 10,
+                letterSpacing: 1.2,
+              }}>
+              {isSelectionMode
+                ? `${selectedIds.size} SELECTED`
+                : `UP NEXT · ${items.length}`}
+            </AppText>
+          </View>
           <View
             style={{
               alignItems: 'center',
               flexDirection: 'row',
               gap: 8,
-              flex: 1,
-              marginRight: 8,
             }}>
-            {isTV ? (
-              <TVFocusable
-                accessibilityRole="button"
-                accessibilityLabel="Exit Continue Watching selection"
-                onPress={handleExitSelection}
-                style={{padding: 6}}>
-                <MaterialCommunityIcons
-                  name="close"
-                  size={22}
-                  color={colors.onBackground}
-                />
-              </TVFocusable>
-            ) : (
-              <TouchableOpacity
-                activeOpacity={0.7}
-                onPress={handleExitSelection}
-                hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}>
-                <MaterialCommunityIcons
-                  name="close"
-                  size={22}
-                  color={colors.onBackground}
-                />
-              </TouchableOpacity>
-            )}
+            {isSelectionMode ? (
+              isTV ? (
+                <TVFocusable
+                  accessibilityRole="button"
+                  accessibilityLabel="Exit Continue Watching selection"
+                  onPress={handleExitSelection}
+                  style={{padding: 4}}>
+                  <MaterialCommunityIcons
+                    name="close"
+                    size={20}
+                    color={colors.onBackground}
+                  />
+                </TVFocusable>
+              ) : (
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={handleExitSelection}
+                  hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}>
+                  <MaterialCommunityIcons
+                    name="close"
+                    size={20}
+                    color={colors.onBackground}
+                  />
+                </TouchableOpacity>
+              )
+            ) : null}
             <AppText
               role="titleLargeEmphasized"
               numberOfLines={1}
@@ -290,16 +591,8 @@ const ContinueWatching = ({localOnly = false}: {localOnly?: boolean}) => {
               Continue watching
             </AppText>
           </View>
-        ) : (
-          <AppText
-            role="titleLargeEmphasized"
-            numberOfLines={1}
-            style={{color: colors.onBackground, flex: 1}}>
-            Continue watching
-          </AppText>
-        )}
+        </View>
 
-        {/* Delete button where the see all button appears in slider */}
         {isSelectionMode ? (
           <View style={{alignItems: 'center', flexDirection: 'row', gap: 6}}>
             {isTV ? (
@@ -381,37 +674,101 @@ const ContinueWatching = ({localOnly = false}: {localOnly?: boolean}) => {
               </TouchableOpacity>
             )}
           </View>
-        ) : isTV ? (
-          <TVFocusable
-            accessibilityRole="button"
-            accessibilityLabel="Select Continue Watching items"
-            onPress={handleStartSelection}
-            style={{
-              paddingHorizontal: 12,
-              paddingVertical: 8,
-              backgroundColor: colors.surfaceContainerHigh,
-              borderRadius: 12,
-            }}>
-            <AppText
-              role="labelMediumEmphasized"
-              style={{color: colors.onSurface}}>
-              Select items
-            </AppText>
-          </TVFocusable>
-        ) : null}
+        ) : (
+          <View style={{alignItems: 'center', flexDirection: 'row', gap: 8}}>
+            {isTV ? (
+              <TVFocusable
+                accessibilityRole="button"
+                accessibilityLabel="Select Continue Watching items"
+                onPress={handleStartSelection}
+                style={{
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                  backgroundColor: colors.surfaceContainerHigh,
+                  borderRadius: 12,
+                }}>
+                <AppText
+                  role="labelMediumEmphasized"
+                  style={{color: colors.onSurface}}>
+                  Select items
+                </AppText>
+              </TVFocusable>
+            ) : null}
+            {isTV ? (
+              <TVFocusable
+                accessibilityRole="button"
+                accessibilityLabel="See all Continue Watching items"
+                borderRadius={999}
+                onPress={handleOpenSeeAll}
+                style={{
+                  alignItems: 'center',
+                  backgroundColor: glass.pillFill,
+                  borderColor: glass.border,
+                  borderRadius: 999,
+                  borderWidth: StyleSheet.hairlineWidth,
+                  flexDirection: 'row',
+                  gap: 2,
+                  paddingLeft: 12,
+                  paddingRight: 8,
+                  paddingVertical: 6,
+                }}>
+                <AppText
+                  role="labelMediumEmphasized"
+                  style={{color: colors.onSurface, fontWeight: '600'}}>
+                  See All
+                </AppText>
+                <MaterialIcons
+                  name="chevron-right"
+                  size={16}
+                  color={colors.onSurfaceVariant}
+                />
+              </TVFocusable>
+            ) : (
+              <TouchableOpacity
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel="See all Continue Watching items"
+                hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
+                onPress={handleOpenSeeAll}
+                style={{
+                  alignItems: 'center',
+                  backgroundColor: glass.pillFill,
+                  borderColor: glass.border,
+                  borderRadius: 999,
+                  borderWidth: StyleSheet.hairlineWidth,
+                  flexDirection: 'row',
+                  gap: 2,
+                  paddingLeft: 12,
+                  paddingRight: 8,
+                  paddingVertical: 6,
+                }}>
+                <AppText
+                  role="labelMediumEmphasized"
+                  style={{color: colors.onSurface, fontWeight: '600'}}>
+                  See All
+                </AppText>
+                <MaterialIcons
+                  name="chevron-right"
+                  size={16}
+                  color={colors.onSurfaceVariant}
+                />
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
       </View>
 
       <FlatList
-        initialNumToRender={isTV ? 10 : 6}
-        windowSize={isTV ? 21 : 5}
-        maxToRenderPerBatch={8}
+        initialNumToRender={isTV ? 8 : 4}
+        windowSize={isTV ? 15 : 4}
+        maxToRenderPerBatch={6}
         horizontal
         data={items}
         keyExtractor={item => item.id}
         showsHorizontalScrollIndicator={false}
         style={{overflow: 'visible'}}
         contentContainerStyle={{
-          paddingVertical: 12,
+          paddingVertical: 10,
           paddingHorizontal: 20,
           overflow: 'visible',
         }}
@@ -423,6 +780,7 @@ const ContinueWatching = ({localOnly = false}: {localOnly?: boolean}) => {
             selectionMode={isSelectionMode}
             onOpen={handleCardPress}
             onLongPress={handleCardLongPress}
+            onRemove={handleRemoveSingle}
           />
         )}
       />

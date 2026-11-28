@@ -12,21 +12,16 @@ type SearchEntry = {
 
 const entries: SearchEntry[] = [
   {label: 'DNS', page: 'Network', route: 'Settings', keywords: 'dns over https doh network'},
-  {label: 'Provider Manager', page: 'Provider tools', route: 'Extensions', keywords: 'extensions install sources repositories'},
-  {label: 'Followed shows', page: 'Updates', route: 'FollowedShows', keywords: 'subscribe follow episode notifications bell schedule'},
-  ...['Automatic updates', 'Custom schedule', 'Check on Wi-Fi only', 'Check now', 'Last background check',
-    'Unfollow when removed from Library', 'Unfollow when removed from Continue Watching'].map(
-    (label): SearchEntry => ({label, page: 'Followed shows', route: 'FollowedShows', keywords: 'episode notifications background updates follow subscribe'}),
-  ),
+  {label: 'Provider Manager', page: 'Provider tools', route: 'Extensions', keywords: 'extensions install sources repositories zenda-cross content sources'},
+  {label: 'Profile & Account', page: 'Account & Membership', route: 'AccountProfile', keywords: 'account sign in login google profile avatar'},
+  {label: 'Sign In / Create Account', page: 'Account & Membership', route: 'AccountAuth', keywords: 'login register forgot password google email'},
+  {label: 'AAK Premium', page: 'Account & Membership', route: 'AAKPremium', keywords: 'membership subscription plans payment billing'},
+  {label: 'My Devices', page: 'Account & Membership', route: 'MyDevices', keywords: 'devices activation hardware code request'},
+  {label: 'Privacy & Security', page: 'Account & Membership', route: 'PrivacySecurity', keywords: 'activation keystore privacy security'},
   {label: 'Downloads', page: 'Downloads', route: 'DownloadsStack', keywords: 'offline saved videos'},
-  ...['Appearance', 'Accent color', 'Dynamic info accent', 'Launcher icon'].map(
-    (label): SearchEntry => ({label, page: 'Appearance', route: 'Appearance', keywords: 'theme wallpaper color icon'}),
+  ...['Appearance', 'Theme mode', 'Matte Light', 'Refined Dark', 'System Default', 'Accent color', 'Dynamic info accent', 'Launcher icon'].map(
+    (label): SearchEntry => ({label, page: 'Appearance', route: 'Appearance', keywords: 'theme light dark system matte wallpaper color icon'}),
   ),
-  ...['Tab bar labels', 'Hide downloads tab', 'Hamburger menu', 'Continue watching'].map(
-    (label): SearchEntry => ({label, page: 'Appearance', route: 'Appearance'}),
-  ),
-  {label: 'Bottom bar style', page: 'Appearance', route: 'Appearance', keywords: 'ios glass material navigation style', phoneOnly: true},
-  {label: 'Hide glass bar on subpages', page: 'Appearance', route: 'Appearance', keywords: 'glass bottom bar navigation hide subpages detail pages', phoneOnly: true},
   ...['Preferences', 'Auto update providers', 'Hide 18+ providers', 'Provider verification windows', 'Haptic feedback',
     'Hold to preview', 'Hero Add to Library', 'Disable drawer', 'External downloader', 'Skip in-app webview', 'Excluded qualities',
     'TMDB API key', 'Download location', 'Reset download location', 'Connections per download',

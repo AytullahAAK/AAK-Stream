@@ -9,8 +9,10 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import AmbientBackdrop from '../../../components/AmbientBackdrop';
 import { useTmdbStory } from '../../../lib/hooks/useTmdbStory';
 import { useM3Colors, useM3HostTheme } from '../../../theme/M3PaletteContext';
+import { getThemeFromColors } from '../../../theme/tokens';
 import { TVFocusGuide } from '../../../components/tv';
 import { isTV } from '../../../lib/tv/constants';
 import { useTVRemote } from '../../../lib/tv/useTVRemote';
@@ -48,6 +50,7 @@ const InfoStoryModal = ({
   visible,
 }: InfoStoryModalProps) => {
   const colors = useM3Colors();
+  const { isDark } = getThemeFromColors(colors);
   const hostTheme = useM3HostTheme();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -85,11 +88,11 @@ const InfoStoryModal = ({
         title: 'Trailer',
       });
     }
-    if (data?.cast.length) {
+    if (data?.cast.length || data?.crew?.length) {
       items.push({
         icon: 'account-group-outline',
         key: 'cast',
-        title: 'Cast',
+        title: data?.crew?.length ? 'Cast & Crew' : 'Cast',
       });
     }
     if (
@@ -104,7 +107,7 @@ const InfoStoryModal = ({
         title: 'Box Office',
       });
     }
-    if (data?.ratingsHistogram?.length || data?.featuredReview) {
+    if (data?.ratingsHistogram?.length || data?.reviews?.length || data?.featuredReview) {
       items.push({
         icon: 'chart-bar',
         key: 'ratings',
@@ -231,9 +234,9 @@ const InfoStoryModal = ({
         style={{ width }}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
-          paddingBottom: 48,
+          paddingBottom: 56,
           paddingHorizontal: 20,
-          paddingTop: 86,
+          paddingTop: pages.length > 1 ? 124 : 84,
         }}>
         {item.key === 'about' ? (
           <AboutPage
@@ -257,7 +260,7 @@ const InfoStoryModal = ({
         ) : item.key === 'related' ? (
           <RelatedPage data={data} onInteract={handleInteract} />
         ) : item.key === 'collection' ? (
-          <CollectionPage data={data} />
+          <CollectionPage data={data} onInteract={handleInteract} />
         ) : (
           <FactsPage data={data} />
         )}
@@ -294,7 +297,8 @@ const InfoStoryModal = ({
                     Math.abs(pageX - start.x) <= 12 &&
                     Math.abs(pageY - start.y) <= 12 &&
                     timestamp - start.time <= 500;
-                  const isBelowStoryHeader = pageY > insets.top + 58;
+                  const isBelowStoryHeader =
+                    pageY > insets.top + (pages.length > 1 ? 114 : 72);
                   if (isTap && isBelowStoryHeader) {
                     handleStoryTap(pageX);
                   }
@@ -309,7 +313,8 @@ const InfoStoryModal = ({
                 }
           }
           style={{ backgroundColor: colors.background, flex: 1 }}>
-        <StatusBar style="light" />
+        <AmbientBackdrop />
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         <View
           pointerEvents="none"
           style={{
@@ -358,6 +363,7 @@ const InfoStoryModal = ({
           insetsBottom={insets.bottom}
           insetsTop={insets.top}
           onClose={onClose}
+          onInteract={handleInteract}
           pageIndex={pageIndex}
           pages={pages}
         />

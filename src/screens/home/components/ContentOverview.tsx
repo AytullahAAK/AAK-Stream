@@ -3,10 +3,10 @@ import {fitArtworkSize} from '../../../lib/artworkLayout';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import React, {useEffect, useMemo, useState} from 'react';
-import {Image, Linking, View, findNodeHandle, useWindowDimensions} from 'react-native';
+import {Image, View, findNodeHandle, useWindowDimensions} from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import {useM3Colors} from '../../../theme/M3PaletteContext';
-import {AAK_GLASS} from '../../../theme/tokens';
+import {getThemeFromColors} from '../../../theme/tokens';
 import SkeletonLoader from '../../../components/Skeleton';
 import AppText from '../../../components/ui/Text';
 import SynopsisText from './SynopsisText';
@@ -15,22 +15,22 @@ import useTVNavigationStore from '../../../lib/zustand/tvNavigationStore';
 
 interface ContentOverviewProps {
   backgroundImage?: string;
+  backdropReady?: boolean;
+  backdropPosterLike?: boolean;
   /** Sharp artwork fitted at its original ratio over the blurred backdrop. */
   headerPoster?: string;
   headerPosterAspectRatio?: number;
   genres?: string[];
   inLibrary: boolean;
-  isFollowing?: boolean;
   isLoading: boolean;
   logo?: string;
+  metadataSourceLabel?: string;
   onBack: () => void;
-  onFollowShow?: () => void;
   onOpenMenu?: () => void;
   backButtonRef?: React.RefObject<View | null>;
   onBackButtonLayout?: () => void;
   onOpenStory?: () => void;
   exploreRef?: React.RefObject<View | null>;
-  onOpenWeb?: () => void;
   onSearchTitle: () => void;
   onToggleLibrary: () => void;
   onToggleSynopsis: () => void;
@@ -42,7 +42,6 @@ interface ContentOverviewProps {
   synopsisLoading: boolean;
   tags?: string[];
   title?: string;
-  trailerUrl?: string;
   year?: string;
 }
 
@@ -64,6 +63,7 @@ const HeaderIconButton = ({
   preferredFocus?: boolean;
 }) => {
   const colors = useM3Colors();
+  const {glass} = getThemeFromColors(colors);
 
   return (
     <TVFocusable
@@ -81,15 +81,15 @@ const HeaderIconButton = ({
       onPress={onPress}
       style={{
         alignItems: 'center',
-        backgroundColor: AAK_GLASS.fill,
-        borderColor: AAK_GLASS.border,
+        backgroundColor: glass.artworkButtonFill,
+        borderColor: glass.artworkBorder,
         borderRadius: 22,
         borderWidth: 1,
         height: 44,
         justifyContent: 'center',
         width: 44,
       }}>
-      <MaterialCommunityIcons name={icon} size={24} color={colors.primary} />
+      <MaterialCommunityIcons name={icon} size={24} color="#F4F2ED" />
     </TVFocusable>
   );
 };
@@ -150,12 +150,13 @@ const InfoAction = ({
 
 const CompactChip = ({label}: {label: string}) => {
   const colors = useM3Colors();
+  const {glass} = getThemeFromColors(colors);
 
   return (
     <View
       style={{
         backgroundColor: colors.surfaceContainerHigh,
-        borderColor: 'rgba(255, 255, 255, 0.08)',
+        borderColor: glass.border,
         borderRadius: 10,
         borderWidth: 1,
         paddingHorizontal: 10,
@@ -169,22 +170,22 @@ const CompactChip = ({label}: {label: string}) => {
 };
 
 const ContentOverview = ({
+  backgroundImage,
+  backdropReady = true,
+  backdropPosterLike = false,
   headerPoster,
   headerPosterAspectRatio,
   genres,
   inLibrary,
-  isFollowing = false,
   isLoading,
   logo,
+  metadataSourceLabel,
   onBack,
-  onFollowShow,
   onOpenMenu,
   backButtonRef,
   onBackButtonLayout,
   onOpenStory,
   exploreRef,
-  onOpenWeb,
-  onSearchTitle,
   onToggleLibrary,
   onToggleSynopsis,
   providerName,
@@ -195,7 +196,6 @@ const ContentOverview = ({
   synopsisLoading,
   tags,
   title,
-  trailerUrl,
   year,
 }: ContentOverviewProps) => {
   const insets = useSafeAreaInsets();
@@ -203,6 +203,7 @@ const ContentOverview = ({
   const artworkTop = (isTV ? 42 : insets.top + 12) + 8;
   const artworkSize = fitArtworkSize(headerPosterAspectRatio ?? 2 / 3, screenWidth - 48, 340 - artworkTop - 20);
   const colors = useM3Colors();
+  const {glass, isDark} = getThemeFromColors(colors);
   const [logoFailed, setLogoFailed] = useState(false);
   const metadata = useMemo(
     () =>
@@ -224,9 +225,30 @@ const ContentOverview = ({
           overflow: 'hidden',
           width: '100%',
         }}>
+        {backdropReady && backgroundImage ? (
+          <Image
+            source={{uri: backgroundImage}}
+            resizeMode="cover"
+            resizeMethod="resize"
+            blurRadius={backdropPosterLike ? 18 : 0}
+            style={{
+              height: 340,
+              left: 0,
+              opacity: backdropPosterLike ? 0.75 : 1,
+              position: 'absolute',
+              right: 0,
+              top: 0,
+              width: '100%',
+            }}
+          />
+        ) : null}
         <LinearGradient
-          colors={[AAK_GLASS.scrimTop, AAK_GLASS.scrimMid, colors.background]}
-          locations={[0, 0.58, 1]}
+          colors={[
+            glass.scrimTop,
+            isDark ? 'rgba(15, 19, 28, 0.34)' : 'rgba(239, 233, 223, 0.30)',
+            colors.background,
+          ]}
+          locations={[0, 0.56, 1]}
           style={{
             height: 340,
             left: 0,
@@ -254,7 +276,7 @@ const ContentOverview = ({
                 height: artworkSize.height,
                 borderRadius: 14,
                 borderWidth: 1,
-                borderColor: AAK_GLASS.border,
+                borderColor: glass.artworkBorder,
                 elevation: 12,
                 overflow: 'hidden',
               }}>
@@ -291,7 +313,25 @@ const ContentOverview = ({
         </View>
       </View>
 
-      <View style={{backgroundColor: colors.background, paddingHorizontal: 20}}>
+      <View style={{backgroundColor: 'transparent', paddingHorizontal: 20}}>
+        <LinearGradient
+          pointerEvents="none"
+          colors={[
+            colors.background,
+            colors.background.startsWith('#') && colors.background.length === 7
+              ? `${colors.background}00`
+              : isDark
+                ? 'rgba(15, 19, 28, 0)'
+                : 'rgba(239, 233, 223, 0)',
+          ]}
+          style={{
+            height: 140,
+            left: 0,
+            position: 'absolute',
+            right: 0,
+            top: 0,
+          }}
+        />
         <View
           style={{
             alignItems: 'flex-end',
@@ -383,6 +423,25 @@ const ContentOverview = ({
                 {providerName}
               </AppText>
             </View>
+            {metadataSourceLabel ? (
+              <View
+                style={{
+                  backgroundColor: colors.surfaceContainerLow,
+                  borderColor: glass.border,
+                  borderRadius: 999,
+                  borderWidth: 1,
+                  marginLeft: 6,
+                  paddingHorizontal: 9,
+                  paddingVertical: 3,
+                }}>
+                <AppText
+                  role="labelSmall"
+                  numberOfLines={1}
+                  style={{color: colors.onSurfaceVariant, fontWeight: '600'}}>
+                  {metadataSourceLabel}
+                </AppText>
+              </View>
+            ) : null}
           </View>
         </View>
 
@@ -402,41 +461,118 @@ const ContentOverview = ({
 
         <View
           style={{
+            alignItems: 'stretch',
             flexDirection: 'row',
-            marginHorizontal: -4,
+            gap: 10,
             marginTop: 18,
           }}>
-          {onFollowShow ? (
-            <InfoAction
-              icon={isFollowing ? 'bell-ring' : 'bell-plus-outline'}
-              label={isFollowing ? 'Following' : 'Follow'}
-              onPress={onFollowShow}
-            />
-          ) : (
-            <InfoAction icon="magnify" label="Search" onPress={onSearchTitle} />
-          )}
-          {onOpenWeb ? (
-            <InfoAction icon="web" label="Web" onPress={onOpenWeb} />
-          ) : null}
-          {onOpenStory ? (
-            <InfoAction
-              icon="book-open-page-variant-outline"
-              label="Explore"
-              focusRef={exploreRef}
-              onPress={onOpenStory}
-            />
-          ) : trailerUrl ? (
-            <InfoAction
-              icon="movie-play-outline"
-              label="Trailer"
-              onPress={() => Linking.openURL(trailerUrl)}
-            />
-          ) : null}
-          <InfoAction
-            icon={inLibrary ? 'bookmark-check' : 'bookmark-plus-outline'}
-            label={inLibrary ? 'Saved' : 'Save'}
+          <TVFocusable
+            accessibilityRole="button"
+            accessibilityLabel={inLibrary ? 'Saved in Library' : 'Save to Library'}
+            accessibilityState={{selected: inLibrary}}
+            focusScale={1.03}
+            borderRadius={16}
             onPress={onToggleLibrary}
-          />
+            style={{
+              alignItems: 'center',
+              backgroundColor: inLibrary
+                ? colors.secondaryContainer
+                : colors.surfaceContainerLow,
+              borderColor: inLibrary ? colors.primary : glass.border,
+              borderRadius: 16,
+              borderWidth: 1,
+              flexDirection: 'row',
+              gap: 8,
+              justifyContent: 'center',
+              minHeight: 54,
+              paddingHorizontal: 18,
+              paddingVertical: 12,
+            }}>
+            <MaterialCommunityIcons
+              name={inLibrary ? 'bookmark' : 'bookmark-outline'}
+              size={22}
+              color={inLibrary ? colors.primary : colors.onSurface}
+            />
+            <AppText
+              role="labelLargeEmphasized"
+              style={{
+                color: inLibrary
+                  ? colors.onSecondaryContainer
+                  : colors.onSurface,
+              }}>
+              {inLibrary ? 'Saved' : 'Save'}
+            </AppText>
+          </TVFocusable>
+
+          {onOpenStory ? (
+            <TVFocusable
+              ref={exploreRef}
+              onFocus={() => {
+                if (isTV && exploreRef?.current) {
+                  const handle = findNodeHandle(exploreRef.current);
+                  if (handle) {
+                    useTVNavigationStore.getState().setActiveScreenFocusHandle(handle);
+                  }
+                }
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Explore"
+              focusScale={1.02}
+              borderRadius={18}
+              onPress={onOpenStory}
+              style={{
+                alignItems: 'center',
+                backgroundColor: colors.primaryContainer,
+                borderColor: glass.borderStrong,
+                borderRadius: 18,
+                borderWidth: 1,
+                flex: 1,
+                flexDirection: 'row',
+                gap: 10,
+                justifyContent: 'space-between',
+                minHeight: 54,
+                paddingHorizontal: 14,
+                paddingVertical: 10,
+              }}>
+              <View
+                style={{
+                  alignItems: 'center',
+                  backgroundColor: colors.primary,
+                  borderRadius: 12,
+                  height: 34,
+                  justifyContent: 'center',
+                  width: 34,
+                }}>
+                <MaterialCommunityIcons
+                  name="compass-outline"
+                  size={19}
+                  color={colors.onPrimary}
+                />
+              </View>
+              <View style={{flex: 1, minWidth: 0}}>
+                <AppText
+                  role="labelLargeEmphasized"
+                  numberOfLines={1}
+                  style={{color: colors.onPrimaryContainer}}>
+                  Explore
+                </AppText>
+                <AppText
+                  role="labelSmall"
+                  numberOfLines={1}
+                  style={{
+                    color: colors.onPrimaryContainer,
+                    opacity: 0.78,
+                  }}>
+                  Cast, reviews & facts
+                </AppText>
+              </View>
+              <MaterialCommunityIcons
+                name="arrow-top-right"
+                size={18}
+                color={colors.onPrimaryContainer}
+              />
+            </TVFocusable>
+          ) : null}
         </View>
       </View>
     </View>

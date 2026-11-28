@@ -6,6 +6,8 @@ import React, {
   useState,
 } from 'react';
 import {Text, View} from 'react-native';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -16,42 +18,21 @@ import Animated, {
   withTiming,
   cancelAnimation,
 } from 'react-native-reanimated';
-import Svg, {G, Path} from 'react-native-svg';
 import {Control} from '../Control';
 
-const VIEWBOX_WIDTH = 64;
-const VIEWBOX_HEIGHT = 68;
+const PRESET_SEEK_ICONS = new Set([5, 10, 15, 30]);
 
-// Centre of the circle the arc is drawn on, solved from the arc path below.
-// The arrow head pushes the drawing above the ring, so the ring centre is not
-// the centre of the viewBox and the label has to be offset to land inside it.
-const ARC_CENTER_X = 31.5;
-const ARC_CENTER_Y = 37.9;
-
-const SeekArcIcon = ({
-  size,
-  color,
-  isForward,
-}: {
-  size: number;
-  color: string;
-  isForward: boolean;
-}) => (
-  <Svg
-    width={size}
-    height={(size * VIEWBOX_HEIGHT) / VIEWBOX_WIDTH}
-    viewBox={`0 0 ${VIEWBOX_WIDTH} ${VIEWBOX_HEIGHT}`}
-    fill="none"
-    stroke={color}
-    strokeWidth={3}
-    strokeLinecap="round"
-    strokeLinejoin="round">
-    <G transform={isForward ? undefined : 'translate(64 0) scale(-1 1)'}>
-      <Path d="M30.1 12.52A25.5 25.5 0 1 0 54 26.03" />
-      <Path d="m25 5.5 8 7-8 7m8.5-15L40 12l-6.5 7.5" />
-    </G>
-  </Svg>
-);
+const getSeekIconName = (
+  seekSeconds: number,
+  isForward: boolean,
+): React.ComponentProps<typeof MaterialCommunityIcons>['name'] => {
+  if (PRESET_SEEK_ICONS.has(seekSeconds)) {
+    return `${isForward ? 'fast-forward' : 'rewind'}-${seekSeconds}` as React.ComponentProps<
+      typeof MaterialCommunityIcons
+    >['name'];
+  }
+  return isForward ? 'fast-forward' : 'rewind';
+};
 
 interface SeekButtonProps {
   direction: 'backward' | 'forward';
@@ -226,12 +207,6 @@ export const SeekButton = ({
     resetControlTimeout?.();
   }, [onPress, resetControlTimeout, seekSeconds]);
 
-  const height = (size * VIEWBOX_HEIGHT) / VIEWBOX_WIDTH;
-  // The rewind icon is the same path mirrored, so its ring centre mirrors too.
-  const centerX = isForward ? ARC_CENTER_X : VIEWBOX_WIDTH - ARC_CENTER_X;
-  const labelOffsetX = size * (centerX / VIEWBOX_WIDTH - 0.5);
-  const labelOffsetY = height * (ARC_CENTER_Y / VIEWBOX_HEIGHT - 0.5);
-
   const wrapperAnimatedStyle = useAnimatedStyle(
     () => ({opacity: opacity.value}),
     [],
@@ -244,22 +219,25 @@ export const SeekButton = ({
   const labelAnimatedStyle = useAnimatedStyle(
     () => ({
       transform: [
-        {translateX: labelOffsetX + labelTravel.value},
-        {translateY: labelOffsetY},
+        {translateX: labelTravel.value},
         {scale: labelScale.value},
       ],
     }),
-    [labelOffsetX, labelOffsetY],
+    [],
   );
 
   const containerStyle = useMemo(
     () => ({
       width: size,
-      height,
+      height: size,
+      borderRadius: size / 2,
+      backgroundColor: 'rgba(14, 17, 24, 0.44)',
+      borderColor: 'rgba(255, 255, 255, 0.18)',
+      borderWidth: 1,
       alignItems: 'center' as const,
       justifyContent: 'center' as const,
     }),
-    [height, size],
+    [size],
   );
 
   // Widened past the icon so the travelling number is never clipped by the
@@ -278,22 +256,30 @@ export const SeekButton = ({
   );
 
   const isActive = displaySkip > 0;
-  const color = isActive ? '#FFFFFF' : 'rgba(255,255,255,0.78)';
+  const hasPresetIcon = PRESET_SEEK_ICONS.has(seekSeconds);
+  const color = isActive ? '#FFFFFF' : 'rgba(245, 243, 238, 0.92)';
 
   const labelTextStyle = useMemo(
     () => ({
-      color,
-      fontSize: size * 0.29,
-      fontWeight: '400' as const,
+      color: '#F5F3EE',
+      fontSize: size * 0.25,
+      fontWeight: '700' as const,
       includeFontPadding: false,
       textAlign: 'center' as const,
+      backgroundColor: isActive ? 'rgba(12, 15, 22, 0.84)' : 'transparent',
+      paddingHorizontal: isActive ? 7 : 0,
+      paddingVertical: isActive ? 2 : 0,
+      borderRadius: 999,
+      overflow: 'hidden' as const,
     }),
-    [color, size],
+    [isActive, size],
   );
 
-  const label = isActive
+  const burstLabel = isActive
     ? `${isForward ? '+' : '-'}${Math.floor(displaySkip)}`
-    : `${seekSeconds}`;
+    : !hasPresetIcon
+      ? `${seekSeconds}`
+      : '';
 
   return (
     // One opacity source only. Swapping between the controls fade and this
@@ -308,16 +294,34 @@ export const SeekButton = ({
           isForward ? 'Forward' : 'Rewind'
         } ${seekSeconds} seconds`}>
         <View style={containerStyle}>
-          <Animated.View style={iconAnimatedStyle}>
-            <SeekArcIcon size={size} color={color} isForward={isForward} />
+          <Animated.View style={[iconAnimatedStyle, {alignItems: 'center', justifyContent: 'center'}]}>
+            <MaterialCommunityIcons
+              name={getSeekIconName(seekSeconds, isForward)}
+              size={Math.round(size * 0.56)}
+              color={color}
+            />
+            {!hasPresetIcon && !isActive && (
+              <Text
+                style={{
+                  color,
+                  fontSize: Math.max(9, Math.round(size * 0.2)),
+                  fontWeight: '700',
+                  marginTop: -2,
+                  includeFontPadding: false,
+                }}>
+                {seekSeconds}s
+              </Text>
+            )}
           </Animated.View>
-          <Animated.View
-            pointerEvents="none"
-            style={[labelWrapperStyle, labelAnimatedStyle]}>
-            <Text style={labelTextStyle} numberOfLines={1}>
-              {label}
-            </Text>
-          </Animated.View>
+          {Boolean(isActive) && (
+            <Animated.View
+              pointerEvents="none"
+              style={[labelWrapperStyle, labelAnimatedStyle]}>
+              <Text style={labelTextStyle} numberOfLines={1}>
+                {burstLabel}
+              </Text>
+            </Animated.View>
+          )}
         </View>
       </Control>
     </Animated.View>
@@ -333,7 +337,72 @@ interface SeekControlsProps {
   skipFeedbackLeft?: number;
   skipFeedbackRight?: number;
   size?: number;
+  seekButtonsEnabled?: boolean;
+  portrait?: boolean;
+  hasPreviousEpisode?: boolean;
+  hasNextEpisode?: boolean;
+  onPreviousEpisode?: () => void;
+  onNextEpisode?: () => void;
 }
+
+const TransportStepButton = ({
+  icon,
+  accessibilityLabel,
+  size,
+  portrait = false,
+  disabled,
+  visible,
+  onPress,
+  resetControlTimeout,
+}: {
+  icon: 'skip-previous' | 'skip-next';
+  accessibilityLabel: string;
+  size: number;
+  portrait?: boolean;
+  disabled: boolean;
+  visible: boolean;
+  onPress?: () => void;
+  resetControlTimeout?: () => void;
+}) => {
+  const opacity = useSharedValue(visible ? 1 : 0);
+  useEffect(() => {
+    opacity.value = withTiming(visible ? 1 : 0, {duration: visible ? 110 : 240});
+  }, [opacity, visible]);
+  const animatedStyle = useAnimatedStyle(() => ({opacity: opacity.value}), []);
+  const btnSize = Math.round(size * (portrait ? 0.68 : 0.76));
+  return (
+    <Animated.View style={animatedStyle}>
+      <Control
+        disabled={!visible || disabled}
+        callback={onPress}
+        resetControlTimeout={resetControlTimeout}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        style={[
+          styles.control,
+          {padding: portrait ? 4 : 8, opacity: disabled ? 0.42 : 0.96},
+        ]}>
+        <View
+          style={{
+            width: btnSize,
+            height: btnSize,
+            borderRadius: btnSize / 2,
+            backgroundColor: 'rgba(14, 17, 24, 0.56)',
+            borderColor: 'rgba(255, 255, 255, 0.22)',
+            borderWidth: 1,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}>
+          <MaterialIcons
+            name={icon}
+            size={Math.round(btnSize * 0.62)}
+            color="#F5F3EE"
+          />
+        </View>
+      </Control>
+    </Animated.View>
+  );
+};
 
 /**
  * Rewind/forward pair rendered in its own always-mounted layer, outside the
@@ -349,35 +418,82 @@ export const SeekControls = ({
   skipFeedbackLeft = 0,
   skipFeedbackRight = 0,
   size = 54,
-}: SeekControlsProps) => (
-  // While the controls are hidden the layer must not swallow taps, otherwise
-  // the gesture surface underneath never sees the double tap.
-  <View
-    pointerEvents={showControls ? 'box-none' : 'none'}
-    style={styles.row}>
-    <SeekButton
-      direction="backward"
-      seekSeconds={seekSeconds}
-      size={size}
-      disabled={!showControls}
-      visible={showControls || skipFeedbackLeft > 0}
-      skipTime={skipFeedbackLeft}
-      onPress={onPressRewind}
-      resetControlTimeout={resetControlTimeout}
-    />
-    <View style={styles.spacer} pointerEvents="none" />
-    <SeekButton
-      direction="forward"
-      seekSeconds={seekSeconds}
-      size={size}
-      disabled={!showControls}
-      visible={showControls || skipFeedbackRight > 0}
-      skipTime={skipFeedbackRight}
-      onPress={onPressForward}
-      resetControlTimeout={resetControlTimeout}
-    />
-  </View>
-);
+  seekButtonsEnabled = true,
+  portrait = false,
+  hasPreviousEpisode = false,
+  hasNextEpisode = false,
+  onPreviousEpisode,
+  onNextEpisode,
+}: SeekControlsProps) => {
+  const showEpisodeNav = Boolean(onPreviousEpisode || onNextEpisode);
+  const sideGap = portrait ? 2 : 10;
+  const centerGap = showEpisodeNav ? (portrait ? '24%' : '26%') : '35%';
+  const effectiveSeekSize = portrait && showEpisodeNav ? Math.round(size * 0.88) : size;
+  return (
+    // While the controls are hidden the layer must not swallow taps, otherwise
+    // the gesture surface underneath never sees the double tap.
+    <View
+      pointerEvents={showControls ? 'box-none' : 'none'}
+      style={styles.row}>
+      <View style={{flexDirection: 'row', alignItems: 'center', gap: sideGap}} pointerEvents="box-none">
+        {showEpisodeNav && (
+          <TransportStepButton
+            icon="skip-previous"
+            accessibilityLabel="Previous episode"
+            size={effectiveSeekSize}
+            portrait={portrait}
+            disabled={!hasPreviousEpisode}
+            visible={showControls}
+            onPress={onPreviousEpisode}
+            resetControlTimeout={resetControlTimeout}
+          />
+        )}
+        {seekButtonsEnabled && (
+          <SeekButton
+            direction="backward"
+            seekSeconds={seekSeconds}
+            size={effectiveSeekSize}
+            disabled={!showControls}
+            visible={showControls || skipFeedbackLeft > 0}
+            skipTime={skipFeedbackLeft}
+            onPress={onPressRewind}
+            resetControlTimeout={resetControlTimeout}
+          />
+        )}
+      </View>
+      <View
+        style={{width: centerGap}}
+        pointerEvents="none"
+      />
+      <View style={{flexDirection: 'row', alignItems: 'center', gap: sideGap}} pointerEvents="box-none">
+        {seekButtonsEnabled && (
+          <SeekButton
+            direction="forward"
+            seekSeconds={seekSeconds}
+            size={effectiveSeekSize}
+            disabled={!showControls}
+            visible={showControls || skipFeedbackRight > 0}
+            skipTime={skipFeedbackRight}
+            onPress={onPressForward}
+            resetControlTimeout={resetControlTimeout}
+          />
+        )}
+        {showEpisodeNav && (
+          <TransportStepButton
+            icon="skip-next"
+            accessibilityLabel="Next episode"
+            size={effectiveSeekSize}
+            portrait={portrait}
+            disabled={!hasNextEpisode}
+            visible={showControls}
+            onPress={onNextEpisode}
+            resetControlTimeout={resetControlTimeout}
+          />
+        )}
+      </View>
+    </View>
+  );
+};
 
 const styles = {
   row: {
@@ -391,12 +507,7 @@ const styles = {
     justifyContent: 'center' as const,
     zIndex: 100000,
   },
-  // Matches the play/pause control width so the buttons keep the same
-  // positions they had inside the PlayPause row.
-  spacer: {
-    width: '35%' as const,
-  },
   control: {
-    opacity: 0.7,
+    opacity: 0.92,
   },
 };

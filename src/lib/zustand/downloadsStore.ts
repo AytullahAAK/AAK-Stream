@@ -310,6 +310,26 @@ const getStatusSignature = (downloads: Record<string, DownloadItem>) => {
 // of downloads or to any status is written at once, with all pending changes.
 // Other changes (progress, speed) are written at most once per interval, and
 // pending ones are written when the app leaves the foreground.
+let downloadsPersistSuspended = false;
+let downloadsPersistControls: {
+  discardAndSuspend: () => void;
+  prepareRestoreRestart: () => void;
+} | null = null;
+
+export const discardDownloadsPersistForRestart = (): void => {
+  downloadsPersistSuspended = true;
+  downloadsPersistControls?.discardAndSuspend();
+};
+
+export const prepareDownloadsPersistForRestoreRestart = (): void => {
+  downloadsPersistControls?.prepareRestoreRestart();
+  downloadsPersistSuspended = true;
+};
+
+export const resumeDownloadsPersist = (): void => {
+  downloadsPersistSuspended = false;
+};
+
 const createDownloadsPersistStorage =
   (): PersistStorage<PersistedDownloads> => {
     const storage = createJSONStorage<PersistedDownloads>(() =>
@@ -322,10 +342,23 @@ const createDownloadsPersistStorage =
     let timer: ReturnType<typeof setTimeout> | null = null;
     let lastSignature: string | null = null;
 
+    const clearQueue = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      pending = null;
+      lastSignature = null;
+    };
+
     const flush = () => {
       if (timer) {
         clearTimeout(timer);
         timer = null;
+      }
+      if (downloadsPersistSuspended) {
+        pending = null;
+        return;
       }
       if (!pending) {
         return;
@@ -333,6 +366,18 @@ const createDownloadsPersistStorage =
       const {name, value} = pending;
       pending = null;
       storage.setItem(name, value);
+    };
+
+    downloadsPersistControls = {
+      discardAndSuspend: () => {
+        downloadsPersistSuspended = true;
+        clearQueue();
+      },
+      prepareRestoreRestart: () => {
+        flush();
+        downloadsPersistSuspended = true;
+        clearQueue();
+      },
     };
 
     // Optional chaining: test environments mock react-native without AppState.
@@ -345,6 +390,10 @@ const createDownloadsPersistStorage =
     return {
       getItem: name => storage.getItem(name),
       setItem: (name, value) => {
+        if (downloadsPersistSuspended) {
+          clearQueue();
+          return;
+        }
         pending = {name, value};
         const signature = `${Boolean(value.state.storageFullHold)}:${getStatusSignature(
           value.state.downloads || {},
@@ -359,12 +408,10 @@ const createDownloadsPersistStorage =
         }
       },
       removeItem: name => {
-        pending = null;
-        if (timer) {
-          clearTimeout(timer);
-          timer = null;
+        clearQueue();
+        if (downloadsPersistSuspended) {
+          return Promise.resolve();
         }
-        lastSignature = null;
         return storage.removeItem(name);
       },
     };

@@ -11,6 +11,7 @@ import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import './global.css';
 import Home from './screens/home/Home';
 import Info from './screens/home/Info';
+import ContinueWatchingScreen from './screens/home/ContinueWatchingScreen';
 import Player from './screens/home/Player';
 import {getInitialVideoIntent, subscribeVideoIntent, setVideoIntentsEnabled, supportsVideoIntents, videoIntentPlayerParams, type VideoIntentPayload} from './lib/services/videoIntent';
 import Settings from './screens/settings/Settings';
@@ -45,7 +46,16 @@ import PlayerControlSettings from './screens/settings/PlayerControlSettings';
 import Appearance from './screens/settings/Appearance';
 import DataManagement from './screens/settings/DataManagement';
 import FollowedShows from './screens/settings/FollowedShows';
+import DeviceActivationScreen from './screens/activation/DeviceActivationScreen';
+import AccountAuthScreen from './screens/account/AccountAuthScreen';
+import AccountProfileScreen from './screens/account/AccountProfileScreen';
+import AccountManageScreen from './screens/account/AccountManageScreen';
+import AAKPremiumScreen from './screens/account/AAKPremiumScreen';
+import MyDevicesScreen from './screens/account/MyDevicesScreen';
+import PrivacySecurityScreen from './screens/account/PrivacySecurityScreen';
+import {useActivationStore} from './lib/activation/deviceActivation';
 import {M3ThemeProvider} from './theme/M3ThemeProvider';
+import {useAAKTheme, useM3Colors} from './theme/M3PaletteContext';
 import {AppState, Linking, LogBox, Platform, useWindowDimensions, View} from 'react-native';
 import {vegaCastService} from './lib/remote/vegaCastService';
 import {EpisodeLink, Stream} from './lib/providers/types';
@@ -61,6 +71,11 @@ import Constants from 'expo-constants';
 import {settingsStorage, migrateWatchProgressFromCacheStorage} from './lib/storage';
 import {syncParallelStreaming} from './lib/parallelStreaming';
 import {updateProvidersService} from './lib/services/UpdateProviders';
+import {cleanupStaleUpdateApks} from './lib/services/apkVerification';
+import {
+  checkForAppUpdate,
+  promptAvailableUpdateDialog,
+} from './lib/services/appUpdateService';
 import {checkStartupNotice} from './lib/services/startupNotice';
 import {
   checkFollowedShowsIfDue,
@@ -74,6 +89,7 @@ import notificationService from './lib/services/Notification';
 import WafWebViewDialog from './components/WafWebViewDialog';
 import VerificationConsentDialog from './components/VerificationConsentDialog';
 import ProviderSandboxHost from './components/ProviderSandboxHost';
+import AmbientBackdrop from './components/AmbientBackdrop';
 import {syncDohSettings} from './lib/services/dohService';
 import {syncWarpSettings} from './lib/services/warpService';
 import {syncByeDpiSettings} from './lib/services/byeDpiService';
@@ -122,6 +138,7 @@ enableFreeze(true);
 export type HomeStackParamList = {
   Home: undefined;
   Info: {link: string; provider?: string; poster?: string};
+  ContinueWatching: {localOnly?: boolean} | undefined;
   ScrollList: {
     filter: string;
     title?: string;
@@ -197,6 +214,12 @@ export type SettingsStackParamList = {
   DataManagement: SettingsSearchParams;
   FollowedShows: SettingsSearchParams;
   Info: {link: string; provider?: string; poster?: string};
+  AccountAuth: {initialTab?: 'signin' | 'signup' | 'forgot'} | undefined;
+  AccountProfile: undefined;
+  AccountManage: undefined;
+  AAKPremium: undefined;
+  MyDevices: undefined;
+  PrivacySecurity: undefined;
 };
 
 export type DownloadsStackParamList = {
@@ -225,7 +248,7 @@ export const navigationRef = createNavigationContainerRef<RootStackParamList>();
 let pendingVideo: VideoIntentPayload | undefined;
 const openVideoIntent = (payload: VideoIntentPayload): void => {
   if (!settingsStorage.isOpenVideosFromOtherAppsEnabled()) return;
-  if (!navigationRef.isReady()) {
+  if (!useActivationStore.getState().activated || !navigationRef.isReady()) {
     pendingVideo = payload;
     return;
   }
@@ -249,7 +272,7 @@ LogBox.ignoreLogs([
 ]);
 
 export const openDownloadsScreen = (): void => {
-  if (!navigationRef.isReady()) {
+  if (!useActivationStore.getState().activated || !navigationRef.isReady()) {
     pendingDownloadsNavigation = true;
     return;
   }
@@ -269,7 +292,7 @@ export const openInfoScreen = (params: {
   provider?: string;
   poster?: string;
 }): void => {
-  if (!navigationRef.isReady()) {
+  if (!useActivationStore.getState().activated || !navigationRef.isReady()) {
     pendingInfoNavigation = params;
     return;
   }
@@ -286,7 +309,7 @@ export const openInfoScreen = (params: {
 // Opens Extensions with the add source dialog prefilled. The user still
 // confirms there, so another app or web page cannot add a source silently.
 const openAddSourceScreen = (payload: SourceIntentPayload): void => {
-  if (!navigationRef.isReady()) {
+  if (!useActivationStore.getState().activated || !navigationRef.isReady()) {
     pendingAddSource = payload;
     return;
   }
@@ -314,33 +337,22 @@ const rootStackScreenOptions = {
   contentStyle: {backgroundColor: 'transparent'},
 } as const;
 
-const navigationTheme = {
-  fonts: {
-    regular: {
-      fontFamily: 'Inter_400Regular',
-      fontWeight: '400',
-    },
-    medium: {
-      fontFamily: 'Inter_500Medium',
-      fontWeight: '500',
-    },
-    bold: {
-      fontFamily: 'Inter_700Bold',
-      fontWeight: '700',
-    },
-    heavy: {
-      fontFamily: 'Inter_800ExtraBold',
-      fontWeight: '800',
-    },
+const navigationFonts = {
+  regular: {
+    fontFamily: 'Inter_400Regular',
+    fontWeight: '400',
   },
-  dark: true,
-  colors: {
-    background: 'transparent',
-    card: 'black',
-    primary: '#E4E4E4',
-    text: 'white',
-    border: 'black',
-    notification: '#E4E4E4',
+  medium: {
+    fontFamily: 'Inter_500Medium',
+    fontWeight: '500',
+  },
+  bold: {
+    fontFamily: 'Inter_700Bold',
+    fontWeight: '700',
+  },
+  heavy: {
+    fontFamily: 'Inter_800ExtraBold',
+    fontWeight: '800',
   },
 } as const;
 
@@ -440,13 +452,50 @@ function TabScreenInsetProvider({
   );
 }
 
+const ROOT_TAB_ROUTES = new Set([
+  'Home',
+  'Search',
+  'WatchList',
+  'Downloads',
+  'Settings',
+]);
+
+function StackScreenAmbientLayout({
+  children,
+  routeName,
+}: {
+  children: React.ReactNode;
+  routeName: string;
+}) {
+  const colors = useM3Colors();
+  if (ROOT_TAB_ROUTES.has(routeName)) {
+    return <>{children}</>;
+  }
+  return (
+    <View style={{flex: 1, backgroundColor: colors.background}}>
+      <AmbientBackdrop />
+      {children}
+    </View>
+  );
+}
+
 function HomeStackScreen() {
+  const renderLayout = useCallback(
+    ({children, route}: {children: React.ReactNode; route: {name: string}}) => (
+      <StackScreenAmbientLayout routeName={route.name}>
+        {children}
+      </StackScreenAmbientLayout>
+    ),
+    [],
+  );
   return (
     <HomeStack.Navigator
       screenListeners={navigationWorkListeners}
+      screenLayout={renderLayout}
       screenOptions={stackScreenOptions}>
       <HomeStack.Screen name="Home" component={Home} />
       <HomeStack.Screen name="Info" component={Info} />
+      <HomeStack.Screen name="ContinueWatching" component={ContinueWatchingScreen} />
       <HomeStack.Screen name="ScrollList" component={ScrollList} />
       <HomeStack.Screen name="Webview" component={WebView} />
     </HomeStack.Navigator>
@@ -454,9 +503,18 @@ function HomeStackScreen() {
 }
 
 function SearchStackScreen() {
+  const renderLayout = useCallback(
+    ({children, route}: {children: React.ReactNode; route: {name: string}}) => (
+      <StackScreenAmbientLayout routeName={route.name}>
+        {children}
+      </StackScreenAmbientLayout>
+    ),
+    [],
+  );
   return (
     <SearchStack.Navigator
       screenListeners={navigationWorkListeners}
+      screenLayout={renderLayout}
       screenOptions={stackScreenOptions}>
       <SearchStack.Screen name="Search" component={Search} />
       <SearchStack.Screen name="ScrollList" component={ScrollList} />
@@ -468,9 +526,18 @@ function SearchStackScreen() {
 }
 
 function WatchListStackScreen() {
+  const renderLayout = useCallback(
+    ({children, route}: {children: React.ReactNode; route: {name: string}}) => (
+      <StackScreenAmbientLayout routeName={route.name}>
+        {children}
+      </StackScreenAmbientLayout>
+    ),
+    [],
+  );
   return (
     <WatchListStack.Navigator
       screenListeners={navigationWorkListeners}
+      screenLayout={renderLayout}
       screenOptions={stackScreenOptions}>
       <WatchListStack.Screen name="WatchList" component={Library} />
       <WatchListStack.Screen name="LocalContent" component={LocalContent} />
@@ -480,9 +547,18 @@ function WatchListStackScreen() {
 }
 
 function DownloadsStackScreen() {
+  const renderLayout = useCallback(
+    ({children, route}: {children: React.ReactNode; route: {name: string}}) => (
+      <StackScreenAmbientLayout routeName={route.name}>
+        {children}
+      </StackScreenAmbientLayout>
+    ),
+    [],
+  );
   return (
     <DownloadsStack.Navigator
       screenListeners={navigationWorkListeners}
+      screenLayout={renderLayout}
       screenOptions={stackScreenOptions}>
       <DownloadsStack.Screen name="Downloads" component={Downloads} />
       <DownloadsStack.Screen
@@ -496,20 +572,34 @@ function DownloadsStackScreen() {
 
 function SettingsStackScreen() {
   const insets = useSafeAreaInsets();
-  const subpageOptions = useMemo(
-    () => ({contentStyle: {flex: 1, paddingTop: isTV ? 0 : insets.top}}),
-    [insets.top],
+  const colors = useM3Colors();
+  const renderLayout = useCallback(
+    ({children, route}: {children: React.ReactNode; route: {name: string}}) => {
+      if (ROOT_TAB_ROUTES.has(route.name)) {
+        return <>{children}</>;
+      }
+      const needsTopPadding = route.name !== 'DownloadsStack' && route.name !== 'Info';
+      return (
+        <View style={{flex: 1, backgroundColor: colors.background}}>
+          <AmbientBackdrop />
+          <View style={{flex: 1, paddingTop: needsTopPadding && !isTV ? insets.top : 0}}>
+            {children}
+          </View>
+        </View>
+      );
+    },
+    [colors.background, insets.top],
   );
 
   return (
     <SettingsStack.Navigator
       screenListeners={navigationWorkListeners}
+      screenLayout={renderLayout}
       screenOptions={stackScreenOptions}>
       <SettingsStack.Screen name="Settings" component={Settings} />
       <SettingsStack.Screen
         name="Appearance"
         component={Appearance}
-        options={subpageOptions}
       />
       {/* <SettingsStack.Screen
         name="DisableProviders"
@@ -518,30 +608,25 @@ function SettingsStackScreen() {
       <SettingsStack.Screen
         name="About"
         component={About}
-        options={subpageOptions}
       />
-      <SettingsStack.Screen name="PlayerSettings" component={PlayerSettings} options={subpageOptions} />
-      <SettingsStack.Screen name="PlayerControlSettings" component={PlayerControlSettings} options={subpageOptions} />
-      <SettingsStack.Screen name="DataManagement" component={DataManagement} options={subpageOptions} />
+      <SettingsStack.Screen name="PlayerSettings" component={PlayerSettings} />
+      <SettingsStack.Screen name="PlayerControlSettings" component={PlayerControlSettings} />
+      <SettingsStack.Screen name="DataManagement" component={DataManagement} />
       <SettingsStack.Screen
         name="FollowedShows"
         component={FollowedShows}
-        options={subpageOptions}
       />
       <SettingsStack.Screen
         name="Info"
         component={Info}
-        options={subpageOptions}
       />
       <SettingsStack.Screen
         name="Preferences"
         component={Preferences}
-        options={subpageOptions}
       />
       <SettingsStack.Screen
         name="Extensions"
         component={Extensions}
-        options={subpageOptions}
       />
       <SettingsStack.Screen
         name="DownloadsStack"
@@ -550,7 +635,30 @@ function SettingsStackScreen() {
       <SettingsStack.Screen
         name="SubTitlesPreferences"
         component={SubtitlePreference}
-        options={subpageOptions}
+      />
+      <SettingsStack.Screen
+        name="AccountAuth"
+        component={AccountAuthScreen}
+      />
+      <SettingsStack.Screen
+        name="AccountProfile"
+        component={AccountProfileScreen}
+      />
+      <SettingsStack.Screen
+        name="AccountManage"
+        component={AccountManageScreen}
+      />
+      <SettingsStack.Screen
+        name="AAKPremium"
+        component={AAKPremiumScreen}
+      />
+      <SettingsStack.Screen
+        name="MyDevices"
+        component={MyDevicesScreen}
+      />
+      <SettingsStack.Screen
+        name="PrivacySecurity"
+        component={PrivacySecurityScreen}
       />
     </SettingsStack.Navigator>
   );
@@ -586,6 +694,7 @@ function TabStack() {
       headerShown: false,
       freezeOnBlur: true,
       tabBarHideOnKeyboard: true,
+      sceneStyle: {backgroundColor: 'transparent'},
     }),
     [isLargeScreen],
   );
@@ -678,11 +787,29 @@ function TabStack() {
 }
 
 const App = () => {
-  useEffect(()=>{
-    void Linking.getInitialURL().then(url=>{if(url)vegaCastService.handleInvitation(url);});
-    const subscription=Linking.addEventListener('url',event=>{vegaCastService.handleInvitation(event.url);});
-    return()=>subscription.remove();
-  },[]);
+  const activated = useActivationStore(state => state.activated);
+  const checkingActivation = useActivationStore(state => state.checking);
+
+  useEffect(() => {
+    useActivationStore.getState().refreshStatus().catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!checkingActivation && !activated) {
+      hideBootSplash({fade: true}).catch(() => {});
+    }
+  }, [activated, checkingActivation]);
+
+  useEffect(() => {
+    if (!activated) return;
+    void Linking.getInitialURL().then(url => {
+      if (url) vegaCastService.handleInvitation(url);
+    });
+    const subscription = Linking.addEventListener('url', event => {
+      vegaCastService.handleInvitation(event.url);
+    });
+    return () => subscription.remove();
+  }, [activated]);
   const [hasFirebase] = useState(
     () =>
       Boolean(Constants?.expoConfig?.extra?.hasFirebase) &&
@@ -709,6 +836,7 @@ const App = () => {
 
   // Reconcile downloads once the store hydrates, then start shared folder sync.
   useEffect(() => {
+    if (!activated) return;
     let reconciled = false;
     const reconcile = () => {
       if (reconciled) {
@@ -725,7 +853,7 @@ const App = () => {
       return;
     }
     return useDownloadsStore.persist.onFinishHydration(reconcile);
-  }, []);
+  }, [activated]);
 
   // One AppState listener and one timer. They were registered twice, so every
   // foreground, background and 30 s tick ran the sync twice.
@@ -831,6 +959,7 @@ const App = () => {
 
   // Initialize update service
   useEffect(() => {
+    if (!activated) return;
     // Start automatic update checking at app startup
     updateProvidersService.startAutomaticUpdateCheck();
     syncEpisodeCheckSchedule().catch(() => {});
@@ -849,7 +978,7 @@ const App = () => {
       appStateSub.remove();
       updateProvidersService.stopAutomaticUpdateCheck();
     };
-  }, []);
+  }, [activated]);
 
   // Initialize DNS over HTTPS, Cloudflare WARP & ByeDPI
   useEffect(() => {
@@ -864,12 +993,22 @@ const App = () => {
     );
   }, []);
 
-  // Skip upstream Vega APK self-update and Vega CDN notices in AAK Stream so
-  // users are never prompted to overwrite AAK Stream with upstream Vega builds.
+  // Cleanup stale update APKs on startup and check GitHub Releases only after Device Activation.
   useEffect(() => {
     void checkForUpdate;
     void checkStartupNotice;
-  }, []);
+    if (!activated) return;
+    return scheduleWhenIdle(() => {
+      cleanupStaleUpdateApks().catch(() => {});
+      checkForAppUpdate({force: false})
+        .then(outcome => {
+          if (outcome.status === 'available' && outcome.update) {
+            promptAvailableUpdateDialog(outcome.update);
+          }
+        })
+        .catch(() => {});
+    }, 2800);
+  }, [activated]);
 
   useEffect(() => subscribeSourceIntent(openAddSourceScreen), []);
   useEffect(() => subscribeVideoIntent(openVideoIntent), []);
@@ -913,43 +1052,92 @@ const App = () => {
     }
   }, [hasFirebase]);
 
+function ThemedAppShell({
+  onReady,
+  onStateChange,
+  activated,
+  checkingActivation,
+}: {
+  onReady: () => void;
+  onStateChange: () => void;
+  activated: boolean;
+  checkingActivation: boolean;
+}) {
+  const colors = useM3Colors();
+  const {isDark} = useAAKTheme();
+  const dynamicNavigationTheme = useMemo(
+    () => ({
+      fonts: navigationFonts,
+      dark: isDark,
+      colors: {
+        background: 'transparent',
+        card: colors.surfaceContainer,
+        primary: colors.primary,
+        text: colors.onSurface,
+        border: colors.outlineVariant,
+        notification: colors.primary,
+      },
+    }),
+    [colors.onSurface, colors.outlineVariant, colors.primary, colors.surfaceContainer, isDark],
+  );
+
+  return (
+    <>
+      <SystemBars style={isDark ? 'light' : 'dark'} />
+      <AppDialogHost />
+      <GlobalErrorBoundary>
+        <QueryClientProvider client={queryClient}>
+          <GestureHandlerRootView
+            style={{flex: 1, backgroundColor: colors.background}}>
+            <AmbientBackdrop />
+            {checkingActivation ? null : !activated ? (
+              <DeviceActivationScreen />
+            ) : (
+              <>
+                <NavigationContainer
+                  ref={navigationRef}
+                  onReady={onReady}
+                  onStateChange={onStateChange}
+                  theme={dynamicNavigationTheme}>
+                  <Stack.Navigator
+                    screenListeners={navigationWorkListeners}
+                    screenOptions={rootStackScreenOptions}>
+                    <Stack.Screen name="TabStack" component={TabStack} />
+                    <Stack.Screen
+                      name="Player"
+                      component={Player}
+                      options={playerScreenOptions}
+                    />
+                  </Stack.Navigator>
+                </NavigationContainer>
+                {/* Global WAF / captcha solving dialog, triggered by providers via
+                  providerContext.openWebView */}
+                <VerificationConsentDialog />
+                <WafWebViewDialog />
+                <RemoteVolumeToast />
+                <TitlePreviewHost />
+                {/* Isolated realm that runs untrusted provider code. Must stay
+                  mounted for the app lifetime: every provider call is dispatched
+                  into it. */}
+                <ProviderSandboxHost />
+              </>
+            )}
+          </GestureHandlerRootView>
+        </QueryClientProvider>
+      </GlobalErrorBoundary>
+    </>
+  );
+}
+
   return (
     <SafeAreaProvider>
-      <SystemBars style="light" />
       <M3ThemeProvider>
-        <AppDialogHost />
-        <GlobalErrorBoundary>
-          <QueryClientProvider client={queryClient}>
-            <GestureHandlerRootView style={{flex: 1, backgroundColor: 'black'}}>
-              <NavigationContainer
-                ref={navigationRef}
-                onReady={handleNavigationReady}
-                onStateChange={handleNavigationStateChange}
-                theme={navigationTheme}>
-                <Stack.Navigator
-                  screenListeners={navigationWorkListeners}
-                  screenOptions={rootStackScreenOptions}>
-                  <Stack.Screen name="TabStack" component={TabStack} />
-                  <Stack.Screen
-                    name="Player"
-                    component={Player}
-                    options={playerScreenOptions}
-                  />
-                </Stack.Navigator>
-              </NavigationContainer>
-              {/* Global WAF / captcha solving dialog, triggered by providers via
-                providerContext.openWebView */}
-              <VerificationConsentDialog />
-              <WafWebViewDialog />
-              <RemoteVolumeToast />
-              <TitlePreviewHost />
-              {/* Isolated realm that runs untrusted provider code. Must stay
-                mounted for the app lifetime: every provider call is dispatched
-                into it. */}
-              <ProviderSandboxHost />
-            </GestureHandlerRootView>
-          </QueryClientProvider>
-        </GlobalErrorBoundary>
+        <ThemedAppShell
+          activated={activated}
+          checkingActivation={checkingActivation}
+          onReady={handleNavigationReady}
+          onStateChange={handleNavigationStateChange}
+        />
       </M3ThemeProvider>
     </SafeAreaProvider>
   );

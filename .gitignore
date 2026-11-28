@@ -34,7 +34,6 @@ local.properties
 *.keystore
 *.jks
 *eas.json
-!debug.keystore
 
 /android
 /ios
@@ -99,3 +98,8 @@ google-services.json
 
 # Source-built and cached FFmpeg ARMv7 output
 .native/
+
+# Owner-only offline device activation private keys (NEVER commit or bundle)
+.keys/
+*.pem
+

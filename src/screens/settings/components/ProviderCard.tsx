@@ -10,6 +10,7 @@ import {TVFocusable} from '../../../components/tv';
 import ProviderAdultBadge from '../../../components/ProviderAdultBadge';
 import type {ProviderExtension} from '../../../lib/storage/extensionStorage';
 import {useM3Colors} from '../../../theme/M3PaletteContext';
+import {getThemeFromColors} from '../../../theme/tokens';
 import {useTVFocusBorderColor} from '../../../lib/tv/useTVFocusBorderColor';
 import {isTV} from '../../../lib/tv/constants';
 import {
@@ -64,6 +65,7 @@ const ProviderCard = ({
   onOpenSettings,
 }: ProviderCardProps) => {
   const colors = useM3Colors();
+  const {glass} = getThemeFromColors(colors);
   const focusBorderColor = useTVFocusBorderColor();
   const [isCardFocused, setIsCardFocused] = useState(false);
 
@@ -80,7 +82,7 @@ const ProviderCard = ({
           ? focusBorderColor
           : active && !isTV
             ? colors.primary
-            : 'rgba(255, 255, 255, 0.08)',
+            : glass.border,
         borderRadius: 24,
         borderWidth: isCardFocused ? 3 : active && !isTV ? 2 : 1,
         transform: [{scale: isCardFocused && !isTV ? 1.02 : 1}],

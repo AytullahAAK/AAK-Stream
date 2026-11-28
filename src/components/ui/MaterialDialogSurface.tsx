@@ -10,6 +10,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import {useM3Colors, useM3HostTheme} from '../../theme/M3PaletteContext';
+import {getThemeFromColors} from '../../theme/tokens';
 import {isTV} from '../../lib/tv';
 
 interface MaterialDialogSurfaceProps {
@@ -29,6 +30,7 @@ const MaterialDialogSurface = ({
 }: MaterialDialogSurfaceProps) => {
   const colors = useM3Colors();
   const hostTheme = useM3HostTheme();
+  const {glass} = getThemeFromColors(colors);
   const dialogFocusRef = useRef<React.ElementRef<typeof TVFocusGuideView>>(null);
 
   useEffect(() => {
@@ -57,7 +59,7 @@ const MaterialDialogSurface = ({
         <View
           style={{
             flex: 1,
-            backgroundColor: 'rgba(0, 0, 0, 0.78)',
+            backgroundColor: glass.backdrop,
             justifyContent: 'center',
             alignItems: 'center',
             padding: 24,
@@ -86,7 +88,7 @@ const MaterialDialogSurface = ({
                 overflow: 'hidden',
                 padding: 24,
                 borderWidth: 1,
-                borderColor: 'rgba(245, 243, 238, 0.12)',
+                borderColor: glass.borderStrong,
                 zIndex: 10,
               },
               style,

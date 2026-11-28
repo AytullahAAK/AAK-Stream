@@ -30,7 +30,7 @@ export type PlayerControl = {
   visible: boolean;
   onPress: () => void;
 };
-export const PLAYER_CONTROL_COLOR = 'rgba(255,255,255,0.6)';
+export const PLAYER_CONTROL_COLOR = 'rgba(245, 243, 238, 0.88)';
 const Button = isTV ? TVFocusPressable : TouchableOpacity;
 const BOTTOM_EDGE_PADDING = 12;
 
@@ -160,7 +160,7 @@ export default function PlayerControlBar({
             style={{
               color: PLAYER_CONTROL_COLOR,
               fontSize: 12 * appearance.scale,
-              fontWeight: '300',
+              fontWeight: '500',
               flexShrink: 0,
             }}>
             {appearance.labels === 'short'
@@ -175,6 +175,12 @@ export default function PlayerControlBar({
     backgroundColor: `rgba(0,0,0,${appearance.backgroundOpacity})`,
     overflow: 'hidden' as const,
     borderRadius: 28 * appearance.scale,
+    ...(appearance.backgroundOpacity > 0
+      ? {
+          borderWidth: 1,
+          borderColor: 'rgba(255, 255, 255, 0.14)',
+        }
+      : {}),
   };
   if (top)
     return (
@@ -271,7 +277,7 @@ export function PlayerBottomControlBar({left, right, ...props}: BottomBarProps) 
         gap: 12,
         width: '100%',
       }}>
-      <View style={{flexShrink: 1, minWidth: 0}}>
+      <View style={{flexShrink: 1, minWidth: 0, maxWidth: '76%'}}>
         <PlayerControlBar {...props} ids={left} compact />
       </View>
       <View style={{flexShrink: 1, minWidth: 0}}>

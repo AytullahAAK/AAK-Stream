@@ -1,7 +1,15 @@
 import React from 'react';
-import {Image, View, type ImageStyle, type StyleProp, type ViewStyle} from 'react-native';
+import {
+  Image,
+  StyleSheet,
+  View,
+  type ImageStyle,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import AppText from './ui/Text';
 import {useM3Colors} from '../theme/M3PaletteContext';
+import {getThemeFromColors} from '../theme/tokens';
 
 const AAK_MARK_SOURCE = require('../../assets/aak-mark.png');
 
@@ -10,9 +18,9 @@ export type AakBrandMarkSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 const MARK_DIMENSIONS: Record<AakBrandMarkSize, number> = {
   xs: 24,
   sm: 32,
-  md: 44,
-  lg: 68,
-  xl: 96,
+  md: 42,
+  lg: 64,
+  xl: 90,
 };
 
 interface AakBrandMarkProps {
@@ -35,7 +43,11 @@ const AakBrandMark: React.FC<AakBrandMarkProps> = ({
   imageStyle,
 }) => {
   const colors = useM3Colors();
+  const {isDark, glass} = getThemeFromColors(colors);
   const markSize = MARK_DIMENSIONS[size];
+  const framePadding = size === 'xs' ? 3 : size === 'sm' ? 4 : size === 'md' ? 5 : 8;
+  const frameSize = markSize + framePadding * 2;
+  const frameRadius = Math.round(frameSize * 0.28);
   const resolvedAccent = accentColor || colors.primary;
 
   return (
@@ -44,22 +56,40 @@ const AakBrandMark: React.FC<AakBrandMarkProps> = ({
         {
           alignItems: 'center',
           flexDirection: 'row',
-          gap: compact ? 8 : 10,
+          gap: compact ? 8 : 12,
         },
         style,
       ]}>
-      <Image
-        source={AAK_MARK_SOURCE}
-        resizeMode="contain"
-        accessibilityLabel="AAK Stream emblem"
-        style={[
-          {
-            height: markSize,
-            width: markSize,
-          },
-          imageStyle,
-        ]}
-      />
+      <View
+        style={{
+          alignItems: 'center',
+          backgroundColor: isDark ? '#F1EEE7' : '#FAF8F4',
+          borderColor: isDark ? 'rgba(255, 255, 255, 0.22)' : glass.borderStrong,
+          borderRadius: frameRadius,
+          borderWidth: StyleSheet.hairlineWidth * 2,
+          height: frameSize,
+          justifyContent: 'center',
+          padding: framePadding,
+          shadowColor: '#000000',
+          shadowOffset: {width: 0, height: isDark ? 4 : 2},
+          shadowOpacity: isDark ? 0.35 : 0.08,
+          shadowRadius: isDark ? 8 : 5,
+          elevation: isDark ? 5 : 2,
+          width: frameSize,
+        }}>
+        <Image
+          source={AAK_MARK_SOURCE}
+          resizeMode="contain"
+          accessibilityLabel="AAK Stream emblem"
+          style={[
+            {
+              height: markSize,
+              width: markSize,
+            },
+            imageStyle,
+          ]}
+        />
+      </View>
       {showWordmark ? (
         <View style={{justifyContent: 'center'}}>
           <View style={{alignItems: 'baseline', flexDirection: 'row', gap: 5}}>
@@ -75,7 +105,7 @@ const AakBrandMark: React.FC<AakBrandMarkProps> = ({
               }
               style={{
                 color: colors.onBackground,
-                letterSpacing: 1.4,
+                letterSpacing: 1.5,
               }}>
               AAK
             </AppText>
@@ -89,7 +119,7 @@ const AakBrandMark: React.FC<AakBrandMarkProps> = ({
               }
               style={{
                 color: resolvedAccent,
-                letterSpacing: 2.2,
+                letterSpacing: 2.3,
               }}>
               STREAM
             </AppText>

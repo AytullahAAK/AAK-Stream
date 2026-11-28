@@ -1,5 +1,5 @@
 import ScreenSafeArea from '../components/ui/ScreenSafeArea';
-import { View, Pressable, useWindowDimensions } from 'react-native';
+import { View, Pressable, StyleSheet, useWindowDimensions } from 'react-native';
 import React, { useEffect, useState, useRef, useMemo, useCallback, memo } from 'react';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { HomeStackParamList, SearchStackParamList } from '../App';
@@ -11,11 +11,14 @@ import {useBrowsingProvider} from '../lib/hooks/useVisibleProviders';
 import { settingsStorage } from '../lib/storage';
 import { FlashList } from '@shopify/flash-list';
 import { BlurView } from 'expo-blur';
+import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import SkeletonLoader from '../components/Skeleton';
+import useTitlePreviewStore from '../lib/zustand/titlePreviewStore';
 import { providerManager } from '../lib/services/ProviderManager';
 import IconButton from '../components/ui/IconButton';
 import AppText from '../components/ui/Text';
 import { useM3Colors } from '../theme/M3PaletteContext';
+import { getThemeFromColors } from '../theme/tokens';
 import { parseAspectRatio } from '../components/MediaPosterCard';
 import { isTV, useTVRemote } from '../lib/tv';
 import { useTVFocusBorderColor } from '../lib/tv/useTVFocusBorderColor';
@@ -45,6 +48,7 @@ const ScrollListCard = memo(({
   dominantRatio,
   hasTVPreferredFocus,
   onPress,
+  onLongPress,
   onTVFocus,
 }: {
   item: Post;
@@ -53,9 +57,11 @@ const ScrollListCard = memo(({
   dominantRatio: number;
   hasTVPreferredFocus: boolean;
   onPress: () => void;
+  onLongPress?: () => void;
   onTVFocus?: () => void;
 }) => {
   const colors = useM3Colors();
+  const { glass } = getThemeFromColors(colors);
   const focusBorderColor = useTVFocusBorderColor();
   const [isFocused, setIsFocused] = useState(false);
   const pressableRef = useRef<View>(null);
@@ -123,6 +129,8 @@ const ScrollListCard = memo(({
         forgetFocus();
       }}
       onPress={handlePress}
+      onLongPress={onLongPress}
+      delayLongPress={350}
       style={{
         zIndex: isFocused ? 999 : 1,
         transform: [{scale: isFocused ? 1.05 : 1}],
@@ -130,7 +138,7 @@ const ScrollListCard = memo(({
       className={
         viewType === 1
           ? 'flex flex-col m-3 items-center'
-          : 'flex-row m-3 items-center'
+          : 'flex-row mx-3 my-2.5 items-center'
       }>
       <View
         style={{
@@ -142,7 +150,7 @@ const ScrollListCard = memo(({
           backgroundColor: colors.surfaceContainerHigh,
           // Fixed width so focus does not shrink the poster.
           borderWidth: isTV ? 3 : 1,
-          borderColor: isFocused ? focusBorderColor : 'rgba(255, 255, 255, 0.08)',
+          borderColor: isFocused ? focusBorderColor : glass.border,
         }}>
         <Image
           source={{
@@ -201,15 +209,16 @@ const ScrollListCard = memo(({
       <AppText
         role={viewType === 1 ? 'bodySmall' : 'bodyLargeEmphasized'}
         numberOfLines={2}
-        style={
+        style={[
           viewType === 1
             ? { width: gridPosterWidth, marginTop: 6 }
-            : undefined
-        }
+            : undefined,
+          { color: isFocused ? colors.onBackground : colors.onSurface },
+        ]}
         className={
           viewType === 1
-            ? `text-center ${isFocused ? 'text-white font-bold' : 'text-m3-on-surface'}`
-            : `ml-3.5 flex-1 ${isFocused ? 'text-white font-bold' : 'text-m3-on-surface'}`
+            ? `text-center ${isFocused ? 'font-bold' : ''}`
+            : `ml-3.5 flex-1 ${isFocused ? 'font-bold' : ''}`
         }>
         {item.title}
       </AppText>
@@ -219,6 +228,7 @@ const ScrollListCard = memo(({
 
 const ScrollList = ({ route }: Props): React.ReactElement => {
   const colors = useM3Colors();
+  const { glass } = getThemeFromColors(colors);
   const floatingTabBarInset = useFloatingTabBarInset();
   const { width: windowWidth } = useWindowDimensions();
   const navigation =
@@ -381,7 +391,7 @@ const ScrollList = ({ route }: Props): React.ReactElement => {
   );
 
   return (
-    <ScreenSafeArea className="h-full w-full bg-m3-background p-4">
+    <ScreenSafeArea className="h-full w-full bg-transparent p-4">
       <View className="w-full px-4 font-semibold my-6 flex-row justify-between items-center">
         <View style={{flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1}}>
           <IconButton
@@ -443,6 +453,31 @@ const ScrollList = ({ route }: Props): React.ReactElement => {
                     poster: item?.image,
                   })
                 }
+                onLongPress={() => {
+                  if (settingsStorage.isHapticFeedbackEnabled()) {
+                    ReactNativeHapticFeedback.trigger('effectClick', {
+                      enableVibrateFallback: true,
+                      ignoreAndroidSystemSettings: false,
+                    });
+                  }
+                  const targetProvider =
+                    item.provider || route.params.providerValue || provider.value;
+                  useTitlePreviewStore.getState().showPreview({
+                    richTitle: {
+                      title: item.title,
+                      link: item.link,
+                      poster: item?.image,
+                      providerValue: targetProvider,
+                    },
+                    dismissOnRelease: false,
+                    onOpenDetails: () =>
+                      navigation.navigate('Info', {
+                        link: item.link,
+                        provider: targetProvider,
+                        poster: item?.image,
+                      }),
+                  });
+                }}
               />
             );
           }}

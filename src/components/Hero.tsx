@@ -1,6 +1,8 @@
 import {normalizeContentTags} from '../lib/contentTags';
 import {fitArtworkSize} from '../lib/artworkLayout';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import {StatusBar} from 'expo-status-bar';
+import AmbientBackdrop from './AmbientBackdrop';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import {settingsStorage} from '../lib/storage';
 import {useIsFocused, useNavigation} from '@react-navigation/native';
@@ -19,6 +21,7 @@ import {
   Image,
   Modal,
   Pressable,
+  TouchableOpacity,
   View,
   findNodeHandle,
   Keyboard,
@@ -43,12 +46,13 @@ import {
 } from '../lib/hooks/useHomePageData';
 import {useBrowsingProvider} from '../lib/hooks/useVisibleProviders';
 import useHeroStore from '../lib/zustand/herostore';
+import useAmbientStore from '../lib/zustand/ambientStore';
 import useWatchListStore, {type WatchList} from '../lib/zustand/watchListStore';
 import useNavigationPreferencesStore from '../lib/zustand/navigationPreferencesStore';
 import LibraryCollectionDialog from './library/LibraryCollectionDialog';
 import {useM3Colors} from '../theme/M3PaletteContext';
 import {mixHex} from '../theme/seeds';
-import {AAK_GLASS} from '../theme/tokens';
+import {getThemeFromColors} from '../theme/tokens';
 import AakBrandMark from './AakBrandMark';
 import {
   fetchIMDbSuggestions,
@@ -62,14 +66,28 @@ import AppText from './ui/Text';
 import {isTV} from '../lib/tv';
 import {TVFocusable, TVFocusGuide} from './tv';
 import {useTVFocusBorderColor} from '../lib/tv/useTVFocusBorderColor';
+import AccountAvatarButton from './AccountAvatarButton';
 
 interface HeroProps {
   isDrawerOpen: boolean;
+  isAccountOpen?: boolean;
   isVisible?: boolean;
   onOpenDrawer: () => void;
+  onOpenAccount?: () => void;
 }
 
 const IMAGE_COLOR_FALLBACK = '#FFFFFF';
+
+const withHexAlpha = (hex: string, alpha: number): string => {
+  const clean = String(hex || '').trim().replace('#', '');
+  if (!/^[0-9a-f]{6}$/i.test(clean)) {
+    return `rgba(239, 233, 223, ${alpha})`;
+  }
+  const red = parseInt(clean.slice(0, 2), 16);
+  const green = parseInt(clean.slice(2, 4), 16);
+  const blue = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+};
 
 const getReadableContentColor = (backgroundColor: string) => {
   const hex = backgroundColor.replace('#', '').slice(0, 6);
@@ -84,21 +102,9 @@ const getReadableContentColor = (backgroundColor: string) => {
     : '#FFFFFF';
 };
 
-// Kept outside the component: React Compiler cannot compile a component whose
-// try block contains conditional expressions.
-const extractHeroAccentColor = async (
-  imageUri: string,
-): Promise<string | undefined> => {
-  const accent = await extractImageAccent(
-    imageUri,
-    'shared-image-accent-v3:' + imageUri,
-  );
-  return accent ? mixHex(accent, '#FFFFFF', 0.72) : undefined;
-};
-
-const HERO_HEIGHT = 410;
-const HERO_CONTENT_BOTTOM = 22;
-const MIN_POSTER_HEIGHT = 110;
+const DEFAULT_HERO_HEIGHT = 485;
+const HERO_CONTENT_BOTTOM = 26;
+const MIN_POSTER_HEIGHT = 118;
 
 const useAppActive = () => {
   const [active, setActive] = useState(AppState.currentState === 'active');
@@ -146,6 +152,7 @@ const HeroTopButton = React.forwardRef<
     ref,
   ) => {
     const focusBorderColor = useTVFocusBorderColor();
+    const {glass} = getThemeFromColors(useM3Colors());
 
     if (isTV) {
       return (
@@ -166,8 +173,8 @@ const HeroTopButton = React.forwardRef<
           focusBorderColor={focusBorderColor}
           style={{
             alignItems: 'center',
-            backgroundColor: filled ? AAK_GLASS.fillStrong : AAK_GLASS.fill,
-            borderColor: filled ? AAK_GLASS.borderStrong : AAK_GLASS.border,
+            backgroundColor: filled ? glass.artworkPillFill : glass.artworkButtonFill,
+            borderColor: glass.artworkBorder,
             borderRadius: 24,
             borderWidth: 1,
             height: 48,
@@ -179,7 +186,7 @@ const HeroTopButton = React.forwardRef<
             <MaterialCommunityIcons
               name={icon}
               size={28}
-              color={filled ? '#FFFFFF' : focused ? '#FFFFFF' : iconColor}
+              color={filled ? '#F4F2ED' : focused ? '#F4F2ED' : iconColor}
             />
           )}
         </TVFocusable>
@@ -194,11 +201,11 @@ const HeroTopButton = React.forwardRef<
         accessibilityRole="button"
         disabled={disabled}
         onPress={onPress}
-        android_ripple={{color: filled ? 'rgba(245,243,238,0.16)' : 'rgba(245,243,238,0.18)', borderless: false}}
+        android_ripple={{color: 'rgba(244, 242, 237, 0.18)', borderless: false}}
         style={{
-          backgroundColor: filled ? AAK_GLASS.fillStrong : AAK_GLASS.fill,
+          backgroundColor: filled ? glass.artworkPillFill : glass.artworkButtonFill,
           borderRadius: 22,
-          borderColor: filled ? AAK_GLASS.borderStrong : AAK_GLASS.border,
+          borderColor: glass.artworkBorder,
           borderWidth: 1,
           alignItems: 'center',
           height: 44,
@@ -210,7 +217,7 @@ const HeroTopButton = React.forwardRef<
         <MaterialCommunityIcons
           name={icon}
           size={filled ? 23 : 24}
-          color={filled ? '#FFFFFF' : iconColor}
+          color={filled ? '#F4F2ED' : iconColor}
         />
       </Pressable>
     );
@@ -218,8 +225,26 @@ const HeroTopButton = React.forwardRef<
 );
 
 const Hero = memo(
-  ({isDrawerOpen, isVisible = true, onOpenDrawer}: HeroProps) => {
+  ({
+    isDrawerOpen,
+    isAccountOpen = false,
+    isVisible = true,
+    onOpenDrawer,
+    onOpenAccount,
+  }: HeroProps) => {
     const colors = useM3Colors();
+    const {isDark, glass} = getThemeFromColors(colors);
+    const ambientArtworkPrimary = useAmbientStore(state => state.artworkPrimary);
+    const heroBaseColor = isDark ? '#0F131C' : '#EFE9DF';
+    const safeHeroBase =
+      typeof colors.background === 'string' &&
+      /^#[0-9a-f]{6}$/i.test(colors.background)
+        ? colors.background
+        : heroBaseColor;
+    const heroFadeColor =
+      ambientArtworkPrimary && /^#[0-9a-f]{6}$/i.test(ambientArtworkPrimary)
+        ? mixHex(ambientArtworkPrimary, safeHeroBase, isDark ? 0.88 : 0.82)
+        : safeHeroBase;
     const insets = useSafeAreaInsets();
     const [logoFailed, setLogoFailed] = useState(false);
     const [searchActive, setSearchActive] = useState(false);
@@ -382,7 +407,12 @@ const Hero = memo(
     // The image is drawn once its size is known, so it never jumps from sharp
     // to blurred.
     const {ready: artworkReady, posterLike, aspectRatio} = useArtworkShape(imageUri);
-    const {width: viewportWidth} = useWindowDimensions();
+    const {width: viewportWidth, height: viewportHeight} = useWindowDimensions();
+    const heroHeight = isTV
+      ? 440
+      : viewportHeight > 0
+        ? Math.min(545, Math.max(465, Math.round(viewportHeight * 0.59)))
+        : DEFAULT_HERO_HEIGHT;
     // The title block waits for the same measurement, so it appears once at
     // its final size instead of shrinking when poster mode kicks in.
     const textReady = !imageUri || artworkReady;
@@ -390,14 +420,17 @@ const Hero = memo(
     // It is left out when that space is too small to show it well.
     const [contentHeight, setContentHeight] = useState(0);
     // Poster mode also uses a smaller logo and title to leave it more room.
-    const posterTop = insets.top + 8;
-    const posterBottom = HERO_CONTENT_BOTTOM + contentHeight + 10;
-    const posterSize = fitArtworkSize(aspectRatio ?? 2 / 3, viewportWidth - 48,
-      Math.max(0, HERO_HEIGHT - posterTop - posterBottom));
+    const posterTop = insets.top + (isTV ? 72 : 68);
+    const posterBottom = HERO_CONTENT_BOTTOM + contentHeight + 12;
+    const posterSize = fitArtworkSize(
+      aspectRatio ?? 2 / 3,
+      viewportWidth - 56,
+      Math.max(0, heroHeight - posterTop - posterBottom),
+    );
     const showPoster =
       posterLike &&
       contentHeight > 0 &&
-      HERO_HEIGHT - posterTop - posterBottom >= MIN_POSTER_HEIGHT;
+      heroHeight - posterTop - posterBottom >= MIN_POSTER_HEIGHT;
 
     useEffect(() => {
       setSearchButtonColor(IMAGE_COLOR_FALLBACK);
@@ -507,13 +540,20 @@ const Hero = memo(
       )
         return;
       let cancelled = false;
-      extractHeroAccentColor(imageUri).then(accent => {
-        if (!cancelled && accent) setSearchButtonColor(accent);
-      });
+      extractImageAccent(imageUri, 'shared-image-accent-v3:' + imageUri).then(
+        rawAccent => {
+          if (cancelled || !rawAccent) return;
+          useAmbientStore
+            .getState()
+            .setAmbientArtwork(rawAccent, mixHex(rawAccent, '#FFFFFF', 0.35), hero?.link);
+          setSearchButtonColor(mixHex(rawAccent, '#FFFFFF', 0.72));
+        },
+      );
       return () => {
         cancelled = true;
       };
     }, [
+      hero?.link,
       imageUri,
       loadedImageUri,
       isVisible,
@@ -524,9 +564,32 @@ const Hero = memo(
     const genres = useMemo(
       // Poster mode keeps genres to one short row to leave the poster room.
       () =>
-        normalizeContentTags(heroData?.genre || heroData?.tags || []).slice(0, posterLike ? 2 : 3),
+        normalizeContentTags(heroData?.genre || heroData?.tags || []).slice(0, posterLike ? 3 : 4),
       [heroData, posterLike],
     );
+    const heroRating = useMemo(() => {
+      const raw = heroData?.imdbRating ?? heroData?.rating;
+      if (raw === undefined || raw === null) return undefined;
+      const num = parseFloat(String(raw));
+      return Number.isFinite(num) && num > 0 ? num.toFixed(1) : undefined;
+    }, [heroData]);
+    const heroYear = useMemo(() => {
+      const raw = heroData?.releaseInfo || heroData?.year || heroData?.releaseDate;
+      if (!raw) return undefined;
+      const match = String(raw).match(/\d{4}(?:[–-]\d{4})?/);
+      return match ? match[0] : undefined;
+    }, [heroData]);
+    const heroKindLabel = useMemo(() => {
+      const t = String(heroData?.type || '').toLowerCase();
+      if (t === 'series' || t === 'tv') return 'SERIES';
+      if (t === 'movie' || t === 'film') return 'FILM';
+      return 'FEATURED';
+    }, [heroData]);
+    const heroBlurb = useMemo(() => {
+      if (posterLike) return undefined;
+      const raw = heroData?.description || heroData?.synopsis;
+      return typeof raw === 'string' && raw.trim().length > 0 ? raw.trim() : undefined;
+    }, [heroData, posterLike]);
     const openDetails = useCallback(() => {
       if (!hero?.link) {
         return;
@@ -539,62 +602,75 @@ const Hero = memo(
     }, [hero, heroData, navigation, provider.value]);
 
     return (
-      <GestureDetector gesture={swipeGesture}>
-        <View
-          style={{
-            backgroundColor: colors.surfaceContainerLow,
-            borderBottomLeftRadius: 28,
-            borderBottomRightRadius: 28,
-            height: HERO_HEIGHT,
-            overflow: 'hidden',
-          }}>
-          <Animated.View style={[{position: 'absolute', inset: 0}, dragStyle]}>
-            {!imageUri ? (
-              <View
-                style={{
-                  flex: 1,
-                  backgroundColor: colors.surfaceContainerHighest,
-                }}
-              />
-            ) : !artworkReady ? (
-              <View
-                style={{
-                  flex: 1,
-                  backgroundColor: colors.surfaceContainerHighest,
-                }}
-              />
-            ) : (
-              <Animated.Image
-                key={imageUri}
-                entering={FadeIn.duration(450)}
-                source={imageSource}
-                onLoad={updateSearchButtonColor}
-                resizeMode="cover"
-                resizeMethod="resize"
-                // A tall cover crop otherwise retains full-HD landscape bitmaps.
-                // Bound the phone background upload; the foreground stays sharp.
-                // Supported by the native Image view; missing from this TV fork's TS props.
-                {...{resizeMultiplier: isTV ? 1 : 0.5}}
-                blurRadius={posterLike ? (isTV ? 18 : 6) : 0}
-                style={{
-                  height: '100%',
-                  opacity: posterLike ? 0.75 : 1,
-                  width: '100%',
-                }}
-              />
-            )}
-          </Animated.View>
+      <View style={{position: 'relative'}}>
+        <GestureDetector gesture={swipeGesture}>
+          <View
+            style={{
+              backgroundColor: 'transparent',
+              height: heroHeight,
+              overflow: 'hidden',
+            }}>
+            <Animated.View style={[{position: 'absolute', inset: 0}, dragStyle]}>
+              {!imageUri ? (
+                <View
+                  style={{
+                    flex: 1,
+                    backgroundColor: colors.surfaceContainerHighest,
+                  }}
+                />
+              ) : !artworkReady ? (
+                <View
+                  style={{
+                    flex: 1,
+                    backgroundColor: colors.surfaceContainerHighest,
+                  }}
+                />
+              ) : (
+                <Animated.Image
+                  key={imageUri}
+                  entering={FadeIn.duration(450)}
+                  source={imageSource}
+                  onLoad={updateSearchButtonColor}
+                  resizeMode="cover"
+                  resizeMethod="resize"
+                  // A tall cover crop otherwise retains full-HD landscape bitmaps.
+                  // Bound the phone background upload; the foreground stays sharp.
+                  // Supported by the native Image view; missing from this TV fork's TS props.
+                  {...{resizeMultiplier: isTV ? 1 : 0.5}}
+                  blurRadius={posterLike ? (isTV ? 22 : 10) : 0}
+                  style={{
+                    height: '100%',
+                    opacity: posterLike ? 0.72 : 1,
+                    width: '100%',
+                  }}
+                />
+              )}
+            </Animated.View>
 
-          <LinearGradient
-            colors={[
-              AAK_GLASS.scrimTop,
-              'rgba(7, 8, 11, 0.14)',
-              'rgba(7, 8, 11, 0.78)',
-              colors.background,
-            ]}
-            locations={[0, 0.28, 0.7, 1]}
-            style={{position: 'absolute', inset: 0}}
-          />
+            {/* Vintage atmospheric & ambient dissolve gradient */}
+            <LinearGradient
+              colors={
+                isDark
+                  ? [
+                      'rgba(15, 19, 28, 0.54)',
+                      'rgba(15, 19, 28, 0.10)',
+                      'rgba(24, 21, 30, 0.40)',
+                      withHexAlpha(heroFadeColor, 0.78),
+                      withHexAlpha(heroFadeColor, 0.96),
+                      heroFadeColor,
+                    ]
+                  : [
+                      'rgba(22, 18, 15, 0.40)',
+                      'rgba(239, 233, 223, 0.04)',
+                      'rgba(232, 216, 196, 0.34)',
+                      withHexAlpha(heroFadeColor, 0.78),
+                      withHexAlpha(heroFadeColor, 0.96),
+                      heroFadeColor,
+                    ]
+              }
+              locations={[0, 0.24, 0.56, 0.79, 0.92, 1]}
+              style={{position: 'absolute', inset: 0}}
+            />
           {showPoster ? (
             // The sharp poster sits over its blurred copy, between the top
             // buttons and the title block, never behind the text.
@@ -618,10 +694,14 @@ const Hero = memo(
                 style={{
                   width: posterSize.width,
                   height: posterSize.height,
-                  borderRadius: 14,
+                  borderRadius: 20,
                   borderWidth: 1,
-                  borderColor: AAK_GLASS.border,
-                  elevation: 12,
+                  borderColor: glass.artworkBorder,
+                  shadowColor: '#000000',
+                  shadowOffset: {width: 0, height: 10},
+                  shadowOpacity: isDark ? 0.45 : 0.24,
+                  shadowRadius: 20,
+                  elevation: 14,
                   overflow: 'hidden',
                 }}>
                 <Image
@@ -646,46 +726,101 @@ const Hero = memo(
               top: insets.top + (isTV ? 16 : 6),
               zIndex: 30,
             }}>
-            <HeroTopButton
+            <AccountAvatarButton
               ref={hamburgerRef}
               onLayout={updateHamburgerNode}
-              icon="menu"
-              iconColor={searchButtonColor}
-              label="Open provider drawer"
-              disabled={isDrawerOpen}
-              hasTVPreferredFocus={isTV && !isDrawerOpen}
+              disabled={isDrawerOpen || isAccountOpen}
+              hasTVPreferredFocus={isTV && !isDrawerOpen && !isAccountOpen}
               nextFocusRight={searchNode ?? undefined}
               nextFocusDown={watchNowNode ?? undefined}
               nextFocusUp={hamburgerNode ?? undefined}
-              onPress={onOpenDrawer}
+              onPress={onOpenAccount ?? onOpenDrawer}
             />
-            {!isTV ? (
-              <View
-                pointerEvents="none"
+            {isTV ? (
+              <TVFocusable
+                accessibilityRole="button"
+                accessibilityLabel={`Switch catalog source, current ${provider.display_name}`}
+                onPress={onOpenDrawer}
+                borderRadius={999}
                 style={{
                   alignItems: 'center',
-                  backgroundColor: AAK_GLASS.pillFill,
-                  borderColor: AAK_GLASS.border,
+                  backgroundColor: glass.artworkPillFill,
+                  borderColor: glass.artworkBorder,
+                  borderRadius: 999,
+                  borderWidth: 1,
+                  flexDirection: 'row',
+                  gap: 8,
+                  paddingHorizontal: 14,
+                  paddingVertical: 7,
+                }}>
+                <MaterialCommunityIcons
+                  name="layers-triple-outline"
+                  size={16}
+                  color="#F4F2ED"
+                />
+                <AppText
+                  role="labelMediumEmphasized"
+                  numberOfLines={1}
+                  style={{color: '#F4F2ED'}}>
+                  {provider?.display_name || 'Sources'}
+                </AppText>
+              </TVFocusable>
+            ) : (
+              <TouchableOpacity
+                activeOpacity={0.78}
+                accessibilityRole="button"
+                accessibilityLabel={`Switch catalog source, current ${provider.display_name}`}
+                hitSlop={{top: 10, bottom: 10, left: 10, right: 10}}
+                onPress={onOpenDrawer}
+                style={{
+                  alignItems: 'center',
+                  backgroundColor: glass.artworkPillFill,
+                  borderColor: glass.artworkBorder,
                   borderRadius: 999,
                   borderWidth: 1,
                   flexDirection: 'row',
                   gap: 6,
-                  paddingHorizontal: 10,
+                  maxWidth: viewportWidth - 144,
+                  paddingHorizontal: 11,
                   paddingVertical: 5,
                 }}>
                 <AakBrandMark size="xs" showWordmark={false} />
                 <AppText
                   role="labelSmallEmphasized"
+                  numberOfLines={1}
                   style={{
-                    color: '#F5F3EE',
+                    color: '#F4F2ED',
                     fontSize: 10.5,
                     fontWeight: '700',
-                    letterSpacing: 1.4,
+                    letterSpacing: 1.3,
                   }}>
                   AAK STREAM
                 </AppText>
-              </View>
-            ) : null}
+                {provider?.display_name ? (
+                  <>
+                    <View
+                      style={{
+                        backgroundColor: 'rgba(244, 242, 237, 0.45)',
+                        borderRadius: 2,
+                        height: 3,
+                        width: 3,
+                      }}
+                    />
+                    <AppText
+                      role="labelSmall"
+                      numberOfLines={1}
+                      style={{
+                        color: 'rgba(244, 242, 237, 0.86)',
+                        flexShrink: 1,
+                        fontSize: 10.5,
+                        fontWeight: '600',
+                      }}>
+                      {provider.display_name}
+                    </AppText>
+                  </>
+                ) : null}
+              </TouchableOpacity>
+            )}
             <HeroTopButton
               ref={searchRef}
               onLayout={updateSearchNode}
@@ -720,6 +855,73 @@ const Hero = memo(
                 key={hero?.link || 'empty'}
                 entering={FadeIn.duration(350)}
                 style={{alignItems: 'center', width: '100%'}}>
+                {(heroData?.title || hero?.title) ? (
+                  <View
+                    style={{
+                      alignItems: 'center',
+                      flexDirection: 'row',
+                      gap: 8,
+                      justifyContent: 'center',
+                      marginBottom: posterLike ? 4 : 8,
+                    }}>
+                    <View
+                      style={{
+                        backgroundColor: isDark
+                          ? glass.pillFill
+                          : 'rgba(24, 26, 31, 0.08)',
+                        borderColor: glass.border,
+                        borderRadius: 999,
+                        borderWidth: 1,
+                        paddingHorizontal: 9,
+                        paddingVertical: 2.5,
+                      }}>
+                      <AppText
+                        role="labelSmallEmphasized"
+                        style={{
+                          color: colors.onSurfaceVariant,
+                          fontSize: 9.5,
+                          letterSpacing: 1.1,
+                        }}>
+                        {heroKindLabel}
+                      </AppText>
+                    </View>
+                    {heroRating ? (
+                      <View
+                        style={{
+                          alignItems: 'center',
+                          backgroundColor: '#F5C518',
+                          borderRadius: 999,
+                          flexDirection: 'row',
+                          gap: 3,
+                          paddingHorizontal: 8,
+                          paddingVertical: 2.5,
+                        }}>
+                        <MaterialCommunityIcons
+                          name="star"
+                          size={11}
+                          color="#181A1F"
+                        />
+                        <AppText
+                          role="labelSmallEmphasized"
+                          style={{
+                            color: '#181A1F',
+                            fontSize: 10,
+                            fontWeight: '800',
+                          }}>
+                          {heroRating}
+                        </AppText>
+                      </View>
+                    ) : null}
+                    {heroYear ? (
+                      <AppText
+                        role="labelSmallEmphasized"
+                        style={{color: colors.onSurfaceVariant}}>
+                        {heroYear}
+                      </AppText>
+                    ) : null}
+                  </View>
+                ) : null}
+
                 {heroData?.logo && !logoFailed ? (
                   <Image
                     source={{uri: heroData.logo}}
@@ -728,8 +930,8 @@ const Hero = memo(
                     resizeMethod="resize"
                     style={
                       posterLike
-                        ? {height: 60, width: 210}
-                        : {height: 94, width: 280}
+                        ? {height: 58, width: 220}
+                        : {height: 92, width: 290}
                     }
                   />
                 ) : heroData?.title || hero?.title ? (
@@ -737,11 +939,25 @@ const Hero = memo(
                     numberOfLines={posterLike ? 1 : 2}
                     role={posterLike ? 'titleLargeEmphasized' : 'headlineLarge'}
                     style={{
-                      color: '#FFFFFF',
-                      maxWidth: 300,
+                      color: colors.onBackground,
+                      maxWidth: 320,
                       textAlign: 'center',
                     }}>
                     {heroData?.title || hero?.title}
+                  </AppText>
+                ) : null}
+
+                {heroBlurb ? (
+                  <AppText
+                    numberOfLines={2}
+                    role="bodySmall"
+                    style={{
+                      color: colors.onSurfaceVariant,
+                      marginTop: 6,
+                      maxWidth: 340,
+                      textAlign: 'center',
+                    }}>
+                    {heroBlurb}
                   </AppText>
                 ) : null}
 
@@ -750,20 +966,22 @@ const Hero = memo(
                     style={{
                       flexDirection: 'row',
                       flexWrap: 'wrap',
-                      gap: 8,
+                      gap: 7,
                       justifyContent: 'center',
-                      marginTop: posterLike ? 6 : 10,
+                      marginTop: posterLike ? 6 : 9,
                     }}>
                     {genres.map((genre: string) => (
                       <View
                         key={genre}
                         style={{
-                          backgroundColor: AAK_GLASS.pillFill,
-                          borderColor: AAK_GLASS.border,
+                          backgroundColor: isDark
+                            ? glass.pillFill
+                            : 'rgba(250, 248, 244, 0.90)',
+                          borderColor: glass.border,
                           borderRadius: 999,
                           borderWidth: 1,
                           paddingHorizontal: posterLike ? 10 : 12,
-                          paddingVertical: posterLike ? 3 : 5,
+                          paddingVertical: posterLike ? 3 : 4.5,
                         }}>
                         <AppText
                           role={
@@ -771,7 +989,7 @@ const Hero = memo(
                               ? 'labelSmallEmphasized'
                               : 'labelMediumEmphasized'
                           }
-                          style={{color: '#FFFFFF'}}>
+                          style={{color: colors.onSurface}}>
                           {genre}
                         </AppText>
                       </View>
@@ -785,7 +1003,7 @@ const Hero = memo(
               style={{
                 alignItems: 'center',
                 flexDirection: 'row',
-                gap: 12,
+                gap: 10,
                 justifyContent: 'center',
                 marginTop: posterLike ? 10 : 14,
                 width: '100%',
@@ -794,8 +1012,12 @@ const Hero = memo(
                 ref={watchNowRef}
                 onLayout={updateWatchNowNode}
                 variant="filled"
-                containerColor={searchButtonColor}
-                contentColor={getReadableContentColor(searchButtonColor)}
+                containerColor={isDark ? searchButtonColor : colors.primary}
+                contentColor={
+                  isDark
+                    ? getReadableContentColor(searchButtonColor)
+                    : colors.onPrimary
+                }
                 nextFocusUp={hamburgerNode ?? undefined}
                 onPress={openDetails}>
                 Watch now
@@ -804,7 +1026,7 @@ const Hero = memo(
                 <HeroTopButton
                   filled
                   icon={inLibrary ? 'check' : 'plus'}
-                  iconColor="#FFFFFF"
+                  iconColor="#F4F2ED"
                   label={inLibrary ? 'Saved to Library' : 'Add to Library'}
                   onPress={toggleLibrary}
                   nextFocusLeft={watchNowNode}
@@ -813,8 +1035,7 @@ const Hero = memo(
               )}
             </View>
           </Animated.View>
-          {/* The dots sit below the title block so they never take space from
-            the poster. */}
+          {/* Carousel position pill track */}
           {readyLinks.length > 1 ? (
             <View
               accessibilityElementsHidden
@@ -823,7 +1044,7 @@ const Hero = memo(
                 alignSelf: 'center',
                 bottom: 9,
                 flexDirection: 'row',
-                gap: 6,
+                gap: 5,
                 position: 'absolute',
               }}>
               {heroes.map((post, index) =>
@@ -833,11 +1054,13 @@ const Hero = memo(
                     style={{
                       backgroundColor:
                         index === activeIndex
-                          ? '#F5F3EE'
-                          : 'rgba(245,243,238,0.28)',
+                          ? colors.primary
+                          : isDark
+                            ? 'rgba(244, 242, 237, 0.28)'
+                            : 'rgba(24, 26, 31, 0.24)',
                       borderRadius: 3,
-                      height: 5,
-                      width: index === activeIndex ? 20 : 5,
+                      height: 4.5,
+                      width: index === activeIndex ? 22 : 5,
                     }}
                   />
                 ) : null,
@@ -866,6 +1089,8 @@ const Hero = memo(
             <SafeAreaView
               style={{flex: 1, backgroundColor: colors.background}}
               edges={['top', 'left', 'right']}>
+              <AmbientBackdrop />
+              <StatusBar style={isDark ? 'light' : 'dark'} />
               <View
                 style={{
                   flexDirection: 'row',
@@ -976,6 +1201,24 @@ const Hero = memo(
           </Modal>
         </View>
       </GestureDetector>
+      {/* Soft vintage ambient feather spilling smoothly below the hero banner */}
+      <LinearGradient
+        pointerEvents="none"
+        colors={[
+          heroFadeColor,
+          withHexAlpha(heroFadeColor, 0.56),
+          withHexAlpha(heroFadeColor, 0),
+        ]}
+        locations={[0, 0.45, 1]}
+        style={{
+          bottom: -52,
+          height: 54,
+          left: 0,
+          position: 'absolute',
+          right: 0,
+        }}
+      />
+    </View>
     );
   },
 );

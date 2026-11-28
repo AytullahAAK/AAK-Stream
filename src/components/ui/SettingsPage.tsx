@@ -35,7 +35,7 @@ const SettingsPage = ({children, searchFallback}: {
   if (isTV || searchTarget) {
     return (
       <SettingsSearchScrollView searchFallback={searchFallback} focusable={false} accessible={false}
-        className="h-full w-full bg-m3-background"
+        className="h-full w-full bg-transparent"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{paddingBottom: 40 + floatingTabBarInset, paddingTop: 20}}>
         <View style={{paddingHorizontal: 20}}>{items}</View>
@@ -62,7 +62,7 @@ const SettingsPage = ({children, searchFallback}: {
   });
   return (
     <FlatList
-      className="flex-1 w-full bg-m3-background"
+      className="flex-1 w-full bg-transparent"
       data={ready ? rows : rows.slice(0, 4)}
       renderItem={({item}) => <>{item}</>}
       keyExtractor={(item, index) =>

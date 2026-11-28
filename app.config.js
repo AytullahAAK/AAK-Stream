@@ -22,14 +22,14 @@ module.exports = () => {
   const IS_TV = process.env.EXPO_TV === '1' || process.env.APP_VARIANT === 'tv';
   const HAS_FIREBASE =
     !IS_PLAYSTORE && (hasAndroidGoogleServices || hasIosGooglePlist);
-  const PACKAGE_NAME = IS_PLAYSTORE ? 'vega.app' : 'com.vega';
-  const APP_SCHEME = IS_PLAYSTORE ? 'vegaapp' : 'com.vega';
+  const PACKAGE_NAME = IS_PLAYSTORE ? 'vega.app' : 'com.aak.stream';
+  const APP_SCHEME = IS_PLAYSTORE ? 'vegaapp' : 'com.aak.stream';
   const plugins = [
     './plugins/with-custom-native-modules.js',
       [
         'expo-camera',
         {
-          cameraPermission: 'Allow Vega to scan receiver QR codes.',
+          cameraPermission: 'Allow AAK Stream to scan receiver QR codes.',
           recordAudioAndroid: false,
         },
       ],
@@ -152,7 +152,7 @@ module.exports = () => {
       newArchEnabled: true,
       autolinking: {exclude: ['expo-splash-screen']},
       plugins,
-      slug: 'vega',
+      slug: 'aak-stream',
       version: process.env.VEGA_NIGHTLY_DATE
         ? `5.5.0-nightly.${process.env.VEGA_NIGHTLY_DATE}`
         : '5.5.0',

@@ -31,13 +31,14 @@ function ProviderItemContent({
   isSelected: boolean;
   colors: any;
 }) {
+  const {glass} = getThemeFromColors(colors);
   return (
     <View className="flex-col items-center justify-center h-full p-3">
       <View
         style={{
           alignItems: 'center',
           backgroundColor: colors.surfaceContainerLow,
-          borderColor: 'rgba(245, 243, 238, 0.08)',
+          borderColor: glass.border,
           borderRadius: 10,
           borderWidth: 1,
           height: 32,
@@ -183,7 +184,10 @@ import React, {useCallback, useMemo} from 'react';
 import {
   settingsStorage,
   ProviderExtension,
+  extensionStorage,
 } from '../../lib/storage';
+import {extensionManager} from '../../lib/services/ExtensionManager';
+import {getThemeFromColors} from '../../theme/tokens';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import useContentStore from '../../lib/zustand/contentStore';
 import {
@@ -191,15 +195,13 @@ import {
   NativeStackNavigationProp,
 } from '@react-navigation/native-stack';
 import {SettingsStackParamList, TabStackParamList} from '../../App';
-import {MaterialIcons} from '@expo/vector-icons';
+import {MaterialIcons, MaterialCommunityIcons} from '@expo/vector-icons';
 import {
   useFocusEffect,
   useIsFocused,
   useNavigation,
 } from '@react-navigation/native';
 import useNavigationPreferencesStore from '../../lib/zustand/navigationPreferencesStore';
-import useFollowedShowsStore from '../../lib/zustand/followedShowsStore';
-import {getEpisodeUpdateIntervalLabel} from '../../lib/storage/FollowedShowsStorage';
 import AakBrandMark from '../../components/AakBrandMark';
 import DnsPreference from './components/DnsPreference';
 import Button from '../../components/ui/Button';
@@ -213,20 +215,15 @@ import Constants from 'expo-constants';
 import {searchSettings} from './settingsSearch';
 import {scheduleWhenIdle} from '../../lib/performance/idleWork';
 import {useFloatingTabBarInset} from '../../components/navigation/FloatingTabBarInsetContext';
+import {useAccountStore} from '../../lib/zustand/accountStore';
+import {useActivationStore} from '../../lib/activation/deviceActivation';
 type Props = NativeStackScreenProps<SettingsStackParamList, 'Settings'>;
 
 const Settings = ({navigation}: Props) => {
   const [searchQuery, setSearchQuery] = React.useState('');
   const [searchFocused, setSearchFocused] = React.useState(false);
   const [belowFoldReady, setBelowFoldReady] = React.useState(isTV);
-  const followedShowsCount = useFollowedShowsStore(state => state.shows.length);
-  const followedUpdateInterval = useFollowedShowsStore(
-    state => state.updateInterval,
-  );
-  const followedShowsDescription =
-    followedShowsCount > 0
-      ? `${followedShowsCount} ${followedShowsCount === 1 ? 'show' : 'shows'} • ${getEpisodeUpdateIntervalLabel(followedUpdateInterval)}`
-      : `Automatic updates: ${getEpisodeUpdateIntervalLabel(followedUpdateInterval)}`;
+  const [sourcesTick, setSourcesTick] = React.useState(0);
   const [searchHistory, setSearchHistory] = React.useState(
     () => settingsStorage.getSettingsSearchHistory(),
   );
@@ -256,13 +253,40 @@ const Settings = ({navigation}: Props) => {
   const tabNavigation =
     useNavigation<NativeStackNavigationProp<TabStackParamList>>();
   const colors = useM3Colors();
+  const {glass} = getThemeFromColors(colors);
   const floatingTabBarInset = useFloatingTabBarInset();
+  const zendaSourceConnected = React.useMemo(() => {
+    void sourcesTick;
+    return extensionStorage
+      .getProviderSources()
+      .some(source => source.author.toLowerCase() === 'zenda-cross');
+  }, [sourcesTick]);
+  useFocusEffect(
+    useCallback(() => {
+      setSourcesTick(value => value + 1);
+    }, []),
+  );
+  const handleConnectZendaCross = useCallback(() => {
+    extensionManager.ensureBuiltInZendaCrossSource(true);
+    setSourcesTick(value => value + 1);
+    if (settingsStorage.isHapticFeedbackEnabled()) {
+      ReactNativeHapticFeedback.trigger('virtualKey', {
+        enableVibrateFallback: true,
+        ignoreAndroidSystemSettings: false,
+      });
+    }
+    navigation.navigate('Extensions');
+  }, [navigation]);
   const provider = useBrowsingProvider();
   const setProvider = useContentStore(state => state.setProvider);
   const installedProviders = useVisibleInstalledProviders();
   const hideDownloadsTab = useNavigationPreferencesStore(
     state => state.hideDownloadsTab,
   );
+  const accountProfile = useAccountStore(state => state.profile);
+  const membership = useAccountStore(state => state.membership);
+  const deviceActivated = useActivationStore(state => state.activated);
+  const shortDeviceId = useActivationStore(state => state.shortDeviceId);
 
   const handleProviderSelect = useCallback(
     (item: ProviderExtension) => {
@@ -342,7 +366,7 @@ const Settings = ({navigation}: Props) => {
   );
 
   return (
-    <ScreenSafeArea className="bg-m3-background">
+    <ScreenSafeArea className="bg-transparent">
       <TVFocusGuide
         autoFocus={true}
         trapFocusRight={true}
@@ -351,7 +375,7 @@ const Settings = ({navigation}: Props) => {
         <ScrollView
           focusable={false}
           accessible={false}
-          className="h-full w-full bg-m3-background"
+          className="h-full w-full bg-transparent"
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
@@ -430,6 +454,12 @@ const Settings = ({navigation}: Props) => {
                           case 'Extensions':
                           case 'DownloadsStack':
                           case 'PlayerControlSettings':
+                          case 'AccountProfile':
+                          case 'AccountAuth':
+                          case 'AccountManage':
+                          case 'AAKPremium':
+                          case 'MyDevices':
+                          case 'PrivacySecurity':
                             navigation.navigate(result.route);
                             break;
                           default:
@@ -475,20 +505,35 @@ const Settings = ({navigation}: Props) => {
             ) : (
               <>
                 <View className="mb-6">
-                  <AppText
-                    role="labelLarge"
-                    className="mb-3"
-                    style={{color: colors.onSurfaceVariant}}>
-                    Content Provider
-                  </AppText>
+                  <View className="flex-row items-center justify-between mb-3 px-0.5">
+                    <AppText
+                      role="labelLarge"
+                      style={{color: colors.onSurfaceVariant}}>
+                      Content Provider
+                    </AppText>
+                    <View
+                      style={{
+                        backgroundColor: colors.surfaceContainerHigh,
+                        borderColor: glass.border,
+                        borderRadius: 999,
+                        borderWidth: 1,
+                        paddingHorizontal: 10,
+                        paddingVertical: 3,
+                      }}>
+                      <AppText
+                        role="labelSmall"
+                        style={{color: colors.primary, fontWeight: '600'}}>
+                        {provider?.display_name || 'None active'}
+                      </AppText>
+                    </View>
+                  </View>
                   <View
                     style={{
-                      backgroundColor: colors.background,
-                      borderColor: colors.outlineVariant,
+                      backgroundColor: colors.surfaceContainerLow,
+                      borderColor: glass.border,
                       borderRadius: 24,
                       borderWidth: 1,
-                      height: 116,
-                      justifyContent: 'center',
+                      paddingVertical: 14,
                     }}>
                     <ScrollView
                       horizontal
@@ -499,7 +544,7 @@ const Settings = ({navigation}: Props) => {
                       style={{flexGrow: 0}}
                       contentContainerStyle={{
                         alignItems: 'center',
-                        paddingHorizontal: 10,
+                        paddingHorizontal: 12,
                       }}>
                       <View style={{flexDirection: 'row', alignItems: 'center'}}>
                         {providersList}
@@ -507,22 +552,147 @@ const Settings = ({navigation}: Props) => {
                       {installedProviders.length === 0 && (
                         <AppText
                           role="bodyMedium"
-                          style={{color: colors.onSurfaceVariant}}>
-                          No providers installed
+                          style={{
+                            color: colors.onSurfaceVariant,
+                            paddingHorizontal: 8,
+                            paddingVertical: 18,
+                          }}>
+                          No providers installed yet
                         </AppText>
                       )}
                     </ScrollView>
+                    <View
+                      style={{
+                        borderTopColor: glass.border,
+                        borderTopWidth: 1,
+                        marginHorizontal: 14,
+                        marginTop: 12,
+                        paddingTop: 10,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                      }}>
+                      <View style={{flex: 1}}>
+                        <AppText
+                          role="labelMediumEmphasized"
+                          style={{color: colors.onSurface}}>
+                          Built-in Zenda-Cross Source
+                        </AppText>
+                        <AppText
+                          role="bodySmall"
+                          style={{color: colors.onSurfaceVariant, marginTop: 1}}>
+                          {zendaSourceConnected
+                            ? 'Integrated official catalog connected'
+                            : 'Connect official catalog without typing URLs'}
+                        </AppText>
+                      </View>
+                      <TVFocusable
+                        onPress={handleConnectZendaCross}
+                        borderRadius={999}
+                        focusScale={1.04}
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          zendaSourceConnected
+                            ? 'Open Zenda-Cross providers'
+                            : 'Connect built-in Zenda-Cross source'
+                        }
+                        style={{
+                          alignItems: 'center',
+                          backgroundColor: zendaSourceConnected
+                            ? colors.surfaceContainerHighest
+                            : colors.primaryContainer,
+                          borderColor: zendaSourceConnected
+                            ? glass.border
+                            : colors.primary,
+                          borderRadius: 999,
+                          borderWidth: 1,
+                          flexDirection: 'row',
+                          gap: 6,
+                          paddingHorizontal: 12,
+                          paddingVertical: 7,
+                        }}>
+                        <MaterialCommunityIcons
+                          name={zendaSourceConnected ? 'check-decagram' : 'lightning-bolt'}
+                          size={15}
+                          color={
+                            zendaSourceConnected
+                              ? colors.primary
+                              : colors.onPrimaryContainer
+                          }
+                        />
+                        <AppText
+                          role="labelMediumEmphasized"
+                          style={{
+                            color: zendaSourceConnected
+                              ? colors.onSurface
+                              : colors.onPrimaryContainer,
+                          }}>
+                          {zendaSourceConnected ? 'Browse' : 'Connect'}
+                        </AppText>
+                      </TVFocusable>
+                    </View>
                   </View>
                 </View>
                 <SettingsSection title="Provider tools">
                   <SettingsRow
                     ref={providerManagerRowRef}
                     hasTVPreferredFocus={isTV && installedProviders.length === 0}
-                    title="Provider Manager"
-                    description="Install, update, and test provider extensions"
+                    title="Provider Manager & Content Sources"
+                    description="Install, update, test & switch provider extensions"
                     icon="puzzle-outline"
                     divider={false}
                     onPress={() => navigation.navigate('Extensions')}
+                  />
+                </SettingsSection>
+
+                <SettingsSection title="Account & Membership">
+                  <SettingsRow
+                    title={
+                      accountProfile.authMode === 'guest'
+                        ? 'Account & Profile (Guest Mode)'
+                        : `${accountProfile.displayName} (@${accountProfile.username})`
+                    }
+                    description={
+                      accountProfile.authMode === 'guest'
+                        ? 'Sign in, create account, or preview profile UI'
+                        : 'Profile dashboard, manage account & sign out'
+                    }
+                    icon="account-circle-outline"
+                    onPress={() =>
+                      navigation.navigate(
+                        accountProfile.authMode === 'guest'
+                          ? 'AccountAuth'
+                          : 'AccountProfile',
+                      )
+                    }
+                  />
+                  <SettingsRow
+                    title="AAK Premium"
+                    description={
+                      membership.isEntitled
+                        ? 'Active membership & billing'
+                        : 'Plans, benefits & upcoming membership features'
+                    }
+                    icon="crown-outline"
+                    onPress={() => navigation.navigate('AAKPremium')}
+                  />
+                  <SettingsRow
+                    title="My Devices"
+                    description={
+                      deviceActivated
+                        ? `Offline activated (${shortDeviceId || 'Device'})`
+                        : 'Hardware activation status & device list'
+                    }
+                    icon="cellphone-link"
+                    onPress={() => navigation.navigate('MyDevices')}
+                  />
+                  <SettingsRow
+                    title="Privacy & Security"
+                    description="Device Keystore seal & guest data boundaries"
+                    icon="shield-lock-outline"
+                    divider={false}
+                    onPress={() => navigation.navigate('PrivacySecurity')}
                   />
                 </SettingsSection>
 
@@ -532,16 +702,6 @@ const Settings = ({navigation}: Props) => {
 
                 {belowFoldReady ? (
                   <>
-                    <SettingsSection title="Updates">
-                      <SettingsRow
-                        title="Followed shows"
-                        description={followedShowsDescription}
-                        icon="bell-outline"
-                        divider={false}
-                        onPress={() => navigation.navigate('FollowedShows')}
-                      />
-                    </SettingsSection>
-
                     <SettingsSection title="Options">
                       <SettingsRow
                         title="Appearance"
@@ -603,7 +763,7 @@ const Settings = ({navigation}: Props) => {
                           <AppText
                             role="bodySmall"
                             style={{color: colors.onSurfaceVariant, marginTop: 2}}>
-                            Obsidian Cinema Interface · Providers & Local Player
+                            Matte Light & Obsidian Cinema · Providers & Local Player
                           </AppText>
                         </View>
                       </View>

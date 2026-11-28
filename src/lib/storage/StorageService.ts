@@ -54,6 +54,7 @@ export class StorageService implements IStorageService {
   }
 
   setString(key: string, value: string): void {
+    if (storageWritesFrozen) return;
     this.storage.setString(key, value);
     this.didWrite(key);
   }
@@ -65,6 +66,7 @@ export class StorageService implements IStorageService {
   }
 
   setBool(key: string, value: boolean): void {
+    if (storageWritesFrozen) return;
     this.storage.setBool(key, value);
     this.didWrite(key);
   }
@@ -76,6 +78,7 @@ export class StorageService implements IStorageService {
   }
 
   setNumber(key: string, value: number): void {
+    if (storageWritesFrozen) return;
     // Use setInt for number values
     this.storage.setInt(key, value);
     this.didWrite(key);
@@ -110,6 +113,7 @@ export class StorageService implements IStorageService {
 
   // Delete operations
   delete(key: string): void {
+    if (storageWritesFrozen) return;
     this.storage.removeItem(key);
     this.didWrite(key);
   }
@@ -160,6 +164,16 @@ export const providerKvStorage: IStorageService = new StorageService(
 export const providerCookieStorage: IStorageService = new StorageService(
   'provider_cookies',
 );
+
+let storageWritesFrozen = false;
+
+/**
+ * Blocks subsequent StorageService writes once a wipe/restore has committed
+ * and the JS runtime is about to restart.
+ */
+export const setStorageWritesFrozen = (frozen: boolean): void => {
+  storageWritesFrozen = frozen;
+};
 
 const storageClearHooks: Array<() => void> = [];
 export const registerStorageClearHook = (hook: () => void): void => {

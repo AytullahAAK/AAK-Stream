@@ -13,6 +13,7 @@ import * as RNFS from '@dr.pogodin/react-native-fs';
 import RNApkInstaller from '@himanshu8443/react-native-apk-installer';
 import * as IntentLauncher from 'expo-intent-launcher';
 import * as FileSystem from 'expo-file-system/legacy';
+import {verifyUpdateApk} from './apkVerification';
 import type {DownloadSourceType} from '../zustand/downloadsStore';
 
 type NotificationData = Record<string, string | number | object>;
@@ -483,7 +484,7 @@ class NotificationService {
   async requestUnknownAppSourcesPermission(): Promise<boolean> {
     const packageName = RNApkInstaller.packageName;
     if (!packageName) {
-      throw new Error('Unable to determine the Vega Android package name');
+      throw new Error('Unable to determine the AAK Stream Android package name');
     }
 
     await IntentLauncher.startActivityAsync(
@@ -493,7 +494,11 @@ class NotificationService {
     return this.hasUnknownAppSourcesPermission();
   }
 
-  async launchApkInstaller(apkPath: string): Promise<void> {
+  async launchApkInstaller(
+    apkPath: string,
+    expectedSha256?: string | null,
+  ): Promise<void> {
+    await verifyUpdateApk(apkPath, expectedSha256);
     const fileUri = apkPath.startsWith('file://')
       ? apkPath
       : `file://${apkPath}`;
@@ -505,13 +510,20 @@ class NotificationService {
     });
   }
 
-  private installUpdateApk(apkPath: string): Promise<void> {
+  private installUpdateApk(
+    apkPath: string,
+    expectedSha256?: string | null,
+  ): Promise<void> {
     if (this.pendingApkInstall) {
       return this.pendingApkInstall;
     }
 
     const installRequest = (async () => {
+      let verified = false;
       try {
+        await verifyUpdateApk(apkPath, expectedSha256);
+        verified = true;
+
         let canInstall = await this.hasUnknownAppSourcesPermission();
         if (!canInstall) {
           canInstall = await this.requestUnknownAppSourcesPermission();
@@ -521,21 +533,46 @@ class NotificationService {
           await this.displayUpdateNotification({
             id: 'downloadComplete',
             title: 'Install permission required',
-            body: 'Allow Vega to install unknown apps, then tap to retry',
-            data: {filePath: apkPath, action: 'install'},
+            body: 'Allow AAK Stream to install unknown apps, then tap to retry',
+            data: {
+              filePath: apkPath,
+              action: 'install',
+              ...(expectedSha256 ? {expectedSha256} : {}),
+            },
           });
           return;
         }
 
-        await this.launchApkInstaller(apkPath);
+        await this.launchApkInstaller(apkPath, expectedSha256);
         console.log('APK installation initiated successfully');
       } catch (error) {
         console.error('APK installation error:', error);
+        if (!verified) {
+          try {
+            const cleanPath = apkPath.replace(/^file:\/\//, '');
+            if (cleanPath && (await RNFS.exists(cleanPath))) {
+              await RNFS.unlink(cleanPath);
+            }
+          } catch {}
+          await this.displayUpdateNotification({
+            id: 'downloadComplete',
+            title: 'Update verification failed',
+            body:
+              error instanceof Error
+                ? error.message
+                : 'Downloaded APK could not be verified and was removed.',
+          });
+          return;
+        }
         await this.displayUpdateNotification({
           id: 'downloadComplete',
           title: 'Update installation failed',
           body: 'Tap to try installing the update again',
-          data: {filePath: apkPath, action: 'install'},
+          data: {
+            filePath: apkPath,
+            action: 'install',
+            ...(expectedSha256 ? {expectedSha256} : {}),
+          },
         });
       }
     })();
@@ -624,13 +661,16 @@ class NotificationService {
     ) {
       console.log('Install action pressed');
       const filePath = detail.notification?.data?.filePath;
+      const expectedSha = detail.notification?.data?.expectedSha256;
       const apkPath = typeof filePath === 'string' ? filePath : undefined;
+      const expectedSha256 =
+        typeof expectedSha === 'string' ? expectedSha : undefined;
       console.log('APK path:', apkPath);
       const res = apkPath ? await RNFS.exists(apkPath) : false;
       console.log('APK exists:', res);
       if (apkPath && res) {
         console.log('Starting APK installation...');
-        await this.installUpdateApk(apkPath);
+        await this.installUpdateApk(apkPath, expectedSha256);
       } else {
         console.error('APK file not found at path:', apkPath);
       }

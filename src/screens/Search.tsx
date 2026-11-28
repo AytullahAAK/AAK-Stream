@@ -18,7 +18,7 @@ import IconButton from '../components/ui/IconButton';
 import AppText from '../components/ui/Text';
 import SearchField, {type SearchFieldRef} from '../components/ui/SearchField';
 import {useM3Colors} from '../theme/M3PaletteContext';
-import {AAK_GLASS} from '../theme/tokens';
+import {getThemeFromColors} from '../theme/tokens';
 import AakBrandMark from '../components/AakBrandMark';
 import {TVFocusable, TVFocusGuide} from '../components/tv';
 import {isTV} from '../lib/tv';
@@ -103,6 +103,7 @@ const AnimatedContainer = Animated.View;
 
 const Search = () => {
   const colors = useM3Colors();
+  const {glass} = getThemeFromColors(colors);
   const floatingTabBarInset = useFloatingTabBarInset();
   const navigation =
     useNavigation<NativeStackNavigationProp<SearchStackParamList>>();
@@ -340,7 +341,7 @@ const Search = () => {
     searchText.trim().length >= 2 && suggestions.length > 0;
 
   return (
-    <ScreenSafeArea className="flex-1 bg-m3-background">
+    <ScreenSafeArea className="flex-1 bg-transparent">
       {/* Title Section */}
       <HeaderContainer
         {...(!isTV ? {entering: FadeInDown.duration(300)} : {})}
@@ -434,7 +435,7 @@ const Search = () => {
                 style={{
                   alignItems: 'center',
                   backgroundColor: colors.surfaceContainerLow,
-                  borderColor: AAK_GLASS.border,
+                  borderColor: glass.border,
                   borderRadius: 28,
                   borderWidth: 1,
                   justifyContent: 'center',

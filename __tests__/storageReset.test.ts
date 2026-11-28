@@ -42,11 +42,20 @@ jest.mock('react-native-mmkv-storage', () => ({
   },
 }));
 
-import {clearAllMMKVStorage} from '../src/lib/storage/StorageService';
+import {
+  clearAllMMKVStorage,
+  mainStorage,
+  setStorageWritesFrozen,
+} from '../src/lib/storage/StorageService';
 
 describe('clearAllMMKVStorage', () => {
   beforeEach(() => {
+    setStorageWritesFrozen(false);
     jest.clearAllMocks();
+  });
+
+  afterEach(() => {
+    setStorageWritesFrozen(false);
   });
 
   it('clears the default, cache, and provider KV MMKV instances', () => {
@@ -56,5 +65,19 @@ describe('clearAllMMKVStorage', () => {
     expect(mockClearCacheStore).toHaveBeenCalledTimes(1);
     expect(mockClearProviderKvStore).toHaveBeenCalledTimes(1);
     expect(mockClearProviderCookieStore).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores writes after storage is frozen for restart', () => {
+    setStorageWritesFrozen(true);
+    mainStorage.setString('staleKey', 'staleValue');
+    mainStorage.setBool('staleBool', true);
+    mainStorage.setNumber('staleNum', 42);
+    mainStorage.delete('staleKey');
+
+    const firstStoreInstance = (mainStorage as any).storage;
+    expect(firstStoreInstance.setString).not.toHaveBeenCalled();
+    expect(firstStoreInstance.setBool).not.toHaveBeenCalled();
+    expect(firstStoreInstance.setInt).not.toHaveBeenCalled();
+    expect(firstStoreInstance.removeItem).not.toHaveBeenCalled();
   });
 });

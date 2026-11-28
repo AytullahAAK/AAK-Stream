@@ -52,7 +52,7 @@ class VegaLogModule(reactContext: ReactApplicationContext) : ReactContextBaseJav
                 val context = reactApplicationContext
                 val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
                 val header = buildString {
-                    appendLine("Vega ${packageInfo.versionName} (${packageInfo.longVersionCodeCompat()})")
+                    appendLine("AAK Stream ${packageInfo.versionName} (${packageInfo.longVersionCodeCompat()})")
                     appendLine("Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
                     appendLine("Device ${Build.MANUFACTURER} ${Build.MODEL}")
                     appendLine("Detailed logging ${if (VegaLog.detailed) "on" else "off"}")
@@ -67,10 +67,10 @@ class VegaLogModule(reactContext: ReactApplicationContext) : ReactContextBaseJav
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_STREAM, uri)
-                    putExtra(Intent.EXTRA_SUBJECT, "Vega logs")
+                    putExtra(Intent.EXTRA_SUBJECT, "AAK Stream logs")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                val chooser = Intent.createChooser(send, "Share Vega logs").apply {
+                val chooser = Intent.createChooser(send, "Share AAK Stream logs").apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 (context.currentActivity ?: context).startActivity(chooser)

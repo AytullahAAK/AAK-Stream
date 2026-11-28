@@ -63,6 +63,13 @@ const isNewerInstalledVersion = (installed: string, requested: string): boolean 
   return false;
 };
 
+export const BUILT_IN_ZENDA_CROSS_SOURCE_INPUT = 'Zenda-Cross';
+
+export const getBuiltInZendaCrossSource = (): ProviderSource => ({
+  ...createProviderSource(BUILT_IN_ZENDA_CROSS_SOURCE_INPUT),
+  isDefault: true,
+});
+
 export class ExtensionManager {
   private static instance: ExtensionManager;
   private readonly legacyCustomProviderBaseUrlKey = 'customProviderBaseUrl';
@@ -550,9 +557,31 @@ export class ExtensionManager {
   /**
    * Initialize extension system
    */
+  ensureBuiltInZendaCrossSource(setAsDefault = false): ProviderSource {
+    const builtIn = getBuiltInZendaCrossSource();
+    const existing = extensionStorage
+      .getProviderSources()
+      .find(source => source.author.toLowerCase() === builtIn.author.toLowerCase());
+    if (!existing) {
+      extensionStorage.addProviderSources(
+        builtIn.author,
+        builtIn.url,
+        builtIn.manifestUrl,
+      );
+    }
+    const targetAuthor = existing?.author || builtIn.author;
+    if (setAsDefault || !extensionStorage.getProviderSource()) {
+      extensionStorage.setDefaultProviderSource(targetAuthor);
+    }
+    return existing || builtIn;
+  }
+
   async initialize(): Promise<void> {
     try {
       this.migrateLegacyCustomProviderSource();
+      if (extensionStorage.getProviderSources().length === 0) {
+        this.ensureBuiltInZendaCrossSource(true);
+      }
 
       // Load providers from cache
       const source = this.getActiveSource();
@@ -658,3 +687,6 @@ export class ExtensionManager {
  * Global extension manager instance
  */
 export const extensionManager = ExtensionManager.getInstance();
+
+export const ensureBuiltInZendaCrossSource = (setAsDefault = false): ProviderSource =>
+  extensionManager.ensureBuiltInZendaCrossSource(setAsDefault);

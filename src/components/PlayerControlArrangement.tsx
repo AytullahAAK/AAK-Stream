@@ -51,6 +51,7 @@ type TokenProps = {
   nextFocusUp?: number;
   onSelect: (id: PlayerControlId) => void;
   onDragStart: (id: PlayerControlId) => void;
+  onDragEnd?: () => void;
   onDrop: (id: PlayerControlId, x: number, y: number) => void;
 };
 
@@ -68,6 +69,7 @@ function ControlToken({
   onHandle,
   nextFocusUp,
   onDragStart,
+  onDragEnd,
   onDrop,
 }: TokenProps) {
   const id = control.id;
@@ -108,9 +110,10 @@ function ControlToken({
             dx.set(0);
             dy.set(0);
             active.set(false);
+            if (onDragEnd) runOnJS(onDragEnd)();
           }
         }),
-    [id, x, y, dx, dy, active, originX, originY, onDragStart, onDrop],
+    [id, x, y, dx, dy, active, originX, originY, onDragStart, onDragEnd, onDrop],
   );
   const tap = useMemo(
     () => Gesture.Tap().onEnd(() => runOnJS(onSelect)(id)),
@@ -233,6 +236,7 @@ export default function PlayerControlArrangement({layout, hiddenControls, contro
     Math.max(240, Math.min(600, width - 32) - 28),
   );
   const [epoch, setEpoch] = useState(0);
+  const [dragging, setDragging] = useState(false);
   const [message, setMessage] = useState(
     isTV ? 'Select a control to open its move actions. Press Up to return to the selected control.' : 'Hold and drag to rearrange. Tap a control for more options.',
   );
@@ -250,11 +254,15 @@ export default function PlayerControlArrangement({layout, hiddenControls, contro
     moreY + Math.max(1, Math.ceil(draft.more.length / columns)) * CELL_HEIGHT + MENU_PADDING * 2;
   const startDrag = useCallback(
     (id: PlayerControlId) => {
+      setDragging(true);
       setSelected(id);
       onHaptic();
     },
     [onHaptic],
   );
+  const endDrag = useCallback(() => {
+    setDragging(false);
+  }, []);
   const move = useCallback(
     (id: PlayerControlId, bar: PlayerControlBar, index: number) => {
       const current = draftRef.current;
@@ -279,6 +287,7 @@ export default function PlayerControlArrangement({layout, hiddenControls, contro
   );
   const drop = useCallback(
     (id: PlayerControlId, x: number, y: number) => {
+      setDragging(false);
       if (x < 0 || x > canvasWidth || y < TOP_Y - 8 || y > canvasHeight) {
         setEpoch(value => value + 1);
         return;
@@ -347,7 +356,7 @@ export default function PlayerControlArrangement({layout, hiddenControls, contro
   );
   return (
     <View style={page ? {flex: 1} : {flexShrink: 1}}>
-      <ScrollView style={{flexShrink: 1}} contentContainerStyle={{paddingBottom: 8}}
+      <ScrollView scrollEnabled={!dragging} style={{flexShrink: 1}} contentContainerStyle={{paddingBottom: 8}}
         showsVerticalScrollIndicator={false}>
               <>
                 <Text
@@ -476,6 +485,7 @@ export default function PlayerControlArrangement({layout, hiddenControls, contro
                           onHandle={registerToken}
                           nextFocusUp={isTV ? (top || !above ? exitUpHandle : tokenHandles[above] ?? exitUpHandle) : undefined}
                           onDragStart={startDrag}
+                          onDragEnd={endDrag}
                           onDrop={drop}
                         />
                       );
