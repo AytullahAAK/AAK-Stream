@@ -336,7 +336,7 @@ try {
     foreach ($k in $ghAuth.Headers.Keys) { $uploadHeadersApk[$k] = $ghAuth.Headers[$k] }
     $uploadHeadersApk['Content-Type'] = 'application/vnd.android.package-archive'
     $null = Invoke-RestMethod `
-        -Uri "$uploadBase?name=$([Uri]::EscapeDataString($verifiedApk.ApkName))" `
+        -Uri "${uploadBase}?name=$([Uri]::EscapeDataString($verifiedApk.ApkName))" `
         -Headers $uploadHeadersApk `
         -Method Post `
         -InFile $verifiedApk.ApkPath
@@ -346,7 +346,7 @@ try {
     foreach ($k in $ghAuth.Headers.Keys) { $uploadHeadersSha[$k] = $ghAuth.Headers[$k] }
     $uploadHeadersSha['Content-Type'] = 'text/plain; charset=utf-8'
     $null = Invoke-RestMethod `
-        -Uri "$uploadBase?name=$([Uri]::EscapeDataString("$($verifiedApk.ApkName).sha256"))" `
+        -Uri "${uploadBase}?name=$([Uri]::EscapeDataString("$($verifiedApk.ApkName).sha256"))" `
         -Headers $uploadHeadersSha `
         -Method Post `
         -InFile $verifiedApk.ShaFilePath
