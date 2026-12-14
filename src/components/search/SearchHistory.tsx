@@ -1,5 +1,5 @@
 import React, {memo, useCallback, useState, useRef, useEffect, useMemo} from 'react';
-import {View, ScrollView, Pressable, findNodeHandle, UIManager} from 'react-native';
+import {FlatList, View, Pressable, findNodeHandle, UIManager} from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import {useM3Colors} from '../../theme/M3PaletteContext';
 import AppText from '../ui/Text';
@@ -83,6 +83,11 @@ const HistoryRow = memo(
           onFocus={handleFocus}
           onBlur={handleBlur}
           onPress={handlePress}
+          android_ripple={
+            isTV
+              ? undefined
+              : {color: 'rgba(128, 128, 128, 0.16)', borderless: false}
+          }
           accessible={true}
           accessibilityRole="button"
           accessibilityLabel={`Search ${search} from history`}
@@ -91,6 +96,7 @@ const HistoryRow = memo(
             flexDirection: 'row',
             alignItems: 'center',
             borderRadius: 20,
+            overflow: 'hidden',
             paddingHorizontal: 16,
             paddingVertical: 14,
             backgroundColor: isFocused
@@ -101,7 +107,7 @@ const HistoryRow = memo(
               ? focusBorderColor
               : isTV
                 ? 'transparent'
-                : 'rgba(255, 255, 255, 0.06)',
+                : colors.outlineVariant,
           }}>
           <MaterialCommunityIcons
             name="history"
@@ -123,16 +129,15 @@ const HistoryRow = memo(
             <Pressable
               onPress={handleRemove}
               hitSlop={12}
+              android_ripple={{color: 'rgba(128, 128, 128, 0.20)', borderless: true}}
               accessibilityRole="button"
               accessibilityLabel={`Remove ${search} from recent searches`}
-              style={({pressed}) => ({
+              style={{
                 marginLeft: 8,
-                padding: 4,
-                borderRadius: 16,
-                backgroundColor: pressed
-                  ? colors.surfaceContainerHighest
-                  : 'transparent',
-              })}>
+                padding: 6,
+                borderRadius: 18,
+                overflow: 'hidden',
+              }}>
               <MaterialCommunityIcons
                 name="close"
                 size={20}
@@ -193,7 +198,7 @@ const SearchHistory: React.FC<SearchHistoryProps> = ({
   const colors = useM3Colors();
   const floatingTabBarInset = useFloatingTabBarInset();
   const focusBorderColor = useTVFocusBorderColor();
-  const scrollViewRef = useRef<ScrollView>(null);
+  const listRef = useRef<FlatList<string>>(null);
   const itemRefs = useRef<(View | null)[]>([]);
   const [nodeHandles, setNodeHandles] = useState<(number | null)[]>([]);
 
@@ -244,11 +249,25 @@ const SearchHistory: React.FC<SearchHistoryProps> = ({
   );
 
   const handleItemFocus = useCallback((index: number) => {
-    scrollViewRef.current?.scrollTo({
-      y: index * 60,
+    listRef.current?.scrollToOffset?.({
+      offset: index * 60,
       animated: true,
     });
   }, []);
+
+  const renderMobileHistoryItem = useCallback(
+    ({item, index}: {item: string; index: number}) => (
+      <HistoryRow
+        search={item}
+        index={index}
+        onPress={handleSelect}
+        onRemove={handleRemove}
+        onItemFocus={handleItemFocus}
+        focusBorderColor={focusBorderColor}
+      />
+    ),
+    [focusBorderColor, handleItemFocus, handleRemove, handleSelect],
+  );
 
   if (history.length === 0) {
     return null;
@@ -306,23 +325,18 @@ const SearchHistory: React.FC<SearchHistoryProps> = ({
           })}
         </View>
       ) : (
-        <ScrollView
-          ref={scrollViewRef}
+        <FlatList
+          ref={listRef}
+          data={visibleHistory}
+          keyExtractor={item => `history-${item}`}
+          renderItem={renderMobileHistoryItem}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{paddingBottom: 20 + floatingTabBarInset}}>
-          {visibleHistory.map((item, index) => (
-            <HistoryRow
-              key={`history-${item}`}
-              search={item}
-              index={index}
-              onPress={handleSelect}
-              onRemove={handleRemove}
-              onItemFocus={handleItemFocus}
-              focusBorderColor={focusBorderColor}
-            />
-          ))}
-        </ScrollView>
+          removeClippedSubviews={true}
+          initialNumToRender={12}
+          maxToRenderPerBatch={8}
+          contentContainerStyle={{paddingBottom: 20 + floatingTabBarInset}}
+        />
       )}
     </View>
   );

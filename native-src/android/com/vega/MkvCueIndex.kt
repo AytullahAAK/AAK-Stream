@@ -2,6 +2,7 @@ package com.vega
 
 import android.content.Context
 import android.net.Uri
+import com.facebook.react.modules.network.OkHttpClientProvider
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -61,10 +62,14 @@ internal object MkvCueIndex {
         val cues: List<CueEntry>
     )
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
-        .build()
+    private val client: OkHttpClient by lazy {
+        OkHttpClientProvider.getOkHttpClient()
+            .newBuilder()
+            .cache(null)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .build()
+    }
 
     /** Random-access reads over a local file, a content:// URI, or HTTP ranges. */
     private class Source(

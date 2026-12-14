@@ -4,6 +4,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  StyleSheet,
   View,
 } from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -12,8 +13,13 @@ import MetadataEpisodeSwitch from './MetadataEpisodeSwitch';
 import type {LocalTitle} from '../../lib/localContent/model';
 import useLocalContentStore from '../../lib/zustand/localContentStore';
 import {useM3Colors} from '../../theme/M3PaletteContext';
+import {getThemeFromColors} from '../../theme/tokens';
 import {isTV} from '../../lib/tv';
 import {TVFocusable, TVFocusGuide} from '../tv';
+import {
+  LiquidGlassBackdrop,
+  getLiquidGlassBorderColor,
+} from '../ui/LiquidGlassBackdrop';
 import AppText from '../ui/Text';
 
 export default function LocalMetadataDialog({
@@ -30,6 +36,7 @@ export default function LocalMetadataDialog({
   rescanning?: boolean;
 }) {
   const colors = useM3Colors();
+  const {isDark} = getThemeFromColors(colors);
   const insets = useSafeAreaInsets();
   const [picker, setPicker] = useState(false);
   useEffect(() => {
@@ -95,10 +102,14 @@ export default function LocalMetadataDialog({
               top: isTV ? 90 : insets.top + 60,
               width: 232,
               paddingVertical: 8,
-              borderRadius: 16,
-              backgroundColor: colors.surfaceContainerHigh,
+              borderRadius: 20,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: getLiquidGlassBorderColor(isDark),
+              backgroundColor: 'transparent',
+              overflow: 'hidden',
               elevation: 8,
             }}>
+            <LiquidGlassBackdrop variant="popup" isDark={isDark} topRimInset={14} />
             <TVFocusable
               hasTVPreferredFocus={isTV}
               accessibilityRole="button"
@@ -111,20 +122,26 @@ export default function LocalMetadataDialog({
               }}>
               <AppText style={{color: colors.onSurface}}>Edit metadata</AppText>
             </TVFocusable>
-            {onRescan && <TVFocusable
-              accessibilityRole="button"
-              accessibilityLabel="Rescan folder"
-              disabled={rescanning}
-              onPress={() => {
-                if (rescanning) return;
-                onClose();
-                onRescan();
-              }}
-              style={{minHeight: 48, paddingHorizontal: 16, justifyContent: 'center'}}>
-              <AppText style={{color: colors.onSurface}}>
-                {rescanning ? 'Rescanning…' : 'Rescan folder'}
-              </AppText>
-            </TVFocusable>}
+            {onRescan && (
+              <TVFocusable
+                accessibilityRole="button"
+                accessibilityLabel="Rescan folder"
+                disabled={rescanning}
+                onPress={() => {
+                  if (rescanning) return;
+                  onClose();
+                  onRescan();
+                }}
+                style={{
+                  minHeight: 48,
+                  paddingHorizontal: 16,
+                  justifyContent: 'center',
+                }}>
+                <AppText style={{color: colors.onSurface}}>
+                  {rescanning ? 'Rescanning\u2026' : 'Rescan folder'}
+                </AppText>
+              </TVFocusable>
+            )}
             {title.metadata && (
               <TVFocusable
                 accessibilityRole="button"

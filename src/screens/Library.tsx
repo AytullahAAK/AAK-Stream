@@ -24,6 +24,7 @@ import LibraryCollectionDialog from '../components/library/LibraryCollectionDial
 import LibraryIcon from '../components/library/LibraryIcon';
 import SettingsChoiceDialog from '../components/ui/SettingsChoiceDialog';
 import AppText from '../components/ui/Text';
+import {getViewportUiScale} from '../lib/layout/responsive';
 import {
   getItemCollectionIds,
   mainStorage,
@@ -43,6 +44,7 @@ import {TVFocusable, TVFocusGuide} from '../components/tv';
 import {useTVFocusBorderColor} from '../lib/tv/useTVFocusBorderColor';
 import useTVNavigationStore from '../lib/zustand/tvNavigationStore';
 import {useFloatingTabBarInset} from '../components/navigation/FloatingTabBarInsetContext';
+import BackToTopButton, {useBackToTopControl} from '../components/BackToTopButton';
 
 /** Chip id for every saved title, across categories. */
 const ALL_FILTER = '__all__';
@@ -67,18 +69,19 @@ type EditorState =
 const Library = () => {
   const insets = useSafeAreaInsets();
   const colors = useM3Colors();
-  const {isDark, glass} = getThemeFromColors(colors);
+  const {isDark} = getThemeFromColors(colors);
   const floatingTabBarInset = useFloatingTabBarInset();
   const focusBorderColor = useTVFocusBorderColor();
-  const {width: screenWidth} = useWindowDimensions();
+  const {width: screenWidth, height: screenHeight} = useWindowDimensions();
   const [containerWidth, setContainerWidth] = useState(screenWidth);
+  const uiScale = isTV ? 1 : getViewportUiScale(screenWidth, screenHeight);
   const navigation =
     useNavigation<NativeStackNavigationProp<WatchListStackParamList>>();
   const remoteWatchList = useWatchListStore(state => state.watchList);
   const localTitles = useLocalContentStore(state => state.titles);
   const watchList = useMemo(() => [...remoteWatchList, ...localTitles.filter(title => title.inLibrary !== false).map(localLibraryItem)], [remoteWatchList, localTitles]);
   const collections = useWatchListStore(state => state.collections);
-  const removeItem = useWatchListStore(state => state.removeItem);
+  const removeItems = useWatchListStore(state => state.removeItems);
   const removeFromCollection = useWatchListStore(
     state => state.removeFromCollection,
   );
@@ -145,6 +148,10 @@ const Library = () => {
     () => new Set(collections.map(c => c.id)),
     [collections],
   );
+  const {glass} = getThemeFromColors(colors);
+  const libraryListRef = React.useRef<FlatList<WatchListItem>>(null);
+  const libraryTvScrollRef = React.useRef<ScrollView>(null);
+  const {showBackToTop, handleBackToTopScroll} = useBackToTopControl();
   const counts = useMemo(() => {
     const result: Record<string, number> = {};
     for (const item of watchList) {
@@ -236,24 +243,30 @@ const Library = () => {
       return next;
     });
 
-  const handleCardPress = (item: WatchListItem) => {
-    if (isSelectionMode) {
-      triggerHaptic(HapticFeedbackTypes.effectTick);
-      toggleSelected(item.link);
-    } else {
-      navigation.navigate('Info', {
-        link: item.link,
-        provider: item.provider,
-        poster: item.poster,
-      });
-    }
-  };
+  const handleCardPress = useCallback(
+    (item: WatchListItem) => {
+      if (isSelectionMode) {
+        triggerHaptic(HapticFeedbackTypes.effectTick);
+        toggleSelected(item.link);
+      } else {
+        navigation.navigate('Info', {
+          link: item.link,
+          provider: item.provider,
+          poster: item.poster,
+        });
+      }
+    },
+    [isSelectionMode, navigation, toggleSelected, triggerHaptic],
+  );
 
-  const handleCardLongPress = (item: WatchListItem) => {
-    triggerHaptic(HapticFeedbackTypes.impactMedium);
-    setIsSelectionModeActive(true);
-    toggleSelected(item.link);
-  };
+  const handleCardLongPress = useCallback(
+    (item: WatchListItem) => {
+      triggerHaptic(HapticFeedbackTypes.impactMedium);
+      setIsSelectionModeActive(true);
+      toggleSelected(item.link);
+    },
+    [toggleSelected, triggerHaptic],
+  );
 
   const handleExitSelection = () => {
     triggerHaptic(HapticFeedbackTypes.effectClick);
@@ -325,7 +338,7 @@ const Library = () => {
             if (activeCollection) {
               removeFromCollection([...selectedLinks], activeCollection.id);
             } else {
-              selectedLinks.forEach(link => removeItem(link));
+              removeItems([...selectedLinks]);
             }
             setSelectedLinks(new Set());
             setIsSelectionModeActive(false);
@@ -338,11 +351,11 @@ const Library = () => {
   const isAllSelected =
     visibleItems.length > 0 && selectedLinks.size === visibleItems.length;
 
-  // Calculate how many items can fit per row
-  const containerPadding = 12;
-  const itemSpacing = 10;
+  // Calculate how many items can fit per row proportionally across displays
+  const containerPadding = Math.round(12 * uiScale);
+  const itemSpacing = Math.round(10 * uiScale);
   const availableWidth = containerWidth - containerPadding * 2;
-  const targetItemWidth = isTV ? 160 : 100;
+  const targetItemWidth = isTV ? 160 : Math.round(106 * uiScale);
   const numColumns = Math.max(
     1,
     Math.floor(
@@ -361,27 +374,32 @@ const Library = () => {
     padding: 4,
   };
 
-  const chips: Array<{
-    id: string;
-    name: string;
-    icon: string;
-    color?: string;
-    count: number;
-  }> = [
-    {
-      id: ALL_FILTER,
-      name: 'All',
-      icon: 'list',
-      count: watchList.length,
-    },
-    ...collections.map(c => ({
-      id: c.id,
-      name: c.name,
-      icon: c.icon,
-      color: c.color,
-      count: counts[c.id] || 0,
-    })),
-  ];
+  const chips = useMemo<
+    Array<{
+      id: string;
+      name: string;
+      icon: string;
+      color?: string;
+      count: number;
+    }>
+  >(
+    () => [
+      {
+        id: ALL_FILTER,
+        name: 'All',
+        icon: 'list',
+        count: watchList.length,
+      },
+      ...collections.map(c => ({
+        id: c.id,
+        name: c.name,
+        icon: c.icon,
+        color: c.color,
+        count: counts[c.id] || 0,
+      })),
+    ],
+    [collections, counts, watchList.length],
+  );
 
   const renderChips = () => (
     <ScrollView
@@ -495,38 +513,55 @@ const Library = () => {
     </ScrollView>
   );
 
-  const renderLibraryCard = ({item, index}: {item: WatchListItem; index: number}) => {
-    const isTopRow = index < numColumns;
-    return (
-      <MediaPosterCard
-        ref={index === 0 ? firstCardRef : undefined}
-        onLayout={isTV && index === 0 ? updateFirstCardNode : undefined}
-        title={item.title}
-        poster={item.poster}
-        width={itemWidth}
-        selected={selectedLinks.has(item.link)}
-        selectionMode={isSelectionMode}
-        hasTVPreferredFocus={
-          isTV &&
-          !isSelectionMode &&
-          index === 0 &&
-          !initialCardFocused
-        }
-        onFocus={
-          initialCardFocused
-            ? undefined
-            : () => setInitialCardFocused(true)
-        }
-        nextFocusUp={
-          isTopRow && !isSelectionMode
-            ? (activeChipNode ?? undefined)
-            : undefined
-        }
-        onPress={() => handleCardPress(item)}
-        onLongPress={() => handleCardLongPress(item)}
-      />
-    );
-  };
+  const handleFirstFocus = useCallback(() => setInitialCardFocused(true), []);
+
+  const renderLibraryCard = useCallback(
+    ({item, index}: {item: WatchListItem; index: number}) => {
+      const isTopRow = index < numColumns;
+      return (
+        <MediaPosterCard
+          ref={index === 0 ? firstCardRef : undefined}
+          onLayout={isTV && index === 0 ? updateFirstCardNode : undefined}
+          title={item.title}
+          poster={item.poster}
+          width={itemWidth}
+          selected={selectedLinks.has(item.link)}
+          selectionMode={isSelectionMode}
+          hasTVPreferredFocus={
+            isTV &&
+            !isSelectionMode &&
+            index === 0 &&
+            !initialCardFocused
+          }
+          onFocus={initialCardFocused ? undefined : handleFirstFocus}
+          nextFocusUp={
+            isTopRow && !isSelectionMode
+              ? (activeChipNode ?? undefined)
+              : undefined
+          }
+          onPress={() => handleCardPress(item)}
+          onLongPress={() => handleCardLongPress(item)}
+        />
+      );
+    },
+    [
+      activeChipNode,
+      handleCardLongPress,
+      handleCardPress,
+      handleFirstFocus,
+      initialCardFocused,
+      isSelectionMode,
+      itemWidth,
+      numColumns,
+      selectedLinks,
+      updateFirstCardNode,
+    ],
+  );
+
+  const libraryKeyExtractor = useCallback(
+    (item: WatchListItem) => `${item.provider}:${item.link}`,
+    [],
+  );
 
   const editableCollection = activeCollection;
 
@@ -555,7 +590,7 @@ const Library = () => {
             paddingBottom: 12,
             paddingLeft: isTV ? 20 : 16,
             paddingRight: isTV ? 48 : 16,
-            paddingTop: Platform.OS === 'android' ? (isTV ? 20 : 36) : 14,
+            paddingTop: Platform.OS === 'android' ? (isTV ? 20 : 12) : 14,
             zIndex: 10,
           }}>
           <View style={{alignItems: 'center', flexDirection: 'row', gap: 16}}>
@@ -616,7 +651,7 @@ const Library = () => {
         <View
           className="w-full bg-transparent"
           style={{
-            paddingTop: Platform.OS === 'android' ? (isTV ? 4 : 15) : 0,
+            paddingTop: Platform.OS === 'android' ? (isTV ? 4 : 8) : 0,
           }}
         />
       )}
@@ -657,7 +692,7 @@ const Library = () => {
                     padding: 8,
                     borderRadius: 18,
                     backgroundColor: colors.surfaceContainerHigh,
-                    borderColor: glass.border,
+                    borderColor: colors.outlineVariant,
                     borderWidth: 1,
                   }}>
                   <MaterialCommunityIcons name="sort" size={22} color={colors.primary} />
@@ -672,7 +707,7 @@ const Library = () => {
                     padding: 8,
                     borderRadius: 18,
                     backgroundColor: colors.surfaceContainerHigh,
-                    borderColor: glass.border,
+                    borderColor: colors.outlineVariant,
                     borderWidth: 1,
                   }}>
                   <MaterialCommunityIcons name="folder-play-outline" size={22} color={colors.primary} />
@@ -690,7 +725,7 @@ const Library = () => {
                     style={{
                       alignItems: 'center',
                       backgroundColor: colors.surfaceContainerHigh,
-                      borderColor: glass.border,
+                      borderColor: colors.outlineVariant,
                       borderRadius: 18,
                       borderWidth: 1,
                       height: 36,
@@ -723,7 +758,7 @@ const Library = () => {
                     style={{
                       alignItems: 'center',
                       backgroundColor: colors.surfaceContainerHigh,
-                      borderColor: glass.border,
+                      borderColor: colors.outlineVariant,
                       borderRadius: 18,
                       borderWidth: 1,
                       flexDirection: 'row',
@@ -751,11 +786,18 @@ const Library = () => {
         ) : null}
 
         {visibleItems.length > 0 ? (isTV ? (
-          <ScrollView style={{flex: 1}} showsVerticalScrollIndicator={false}
+          <ScrollView
+            ref={libraryTvScrollRef}
+            onScroll={event =>
+              handleBackToTopScroll(event.nativeEvent.contentOffset.y)
+            }
+            scrollEventThrottle={16}
+            style={{flex: 1}}
+            showsVerticalScrollIndicator={false}
             contentContainerStyle={{paddingTop: isSelectionMode ? 14 : 0, paddingBottom: isSelectionMode ? 120 : 50}}>
             <View style={{flexDirection: 'row', flexWrap: 'wrap', gap: itemSpacing}}>
               {visibleItems.map((item, index) => (
-                <React.Fragment key={JSON.stringify([item.provider, item.link])}>
+                <React.Fragment key={`${item.provider}:${item.link}`}>
                   {renderLibraryCard({item, index})}
                 </React.Fragment>
               ))}
@@ -763,11 +805,17 @@ const Library = () => {
           </ScrollView>
         ) : (
           <FlatList
+            ref={libraryListRef}
+            onScroll={event =>
+              handleBackToTopScroll(event.nativeEvent.contentOffset.y)
+            }
+            scrollEventThrottle={16}
             style={{flex: 1, minHeight: 0}}
-            key={`library-cols-${numColumns}-${filter}`}
+            key={`library-cols-${numColumns}`}
             data={visibleItems}
+            extraData={selectedLinks}
             renderItem={renderLibraryCard}
-            keyExtractor={item => JSON.stringify([item.provider, item.link])}
+            keyExtractor={libraryKeyExtractor}
             windowSize={isTV ? 21 : 7}
             maxToRenderPerBatch={isTV ? 10 : 8}
             initialNumToRender={isTV ? 10 : numColumns * 4}
@@ -781,7 +829,7 @@ const Library = () => {
               paddingTop: isSelectionMode ? 14 : 0,
               paddingBottom: (isSelectionMode ? 120 : 50) + floatingTabBarInset,
             }}
-            removeClippedSubviews={false}
+            removeClippedSubviews={!isTV}
             showsVerticalScrollIndicator={false}
           />
         )) : (
@@ -798,7 +846,7 @@ const Library = () => {
                 <View
                   style={{
                     alignItems: 'center',
-                    backgroundColor: colors.surfaceContainerLow,
+                    backgroundColor: glass.fill,
                     borderColor: glass.border,
                     borderRadius: 28,
                     borderWidth: 1,
@@ -814,7 +862,7 @@ const Library = () => {
               )}
               <AppText
                 role="titleMedium"
-                className="mt-4 text-center"
+                className="mt-4 w-full px-4 text-center"
                 style={{color: colors.onSurface}}>
                 {activeCollection
                   ? `${activeCollection.name} is empty`
@@ -822,7 +870,7 @@ const Library = () => {
               </AppText>
               <AppText
                 role="bodyMedium"
-                className="mt-2 text-center text-m3-on-surface-variant">
+                className="mt-2 w-full px-4 text-center text-m3-on-surface-variant">
                 Use Save on a title to add it here.
               </AppText>
             </View>
@@ -843,19 +891,15 @@ const Library = () => {
           <View
             style={{
               alignItems: 'center',
-              backgroundColor: glass.fillStrong,
-              borderColor: glass.borderStrong,
+              backgroundColor: colors.surfaceContainerHigh,
+              borderColor: colors.outlineVariant,
               borderRadius: 24,
               borderWidth: 1,
-              elevation: 8,
+              elevation: 6,
               flexDirection: 'row',
               justifyContent: 'space-between',
               paddingHorizontal: 16,
               paddingVertical: 10,
-              shadowColor: '#000',
-              shadowOffset: {width: 0, height: 4},
-              shadowOpacity: 0.35,
-              shadowRadius: 10,
             }}>
             <View style={{alignItems: 'center', flexDirection: 'row', gap: 16}}>
               <TVFocusable
@@ -973,6 +1017,18 @@ const Library = () => {
           if (!editor.visible || !editor.collection) {
             setFilter(collection.id);
           }
+        }}
+      />
+      <BackToTopButton
+        visible={showBackToTop && !isSelectionMode && visibleItems.length > 0}
+        bottomInset={floatingTabBarInset}
+        onPress={() => {
+          if (isTV) {
+            libraryTvScrollRef.current?.scrollTo({y: 0, animated: true});
+          } else {
+            libraryListRef.current?.scrollToOffset({offset: 0, animated: true});
+          }
+          handleBackToTopScroll(0);
         }}
       />
     </TVFocusGuide>

@@ -1,20 +1,24 @@
-import {fillMaxWidth, padding} from '@expo/ui/jetpack-compose/modifiers';
 import {MaterialCommunityIcons} from '@expo/vector-icons';
-import {
-  AlertDialog,
-  Column,
-  LinearProgressIndicator,
-  Host,
-  RNHostView,
-  Text,
-  TextButton,
-} from '@expo/ui/jetpack-compose';
 import React from 'react';
-import {ActivityIndicator, Modal, ScrollView, Text as ReactNativeText, View} from 'react-native';
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text as ReactNativeText,
+  View,
+} from 'react-native';
 import Markdown, {MarkdownIt} from 'react-native-markdown-display';
-import {useM3Colors, useM3HostTheme} from '../theme/M3PaletteContext';
+import {useM3Colors} from '../theme/M3PaletteContext';
+import {getThemeFromColors} from '../theme/tokens';
 import {isTV} from '../lib/tv';
 import {TVFocusable} from './tv/TVFocusable';
+import {
+  LiquidGlassBackdrop,
+  getLiquidGlassBorderColor,
+} from './ui/LiquidGlassBackdrop';
+import {rippleColor} from './ui/rippleColor';
 
 const dialogMarkdown = MarkdownIt({typographer: true, linkify: true});
 
@@ -73,7 +77,7 @@ const AppDialog = ({
 }: AppDialogProps) => {
   const appearance = variantStyles[variant];
   const colors = useM3Colors();
-  const hostTheme = useM3HostTheme();
+  const {isDark} = getThemeFromColors(colors);
   const iconColor = colors[appearance.colorRole];
   const confirmAction = actions[actions.length - 1];
   const secondaryActions = actions.slice(0, -1);
@@ -95,32 +99,11 @@ const AppDialog = ({
     }
   };
 
-  const renderNativeAction = (action: AppDialogAction, isConfirm: boolean, index?: number) => {
-    const color = !isConfirm
-      ? colors.onSurfaceVariant
-      : action.variant === 'destructive' ? colors.error : colors.primary;
-    return (
-      <TextButton
-        key={index}
-        {...({
-          testID: action.testID,
-          onPress: () => handleAction(action),
-        } as any)}
-        enabled={!action.disabled}
-        onClick={() => handleAction(action)}
-        colors={{contentColor: color}}>
-        <Text
-          color={String(color)}
-          style={{typography: 'labelLarge', fontWeight: '700'}}>
-          {action.label}
-        </Text>
-      </TextButton>
-    );
-  };
-
   if (!visible) {
     return null;
   }
+
+  const backdropColor = isDark ? 'rgba(6, 9, 15, 0.56)' : 'rgba(18, 16, 14, 0.36)';
 
   const dismissCheckbox = dismissOption ? (
     <TVFocusable
@@ -164,293 +147,196 @@ const AppDialog = ({
     </View>
   );
 
-  if (isTV) {
-    return (
-      <Modal
-        visible={visible}
-        transparent
-        animationType="fade"
-        onRequestClose={handleDismiss}>
-        <View
+  const renderDialogAction = (
+    action: AppDialogAction,
+    isConfirm: boolean,
+    index: number,
+  ) => {
+    const bgColor = isConfirm
+      ? action.variant === 'destructive'
+        ? colors.error
+        : colors.primary
+      : isDark
+        ? 'rgba(255, 255, 255, 0.08)'
+        : 'rgba(18, 16, 13, 0.06)';
+    const textColor = isConfirm
+      ? action.variant === 'destructive'
+        ? colors.onError
+        : colors.onPrimary
+      : colors.onSurface;
+
+    if (isTV) {
+      return (
+        <TVFocusable
+          key={index}
+          testID={action.testID}
+          hasTVPreferredFocus={
+            isConfirm ? action.variant !== 'destructive' : index === 0 && confirmAction?.variant === 'destructive'
+          }
+          onPress={() => handleAction(action)}
+          disabled={action.disabled}
+          borderRadius={14}
+          accessibilityRole="button"
+          accessibilityLabel={action.label}
           style={{
-            alignItems: 'center',
-            backgroundColor: 'rgba(0, 0, 0, 0.75)',
-            flex: 1,
-            justifyContent: 'center',
-            padding: 32,
+            backgroundColor: bgColor,
+            borderRadius: 14,
+            opacity: action.disabled ? 0.5 : 1,
+            paddingHorizontal: isConfirm ? 24 : 20,
+            paddingVertical: 10,
           }}>
-          <View
+          <ReactNativeText
             style={{
-              backgroundColor: colors.surfaceContainerHigh,
-              borderColor: colors.outlineVariant,
-              borderRadius: 24,
-              borderWidth: 1,
-              maxWidth: 540,
-              padding: 24,
-              width: '100%',
+              color: textColor,
+              fontSize: 15,
+              fontWeight: '700',
             }}>
-            <View
-              style={{
-                alignItems: 'center',
-                flexDirection: 'row',
-                marginBottom: 16,
-              }}>
-              <MaterialCommunityIcons
-                name={appearance.icon}
-                size={24}
-                color={iconColor}
-              />
-              <ReactNativeText
-                testID="app-dialog-title"
-                style={{
-                  color: colors.onSurface,
-                  flex: 1,
-                  fontSize: 20,
-                  fontWeight: '700',
-                  marginLeft: 10,
-                }}>
-                {title}
-              </ReactNativeText>
-            </View>
+            {action.label}
+          </ReactNativeText>
+        </TVFocusable>
+      );
+    }
 
-            <ScrollView style={{marginBottom: 20, maxHeight: 240}}>
-              {messageFormat === 'markdown' ? (
-                <View testID="app-dialog-message">
-                  <Markdown
-                    markdownit={dialogMarkdown}
-                    style={{
-                      body: {color: colors.onSurfaceVariant, fontSize: 15},
-                      paragraph: {marginBottom: 8},
-                      link: {color: colors.primary, textDecorationLine: 'underline'},
-                    }}>
-                    {message}
-                  </Markdown>
-                </View>
-              ) : (
-                <ReactNativeText
-                  testID="app-dialog-message"
-                  style={{
-                    color: colors.onSurfaceVariant,
-                    fontSize: 15,
-                    lineHeight: 22,
-                  }}>
-                  {message}
-                </ReactNativeText>
-              )}
-              {progressBar}
-            </ScrollView>
-            {dismissCheckbox}
-
-            <View
-              style={{
-                flexDirection: 'row',
-                flexWrap: 'wrap',
-                gap: 12,
-                justifyContent: 'flex-end',
-              }}>
-              {secondaryActions.map((dismissAction, index) => (
-                <TVFocusable
-                  key={index}
-                  testID={dismissAction.testID}
-                  hasTVPreferredFocus={index === 0 && confirmAction?.variant === 'destructive'}
-                  onPress={() => handleAction(dismissAction)}
-                  disabled={dismissAction.disabled}
-                  borderRadius={12}
-                  accessibilityRole="button"
-                  accessibilityLabel={dismissAction.label}
-                  style={{
-                    backgroundColor: colors.surfaceContainerHighest,
-                    borderRadius: 12,
-                    paddingHorizontal: 20,
-                    paddingVertical: 10,
-                  }}>
-                  <ReactNativeText
-                    style={{
-                      color: colors.onSurfaceVariant,
-                      fontSize: 15,
-                      fontWeight: '700',
-                    }}>
-                    {dismissAction.label}
-                  </ReactNativeText>
-                </TVFocusable>
-              ))}
-
-              {confirmAction ? (
-                <TVFocusable
-                  testID={confirmAction.testID}
-                  hasTVPreferredFocus={confirmAction.variant !== 'destructive'}
-                  onPress={() => handleAction(confirmAction)}
-                  disabled={confirmAction.disabled}
-                  borderRadius={12}
-                  accessibilityRole="button"
-                  accessibilityLabel={confirmAction.label}
-                  style={{
-                    backgroundColor:
-                      confirmAction.variant === 'destructive'
-                        ? colors.error
-                        : colors.primary,
-                    borderRadius: 12,
-                    paddingHorizontal: 24,
-                    paddingVertical: 10,
-                  }}>
-                  <ReactNativeText
-                    style={{
-                      color:
-                        confirmAction.variant === 'destructive'
-                          ? colors.onError
-                          : colors.onPrimary,
-                      fontSize: 15,
-                      fontWeight: '700',
-                    }}>
-                    {confirmAction.label}
-                  </ReactNativeText>
-                </TVFocusable>
-              ) : null}
-            </View>
-          </View>
-        </View>
-      </Modal>
+    return (
+      <Pressable
+        key={index}
+        testID={action.testID}
+        onPress={() => handleAction(action)}
+        disabled={action.disabled}
+        accessibilityRole="button"
+        accessibilityLabel={action.label}
+        android_ripple={{color: rippleColor(textColor), borderless: false}}
+        style={{
+          alignItems: 'center',
+          backgroundColor: bgColor,
+          borderColor: isConfirm ? 'transparent' : getLiquidGlassBorderColor(isDark),
+          borderRadius: 999,
+          borderWidth: isConfirm ? 0 : StyleSheet.hairlineWidth,
+          justifyContent: 'center',
+          minHeight: 40,
+          opacity: action.disabled ? 0.5 : 1,
+          overflow: 'hidden',
+          paddingHorizontal: isConfirm ? 22 : 18,
+          paddingVertical: 9,
+        }}>
+        <ReactNativeText
+          style={{
+            color: textColor,
+            fontSize: 14,
+            fontWeight: '700',
+          }}>
+          {action.label}
+        </ReactNativeText>
+      </Pressable>
     );
-  }
+  };
 
   return (
-    <View
-      pointerEvents="box-none"
-      style={{left: 0, position: 'absolute', top: 0, zIndex: 1000}}>
-      <Host matchContents {...hostTheme}>
-        <AlertDialog
-          colors={{
-            containerColor: colors.surfaceContainerHigh,
-            iconContentColor: iconColor,
-            titleContentColor: colors.onSurface,
-            textContentColor: colors.onSurfaceVariant,
-          }}
-          onDismissRequest={handleDismiss}>
-          <AlertDialog.Title>
-            <RNHostView matchContents>
-              <View
-                style={{
-                  alignItems: 'center',
-                  flexDirection: 'row',
-                  justifyContent: 'flex-start',
-                  width: 280,
-                }}>
-                <MaterialCommunityIcons
-                  name={appearance.icon}
-                  size={22}
-                  color={iconColor}
-                />
-                <ReactNativeText
-                  testID="app-dialog-title"
-                  style={{
-                    color: colors.onSurface,
-                    flex: 1,
-                    fontSize: 20,
-                    fontWeight: '700',
-                    marginLeft: 10,
-                    textAlign: 'left',
-                  }}>
-                  {title}
-                </ReactNativeText>
-              </View>
-            </RNHostView>
-          </AlertDialog.Title>
-          <AlertDialog.Text>
+    <Modal
+      visible={visible}
+      transparent
+      statusBarTranslucent
+      navigationBarTranslucent
+      animationType="fade"
+      onRequestClose={handleDismiss}>
+      <View
+        style={{
+          alignItems: 'center',
+          backgroundColor: backdropColor,
+          flex: 1,
+          justifyContent: 'center',
+          padding: isTV ? 32 : 20,
+        }}>
+        {!isTV ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss dialog"
+            style={StyleSheet.absoluteFill}
+            onPress={handleDismiss}
+          />
+        ) : null}
+        <View
+          style={{
+            backgroundColor: 'transparent',
+            borderColor: getLiquidGlassBorderColor(isDark),
+            borderRadius: 28,
+            borderWidth: StyleSheet.hairlineWidth,
+            elevation: 12,
+            maxWidth: isTV ? 540 : 400,
+            overflow: 'hidden',
+            padding: 24,
+            width: '100%',
+          }}>
+          <LiquidGlassBackdrop variant="modal" isDark={isDark} topRimInset={22} />
+          <View
+            style={{
+              alignItems: 'center',
+              flexDirection: 'row',
+              marginBottom: 14,
+            }}>
+            <MaterialCommunityIcons
+              name={appearance.icon}
+              size={24}
+              color={iconColor}
+            />
+            <ReactNativeText
+              testID="app-dialog-title"
+              style={{
+                color: colors.onSurface,
+                flex: 1,
+                fontSize: isTV ? 20 : 19,
+                fontWeight: '700',
+                marginLeft: 10,
+              }}>
+              {title}
+            </ReactNativeText>
+          </View>
+
+          <ScrollView style={{marginBottom: 20, maxHeight: isTV ? 240 : 340}}>
             {messageFormat === 'markdown' ? (
-              <RNHostView matchContents>
-                <ScrollView
-                  nestedScrollEnabled
-                  style={{maxHeight: 360, width: 280}}
-                  contentContainerStyle={{paddingRight: 8}}>
-                  <View testID="app-dialog-message">
-                    <Markdown
-                      markdownit={dialogMarkdown}
-                      style={{
-                        body: {color: colors.onSurfaceVariant, fontSize: 14},
-                        bullet_list: {marginVertical: 4},
-                        code_inline: {
-                          backgroundColor: colors.surfaceContainerHighest,
-                          color: colors.onSurface,
-                        },
-                        fence: {
-                          backgroundColor: colors.surfaceContainerHighest,
-                          borderColor: colors.outlineVariant,
-                          color: colors.onSurface,
-                        },
-                        heading1: {
-                          color: colors.onSurface,
-                          fontSize: 20,
-                          marginVertical: 8,
-                        },
-                        heading2: {
-                          color: colors.onSurface,
-                          fontSize: 18,
-                          marginVertical: 7,
-                        },
-                        heading3: {
-                          color: colors.onSurface,
-                          fontSize: 16,
-                          marginVertical: 6,
-                        },
-                        link: {color: colors.primary, textDecorationLine: 'underline'},
-                        ordered_list: {marginVertical: 4},
-                        paragraph: {marginBottom: 8, marginTop: 0},
-                      }}>
-                      {message}
-                    </Markdown>
-                  </View>
-                </ScrollView>
-              </RNHostView>
+              <View testID="app-dialog-message">
+                <Markdown
+                  markdownit={dialogMarkdown}
+                  style={{
+                    body: {color: colors.onSurfaceVariant, fontSize: 15, lineHeight: 22},
+                    paragraph: {marginBottom: 8},
+                    link: {color: colors.primary, textDecorationLine: 'underline'},
+                  }}>
+                  {message}
+                </Markdown>
+              </View>
             ) : (
-              <Column modifiers={[fillMaxWidth()]}>
-                <RNHostView matchContents>
-                  <ScrollView nestedScrollEnabled style={{maxHeight: 300, width: 280}}>
-                    <ReactNativeText
-                      style={{color: colors.onSurfaceVariant, fontSize: 14}}>
-                      {message}
-                    </ReactNativeText>
-                  </ScrollView>
-                </RNHostView>
-                {progress !== undefined && (
-                  <LinearProgressIndicator
-                    progress={progress}
-                    color={colors.primary}
-                    trackColor={colors.surfaceContainerHighest}
-                    modifiers={[fillMaxWidth(), padding(0, 12, 0, 0)]}
-                  />
-                )}
-              </Column>
+              <ReactNativeText
+                testID="app-dialog-message"
+                style={{
+                  color: colors.onSurfaceVariant,
+                  fontSize: 15,
+                  lineHeight: 22,
+                }}>
+                {message}
+              </ReactNativeText>
             )}
-          </AlertDialog.Text>
-          {!dismissCheckbox && secondaryActions.length === 1 ? (
-            <AlertDialog.DismissButton>
-              {renderNativeAction(secondaryActions[0], false)}
-            </AlertDialog.DismissButton>
-          ) : null}
-          {dismissCheckbox ? (
-            <AlertDialog.ConfirmButton>
-              <Column modifiers={[fillMaxWidth()]}>
-                <RNHostView matchContents>{dismissCheckbox}</RNHostView>
-                {actions.length > 0 && (
-                  <Column horizontalAlignment="end" modifiers={[fillMaxWidth()]}>
-                    {actions.map((action, index) => renderNativeAction(action, true, index))}
-                  </Column>
-                )}
-              </Column>
-            </AlertDialog.ConfirmButton>
-          ) : confirmAction ? (
-            <AlertDialog.ConfirmButton>
-              {secondaryActions.length > 1 ? (
-                <Column horizontalAlignment="end">
-                  {secondaryActions.map((action, index) => renderNativeAction(action, false, index))}
-                  {renderNativeAction(confirmAction, true)}
-                </Column>
-              ) : renderNativeAction(confirmAction, true)}
-            </AlertDialog.ConfirmButton>
-          ) : null}
-        </AlertDialog>
-      </Host>
-    </View>
+            {progressBar}
+          </ScrollView>
+          {dismissCheckbox}
+
+          <View
+            style={{
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              gap: 10,
+              justifyContent: 'flex-end',
+            }}>
+            {secondaryActions.map((dismissAction, index) =>
+              renderDialogAction(dismissAction, false, index),
+            )}
+            {confirmAction
+              ? renderDialogAction(confirmAction, true, secondaryActions.length)
+              : null}
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 };
 

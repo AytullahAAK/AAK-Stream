@@ -26,6 +26,7 @@ import java.net.MulticastSocket
 import java.net.NetworkInterface
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import javax.xml.parsers.DocumentBuilderFactory
 
@@ -48,10 +49,21 @@ class DlnaModule(
         .readTimeout(8, TimeUnit.SECONDS)
         .build()
 
+    private val dlnaExecutor = Executors.newFixedThreadPool(4) { runnable ->
+        Thread(runnable, "VegaDlnaWorker").apply { isDaemon = true }
+    }
     private var multicastLock: WifiManager.MulticastLock? = null
     @Volatile private var isSearching = false
     @Volatile private var lastSoapError: String? = null
     private val discoveredDevices = ConcurrentHashMap<String, Boolean>()
+
+    override fun invalidate() {
+        isSearching = false
+        try { multicastLock?.release() } catch (_: Exception) {}
+        multicastLock = null
+        dlnaExecutor.shutdownNow()
+        super.invalidate()
+    }
 
     private fun sendEvent(eventName: String, params: Any?) {
         if (reactContext.hasActiveReactInstance()) {
@@ -71,7 +83,7 @@ class DlnaModule(
         discoveredDevices.clear()
         isSearching = true
 
-        Thread {
+        Thread({
             var socket: MulticastSocket? = null
             try {
                 val wifiManager = reactContext.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
@@ -197,7 +209,7 @@ class DlnaModule(
                 } catch (_: Exception) {}
                 multicastLock = null
             }
-        }.start()
+        }, "VegaDlnaDiscovery").apply { isDaemon = true }.start()
 
         promise.resolve(true)
     }
@@ -224,13 +236,13 @@ class DlnaModule(
     }
 
     private fun fetchAndParseDeviceDescription(locationUrl: String) {
-        Thread {
+        dlnaExecutor.execute {
             try {
                 readDeviceDescription(locationUrl)?.let { sendEvent(DEVICE_FOUND_EVENT, it) }
             } catch (e: Exception) {
                 VegaLog.w(TAG, "Failed to parse device description from $locationUrl: ${e.message}")
             }
-        }.start()
+        }
     }
 
     /**
@@ -239,7 +251,7 @@ class DlnaModule(
      */
     @ReactMethod
     fun addDeviceByAddress(address: String, promise: Promise) {
-        Thread {
+        dlnaExecutor.execute {
             val input = address.trim().trimEnd('/')
             val candidates = when {
                 input.isEmpty() -> emptyList()
@@ -252,13 +264,13 @@ class DlnaModule(
                     discoveredDevices[location] = true
                     sendEvent(DEVICE_FOUND_EVENT, device.copy())
                     promise.resolve(device)
-                    return@Thread
+                    return@execute
                 } catch (e: Exception) {
                     VegaLog.w(TAG, "No renderer at $location: ${e.message}")
                 }
             }
             promise.reject("DLNA_NOT_FOUND", "No DLNA renderer found at $address")
-        }.start()
+        }
     }
 
     /** Fetches a UPnP description; null when it has no AVTransport service. */
@@ -322,7 +334,7 @@ class DlnaModule(
 
     @ReactMethod
     fun setAVTransportURI(controlUrl: String, mediaUrl: String, title: String, subtitleUrl: String?, promise: Promise) {
-        Thread {
+        dlnaExecutor.execute {
             try {
                 VegaLog.i(TAG, "setAVTransportURI: mediaUrl=$mediaUrl subtitleUrl=$subtitleUrl controlUrl=$controlUrl")
                 val subXml = if (!subtitleUrl.isNullOrBlank()) {
@@ -377,12 +389,12 @@ class DlnaModule(
             } catch (e: Exception) {
                 reactContext.runOnUiQueueThread { promise.reject("SOAP_ERROR", e.message, e) }
             }
-        }.start()
+        }
     }
 
     @ReactMethod
     fun play(controlUrl: String, promise: Promise) {
-        Thread {
+        dlnaExecutor.execute {
             val soapBody = """
                 <?xml version="1.0" encoding="utf-8"?>
                 <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
@@ -398,12 +410,12 @@ class DlnaModule(
             reactContext.runOnUiQueueThread {
                 if (res != null) promise.resolve(true) else promise.reject("SOAP_ERROR", "Play failed")
             }
-        }.start()
+        }
     }
 
     @ReactMethod
     fun pause(controlUrl: String, promise: Promise) {
-        Thread {
+        dlnaExecutor.execute {
             val soapBody = """
                 <?xml version="1.0" encoding="utf-8"?>
                 <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
@@ -418,12 +430,12 @@ class DlnaModule(
             reactContext.runOnUiQueueThread {
                 if (res != null) promise.resolve(true) else promise.reject("SOAP_ERROR", "Pause failed")
             }
-        }.start()
+        }
     }
 
     @ReactMethod
     fun stop(controlUrl: String, promise: Promise) {
-        Thread {
+        dlnaExecutor.execute {
             val soapBody = """
                 <?xml version="1.0" encoding="utf-8"?>
                 <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
@@ -438,12 +450,12 @@ class DlnaModule(
             reactContext.runOnUiQueueThread {
                 if (res != null) promise.resolve(true) else promise.reject("SOAP_ERROR", "Stop failed")
             }
-        }.start()
+        }
     }
 
     @ReactMethod
     fun seek(controlUrl: String, seconds: Double, promise: Promise) {
-        Thread {
+        dlnaExecutor.execute {
             val timeStr = formatSecondsToHms(seconds)
             val soapBody = """
                 <?xml version="1.0" encoding="utf-8"?>
@@ -461,12 +473,12 @@ class DlnaModule(
             reactContext.runOnUiQueueThread {
                 if (res != null) promise.resolve(true) else promise.reject("SOAP_ERROR", "Seek failed")
             }
-        }.start()
+        }
     }
 
     @ReactMethod
     fun getPositionInfo(controlUrl: String, promise: Promise) {
-        Thread {
+        dlnaExecutor.execute {
             try {
                 val soapBody = """
                     <?xml version="1.0" encoding="utf-8"?>
@@ -481,7 +493,7 @@ class DlnaModule(
                 val responseXml = sendSoapAction(controlUrl, "urn:schemas-upnp-org:service:AVTransport:1#GetPositionInfo", soapBody)
                 if (responseXml == null) {
                     reactContext.runOnUiQueueThread { promise.reject("SOAP_ERROR", "GetPositionInfo returned null") }
-                    return@Thread
+                    return@execute
                 }
 
                 val duration = parseTagTime(responseXml, "TrackDuration")
@@ -499,12 +511,12 @@ class DlnaModule(
             } catch (e: Exception) {
                 reactContext.runOnUiQueueThread { promise.reject("SOAP_ERROR", e.message, e) }
             }
-        }.start()
+        }
     }
 
     @ReactMethod
     fun getMediaInfo(controlUrl: String, promise: Promise) {
-        Thread {
+        dlnaExecutor.execute {
             try {
                 val soapBody = """
                     <?xml version="1.0" encoding="utf-8"?>
@@ -519,7 +531,7 @@ class DlnaModule(
                 val responseXml = sendSoapAction(controlUrl, "urn:schemas-upnp-org:service:AVTransport:1#GetMediaInfo", soapBody)
                 if (responseXml == null) {
                     reactContext.runOnUiQueueThread { promise.reject("SOAP_ERROR", "GetMediaInfo returned null") }
-                    return@Thread
+                    return@execute
                 }
                 val currentUri = parseTagString(responseXml, "CurrentURI") ?: ""
                 val result = Arguments.createMap().apply {
@@ -529,12 +541,12 @@ class DlnaModule(
             } catch (e: Exception) {
                 reactContext.runOnUiQueueThread { promise.reject("SOAP_ERROR", e.message, e) }
             }
-        }.start()
+        }
     }
 
     @ReactMethod
     fun setVolume(renderingControlUrl: String, volume0to100: Int, promise: Promise) {
-        Thread {
+        dlnaExecutor.execute {
             val clamped = volume0to100.coerceIn(0, 100)
             val soapBody = """
                 <?xml version="1.0" encoding="utf-8"?>
@@ -552,12 +564,12 @@ class DlnaModule(
             reactContext.runOnUiQueueThread {
                 if (res != null) promise.resolve(true) else promise.reject("SOAP_ERROR", "SetVolume failed")
             }
-        }.start()
+        }
     }
 
     @ReactMethod
     fun getVolume(renderingControlUrl: String, promise: Promise) {
-        Thread {
+        dlnaExecutor.execute {
             val soapBody = """
                 <?xml version="1.0" encoding="utf-8"?>
                 <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
@@ -574,7 +586,7 @@ class DlnaModule(
             reactContext.runOnUiQueueThread {
                 if (volume != null) promise.resolve(volume) else promise.reject("SOAP_ERROR", "GetVolume failed")
             }
-        }.start()
+        }
     }
 
     private fun sendSoapAction(controlUrl: String, soapAction: String, soapBody: String): String? {

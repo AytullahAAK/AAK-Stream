@@ -6,12 +6,12 @@ import type {
   NativeStackScreenProps,
 } from '@react-navigation/native-stack';
 import {StatusBar} from 'expo-status-bar';
-import React, {useCallback, useMemo, useState} from 'react';
+import React, {memo, useCallback, useMemo, useRef, useState} from 'react';
 import {
   FlatList,
   Image,
+  Pressable,
   StyleSheet,
-  TouchableOpacity,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -27,10 +27,10 @@ import {
   useContinueWatchingItems,
 } from '../../components/ContinueWatching';
 import {useFloatingTabBarInset} from '../../components/navigation/FloatingTabBarInsetContext';
+import BackToTopButton, {useBackToTopControl} from '../../components/BackToTopButton';
 import {TVFocusable, TVFocusGuide} from '../../components/tv';
 import StatusBarScrim from '../../components/ui/StatusBarScrim';
 import AppText from '../../components/ui/Text';
-import {useImageAccent} from '../../lib/hooks/useImageAccent';
 import {resolveContinueWatchingOfflinePlayback} from '../../lib/player/offlineContinueWatching';
 import {settingsStorage} from '../../lib/storage';
 import {isTV} from '../../lib/tv/constants';
@@ -54,7 +54,7 @@ const formatRemainingShort = (position: number, duration: number): string | unde
   return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
 };
 
-const ContinueWatchingListRow = ({
+const ContinueWatchingListRow = memo(({
   item,
   selected,
   selectionMode,
@@ -70,9 +70,8 @@ const ContinueWatchingListRow = ({
   onRemove: (item: ContinueWatchingItem) => void;
 }) => {
   const colors = useM3Colors();
-  const {glass} = getThemeFromColors(colors);
+  const {isDark} = getThemeFromColors(colors);
   const artwork = item.background || item.poster;
-  const progressColor = useImageAccent(item.poster || item.background, colors.primary);
   const progress =
     item.duration > 0
       ? Math.min(100, Math.max(0, (item.position / item.duration) * 100))
@@ -127,12 +126,12 @@ const ContinueWatchingListRow = ({
         )}
         <LinearGradient
           pointerEvents="none"
-          colors={['rgba(10,12,16,0.05)', 'rgba(10,12,16,0.72)']}
-          style={StyleSheet.absoluteFill}
+          colors={['transparent', 'rgba(0,0,0,0.68)']}
+          style={{bottom: 0, height: '54%', left: 0, position: 'absolute', right: 0}}
         />
         <View
           style={{
-            backgroundColor: 'rgba(244, 242, 237, 0.28)',
+            backgroundColor: 'rgba(255, 255, 255, 0.28)',
             borderRadius: 2,
             bottom: 6,
             height: 3,
@@ -143,7 +142,7 @@ const ContinueWatchingListRow = ({
           }}>
           <View
             style={{
-              backgroundColor: progressColor,
+              backgroundColor: colors.primary,
               borderRadius: 2,
               height: 3,
               width: `${Math.max(progress, progress > 0 ? 5 : 0)}%`,
@@ -178,8 +177,8 @@ const ContinueWatchingListRow = ({
         <View
           style={{
             alignItems: 'center',
-            backgroundColor: selected ? colors.primary : glass.pillFill,
-            borderColor: selected ? colors.primary : glass.border,
+            backgroundColor: selected ? colors.primary : colors.surfaceContainerHighest,
+            borderColor: selected ? colors.primary : colors.outlineVariant,
             borderRadius: 13,
             borderWidth: 1,
             height: 26,
@@ -191,28 +190,30 @@ const ContinueWatchingListRow = ({
           ) : null}
         </View>
       ) : (
-        <TouchableOpacity
-          activeOpacity={0.75}
+        <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Remove ${item.title} from Continue Watching`}
-          hitSlop={{top: 10, bottom: 10, left: 10, right: 10}}
+          hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
           onPress={() => onRemove(item)}
+          android_ripple={{
+            color: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.10)',
+            borderless: true,
+          }}
           style={{
             alignItems: 'center',
-            backgroundColor: glass.pillFill,
-            borderColor: glass.border,
-            borderRadius: 16,
-            borderWidth: StyleSheet.hairlineWidth,
-            height: 32,
+            backgroundColor: colors.surfaceContainerHigh,
+            borderRadius: 18,
+            height: 36,
             justifyContent: 'center',
-            width: 32,
+            overflow: 'hidden',
+            width: 36,
           }}>
           <MaterialCommunityIcons
             name="close"
-            size={16}
+            size={18}
             color={colors.onSurfaceVariant}
           />
-        </TouchableOpacity>
+        </Pressable>
       )}
     </View>
   );
@@ -232,17 +233,23 @@ const ContinueWatchingListRow = ({
   }
 
   return (
-    <TouchableOpacity
-      activeOpacity={0.78}
+    <Pressable
       delayLongPress={350}
       accessibilityRole="button"
       accessibilityLabel={item.title}
+      android_ripple={{
+        color: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(0, 0, 0, 0.06)',
+        borderless: false,
+      }}
       onPress={() => onOpen(item)}
-      onLongPress={() => onLongPress(item)}>
+      onLongPress={() => onLongPress(item)}
+      style={{borderRadius: 16, overflow: 'hidden'}}>
       {rowInner}
-    </TouchableOpacity>
+    </Pressable>
   );
-};
+});
+
+ContinueWatchingListRow.displayName = 'ContinueWatchingListRow';
 
 const ContinueWatchingScreen = ({navigation, route}: Props) => {
   const localOnly = route.params?.localOnly ?? false;
@@ -254,6 +261,18 @@ const ContinueWatchingScreen = ({navigation, route}: Props) => {
   const {width: windowWidth} = useWindowDimensions();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [scrolled, setScrolled] = useState(false);
+  const scrolledRef = useRef(false);
+  const cwListRef = useRef<FlatList<ContinueWatchingItem>>(null);
+  const {showBackToTop, handleBackToTopScroll} = useBackToTopControl();
+  const handleScroll = useCallback((event: any) => {
+    const offsetY = event.nativeEvent?.contentOffset?.y ?? 0;
+    const nextScrolled = offsetY > 8;
+    if (nextScrolled !== scrolledRef.current) {
+      scrolledRef.current = nextScrolled;
+      setScrolled(nextScrolled);
+    }
+    handleBackToTopScroll(offsetY);
+  }, [handleBackToTopScroll]);
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
 
   const rootNav = navigation as unknown as CompositeNavigationProp<
@@ -373,6 +392,47 @@ const ContinueWatchingScreen = ({navigation, route}: Props) => {
     });
   }, [selectedIds, triggerHaptic]);
 
+  const actionRipple = useMemo(
+    () => ({
+      color: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.10)',
+      borderless: false,
+    }),
+    [isDark],
+  );
+
+  const renderItem = useCallback(
+    ({item}: {item: ContinueWatchingItem}) =>
+      viewMode === 'list' ? (
+        <ContinueWatchingListRow
+          item={item}
+          selected={selectedIds.has(item.id)}
+          selectionMode={isSelectionMode}
+          onOpen={handleCardPress}
+          onLongPress={handleCardLongPress}
+          onRemove={handleRemoveSingle}
+        />
+      ) : (
+        <ContinueWatchingCard
+          item={item}
+          width={cardWidth}
+          selected={selectedIds.has(item.id)}
+          selectionMode={isSelectionMode}
+          onOpen={handleCardPress}
+          onLongPress={handleCardLongPress}
+          onRemove={handleRemoveSingle}
+        />
+      ),
+    [
+      cardWidth,
+      handleCardLongPress,
+      handleCardPress,
+      handleRemoveSingle,
+      isSelectionMode,
+      selectedIds,
+      viewMode,
+    ],
+  );
+
   return (
     <TVFocusGuide autoFocus trapFocusRight style={{flex: 1, backgroundColor: 'transparent'}}>
       <StatusBarScrim visible={scrolled} />
@@ -396,10 +456,8 @@ const ContinueWatchingScreen = ({navigation, route}: Props) => {
               onPress={() => navigation.goBack()}
               style={{
                 alignItems: 'center',
-                backgroundColor: glass.pillFill,
-                borderColor: glass.border,
+                backgroundColor: colors.surfaceContainerHigh,
                 borderRadius: 20,
-                borderWidth: StyleSheet.hairlineWidth,
                 height: 40,
                 justifyContent: 'center',
                 width: 40,
@@ -407,23 +465,26 @@ const ContinueWatchingScreen = ({navigation, route}: Props) => {
               <MaterialCommunityIcons name="arrow-left" size={22} color={colors.onSurface} />
             </TVFocusable>
           ) : (
-            <TouchableOpacity
-              activeOpacity={0.75}
+            <Pressable
               accessibilityRole="button"
               accessibilityLabel="Go back"
+              hitSlop={4}
+              android_ripple={{
+                color: actionRipple.color,
+                borderless: true,
+              }}
               onPress={() => navigation.goBack()}
               style={{
                 alignItems: 'center',
-                backgroundColor: glass.pillFill,
-                borderColor: glass.border,
-                borderRadius: 20,
-                borderWidth: StyleSheet.hairlineWidth,
-                height: 40,
+                borderRadius: 24,
+                height: 44,
                 justifyContent: 'center',
-                width: 40,
+                marginLeft: -8,
+                overflow: 'hidden',
+                width: 44,
               }}>
-              <MaterialCommunityIcons name="arrow-left" size={22} color={colors.onSurface} />
-            </TouchableOpacity>
+              <MaterialCommunityIcons name="arrow-left" size={24} color={colors.onSurface} />
+            </Pressable>
           )}
           <View style={{flex: 1}}>
             <AppText
@@ -442,106 +503,106 @@ const ContinueWatchingScreen = ({navigation, route}: Props) => {
 
         {isSelectionMode ? (
           <View style={{alignItems: 'center', flexDirection: 'row', gap: 8}}>
-            <TouchableOpacity
-              activeOpacity={0.75}
+            <Pressable
               accessibilityRole="button"
               accessibilityLabel="Select all Continue Watching items"
+              android_ripple={actionRipple}
               onPress={handleToggleSelectAll}
               style={{
                 alignItems: 'center',
-                backgroundColor: glass.pillFill,
-                borderColor: glass.border,
-                borderRadius: 14,
-                borderWidth: StyleSheet.hairlineWidth,
-                height: 36,
+                backgroundColor: colors.surfaceContainerHigh,
+                borderRadius: 18,
+                height: 40,
                 justifyContent: 'center',
-                width: 36,
+                overflow: 'hidden',
+                width: 40,
               }}>
               <MaterialIcons
                 name="select-all"
                 size={20}
                 color={isAllSelected ? colors.primary : colors.onSurface}
               />
-            </TouchableOpacity>
-            <TouchableOpacity
-              activeOpacity={0.75}
+            </Pressable>
+            <Pressable
               accessibilityRole="button"
               accessibilityLabel="Remove selected Continue Watching items"
+              android_ripple={actionRipple}
               onPress={handleClearSelected}
               style={{
                 alignItems: 'center',
                 backgroundColor: colors.errorContainer,
-                borderRadius: 14,
-                height: 36,
+                borderRadius: 18,
+                height: 40,
                 justifyContent: 'center',
-                width: 36,
+                overflow: 'hidden',
+                width: 40,
               }}>
               <MaterialCommunityIcons
                 name="trash-can-outline"
-                size={18}
+                size={20}
                 color={colors.onErrorContainer}
               />
-            </TouchableOpacity>
-            <TouchableOpacity
-              activeOpacity={0.75}
+            </Pressable>
+            <Pressable
               accessibilityRole="button"
               accessibilityLabel="Cancel selection"
+              android_ripple={actionRipple}
               onPress={() => setSelectedIds(new Set())}
               style={{
                 alignItems: 'center',
-                backgroundColor: glass.pillFill,
-                borderColor: glass.border,
-                borderRadius: 14,
-                borderWidth: StyleSheet.hairlineWidth,
-                height: 36,
+                backgroundColor: colors.surfaceContainerHigh,
+                borderRadius: 18,
+                height: 40,
                 justifyContent: 'center',
-                width: 36,
+                overflow: 'hidden',
+                width: 40,
               }}>
-              <MaterialCommunityIcons name="close" size={18} color={colors.onSurface} />
-            </TouchableOpacity>
+              <MaterialCommunityIcons name="close" size={20} color={colors.onSurface} />
+            </Pressable>
           </View>
         ) : items.length > 0 ? (
           <View style={{alignItems: 'center', flexDirection: 'row', gap: 8}}>
-            <TouchableOpacity
-              activeOpacity={0.75}
+            <Pressable
               accessibilityRole="button"
               accessibilityLabel={viewMode === 'list' ? 'Switch to grid view' : 'Switch to list view'}
+              android_ripple={actionRipple}
               onPress={() => setViewMode(prev => (prev === 'list' ? 'grid' : 'list'))}
               style={{
                 alignItems: 'center',
-                backgroundColor: glass.pillFill,
-                borderColor: glass.border,
-                borderRadius: 18,
-                borderWidth: StyleSheet.hairlineWidth,
-                height: 36,
+                backgroundColor: colors.surfaceContainerHigh,
+                borderRadius: 20,
+                height: 40,
                 justifyContent: 'center',
-                width: 36,
+                overflow: 'hidden',
+                width: 40,
               }}>
               <MaterialCommunityIcons
                 name={viewMode === 'list' ? 'view-list-outline' : 'view-grid-outline'}
-                size={19}
+                size={20}
                 color={colors.onSurface}
               />
-            </TouchableOpacity>
-            <TouchableOpacity
-              activeOpacity={0.75}
+            </Pressable>
+            <Pressable
               accessibilityRole="button"
               accessibilityLabel="Select items"
+              android_ripple={actionRipple}
               onPress={() => items[0] && handleCardLongPress(items[0])}
               style={{
-                backgroundColor: glass.pillFill,
-                borderColor: glass.border,
+                alignItems: 'center',
+                backgroundColor: colors.secondaryContainer,
                 borderRadius: 999,
-                borderWidth: StyleSheet.hairlineWidth,
-                paddingHorizontal: 14,
-                paddingVertical: 7,
+                justifyContent: 'center',
+                minHeight: 40,
+                overflow: 'hidden',
+                paddingHorizontal: 16,
+                paddingVertical: 8,
               }}>
               <AppText
                 role="labelMediumEmphasized"
-                style={{color: colors.onSurface}}>
+                style={{color: colors.onSecondaryContainer}}>
                 Select
               </AppText>
-            </TouchableOpacity>
+            </Pressable>
           </View>
         ) : null}
       </View>
@@ -557,10 +618,8 @@ const ContinueWatchingScreen = ({navigation, route}: Props) => {
           <View
             style={{
               alignItems: 'center',
-              backgroundColor: glass.pillFill,
-              borderColor: glass.border,
+              backgroundColor: colors.surfaceContainerHigh,
               borderRadius: 28,
-              borderWidth: 1,
               height: 56,
               justifyContent: 'center',
               marginBottom: 14,
@@ -586,15 +645,18 @@ const ContinueWatchingScreen = ({navigation, route}: Props) => {
             }}>
             Start playing any movie or episode and it will appear here so you can pick right back up.
           </AppText>
-          <TouchableOpacity
-            activeOpacity={0.8}
+          <Pressable
             accessibilityRole="button"
+            android_ripple={actionRipple}
             onPress={() => navigation.goBack()}
             style={{
               backgroundColor: colors.primary,
               borderRadius: 999,
               marginTop: 18,
-              paddingHorizontal: 20,
+              minHeight: 44,
+              justifyContent: 'center',
+              overflow: 'hidden',
+              paddingHorizontal: 22,
               paddingVertical: 10,
             }}>
             <AppText
@@ -602,16 +664,18 @@ const ContinueWatchingScreen = ({navigation, route}: Props) => {
               style={{color: colors.onPrimary, fontWeight: '700'}}>
               Back to Home
             </AppText>
-          </TouchableOpacity>
+          </Pressable>
         </View>
       ) : (
         <FlatList
+          ref={cwListRef}
           key={`cw-${viewMode}-${numColumns}`}
           data={items}
           numColumns={numColumns}
           keyExtractor={item => item.id}
           showsVerticalScrollIndicator={false}
-          onScroll={event => setScrolled((event.nativeEvent?.contentOffset?.y ?? 0) > 8)}
+          removeClippedSubviews={!isTV}
+          onScroll={handleScroll}
           scrollEventThrottle={16}
           contentContainerStyle={{
             gap: viewMode === 'list' ? 12 : 18,
@@ -620,30 +684,17 @@ const ContinueWatchingScreen = ({navigation, route}: Props) => {
             paddingTop: 8,
           }}
           columnWrapperStyle={numColumns > 1 ? {gap: 16} : undefined}
-          renderItem={({item}) =>
-            viewMode === 'list' ? (
-              <ContinueWatchingListRow
-                item={item}
-                selected={selectedIds.has(item.id)}
-                selectionMode={isSelectionMode}
-                onOpen={handleCardPress}
-                onLongPress={handleCardLongPress}
-                onRemove={handleRemoveSingle}
-              />
-            ) : (
-              <ContinueWatchingCard
-                item={item}
-                width={cardWidth}
-                selected={selectedIds.has(item.id)}
-                selectionMode={isSelectionMode}
-                onOpen={handleCardPress}
-                onLongPress={handleCardLongPress}
-                onRemove={handleRemoveSingle}
-              />
-            )
-          }
+          renderItem={renderItem}
         />
       )}
+      <BackToTopButton
+        visible={showBackToTop && !isSelectionMode && items.length > 0}
+        bottomInset={floatingTabBarInset}
+        onPress={() => {
+          cwListRef.current?.scrollToOffset({offset: 0, animated: true});
+          handleBackToTopScroll(0);
+        }}
+      />
     </TVFocusGuide>
   );
 };

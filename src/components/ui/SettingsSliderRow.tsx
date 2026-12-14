@@ -122,13 +122,11 @@ const SettingsSliderRow = ({
         <View className="flex-row items-center justify-between">
           <View className="flex-row items-center flex-1 mr-2">
             {icon ? (
-              <View
-                className="mr-4 h-10 w-10 items-center justify-center rounded-full"
-                style={{backgroundColor: colors.secondaryContainer}}>
+              <View className="mr-4 h-7 w-7 items-center justify-center">
                 <MaterialCommunityIcons
                   name={icon}
-                  size={21}
-                  color={colors.onSecondaryContainer}
+                  size={22}
+                  color={colors.onSurfaceVariant}
                   pointerEvents="none"
                 />
               </View>

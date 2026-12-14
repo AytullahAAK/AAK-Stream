@@ -2,6 +2,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import React, {useState, useRef, useEffect} from 'react';
 import {ColorValue, Pressable, View, findNodeHandle} from 'react-native';
 import {useM3Colors} from '../../theme/M3PaletteContext';
+import {rippleColor} from './rippleColor';
 import {isTV, useTVRemote} from '../../lib/tv';
 import {useTVFocusBorderColor} from '../../lib/tv/useTVFocusBorderColor';
 
@@ -47,6 +48,7 @@ const IconButton = ({
   const colors = useM3Colors();
   const focusBorderColor = useTVFocusBorderColor();
   const [isFocused, setIsFocused] = useState(false);
+  const [pressed, setPressed] = useState(false);
   const buttonRef = useRef<View>(null);
 
   useEffect(() => {
@@ -107,32 +109,30 @@ const IconButton = ({
       nextFocusRight={isTV ? nextFocusRight ?? undefined : undefined}
       onFocus={() => setIsFocused(true)}
       onBlur={() => setIsFocused(false)}
+      onPressIn={() => {
+        if (!disabled) setPressed(true);
+      }}
+      onPressOut={() => setPressed(false)}
       hitSlop={8}
       onPress={handlePress}
       pressRetentionOffset={24}
-      android_ripple={{
-        borderless: !buttonWidth,
-        color: colors.onSurfaceVariant,
-        radius: Math.max(touchWidth, touchHeight) / 2,
-      }}
-      style={({pressed}) => ({
+      style={{
         alignItems: 'center',
         backgroundColor: hasContainer
           ? containerColor || colors.secondaryContainer
           : isTV && isFocused
             ? colors.surfaceContainerHighest
-            : pressed
-              ? colors.surfaceContainerHigh
-              : 'transparent',
+            : 'transparent',
         borderColor: isTV && isFocused ? focusBorderColor : 'transparent',
         borderWidth: isTV && isFocused ? 2 : 0,
         borderRadius: buttonWidth ? buttonSize / 2.8 : touchHeight / 2,
         height: touchHeight,
         justifyContent: 'center',
-        opacity: disabled ? 0.38 : pressed ? 0.8 : 1,
-        ...(isTV ? {transform: [{scale: isFocused ? 1.15 : pressed ? 0.9 : 1}]} : {}),
+        opacity: disabled ? 0.38 : !isTV && pressed ? 0.72 : 1,
+        overflow: buttonWidth ? 'hidden' : 'visible',
+        ...(isTV ? {transform: [{scale: isFocused ? 1.15 : 1}]} : {}),
         width: touchWidth,
-      })}>
+      }}>
       <MaterialCommunityIcons
         name={icon}
         size={size}

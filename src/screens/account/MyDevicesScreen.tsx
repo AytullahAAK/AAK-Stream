@@ -45,6 +45,7 @@ export default function MyDevicesScreen({navigation}: Props) {
     shortDeviceId,
     activated,
     isSignedIn,
+    isCloudBacked: profile.isCloudBacked,
   });
 
   const handleCopyRequestCode = () => {

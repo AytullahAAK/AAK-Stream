@@ -5,6 +5,7 @@ import {
   Modal,
   Pressable,
   BackHandler,
+  StyleSheet,
 } from 'react-native';
 import React, {useState, useCallback} from 'react';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
@@ -17,6 +18,10 @@ import SettingsSection from '../../components/ui/SettingsSection';
 import AppText from '../../components/ui/Text';
 import {useM3Colors} from '../../theme/M3PaletteContext';
 import {getThemeFromColors} from '../../theme/tokens';
+import {
+  LiquidGlassBackdrop,
+  getLiquidGlassBorderColor,
+} from '../../components/ui/LiquidGlassBackdrop';
 import {TVFocusable, TVFocusGuide} from '../../components/tv';
 import {isTV} from '../../lib/tv';
 
@@ -79,7 +84,7 @@ const EDGE_COLOR_OPTIONS = [
 
 const SubtitlePreference = ({navigation}: any) => {
   const colors = useM3Colors();
-  const {glass} = getThemeFromColors(colors);
+  const {isDark} = getThemeFromColors(colors);
 
   const [fontSize, setFontSize] = useState(
     settingsStorage.getSubtitleFontSize(),
@@ -625,14 +630,20 @@ const SubtitlePreference = ({navigation}: any) => {
             focusable={false}
             accessible={false}
             className="flex-1 justify-center items-center px-5"
-            style={{backgroundColor: glass.backdrop}}
+            style={{backgroundColor: 'rgba(0, 0, 0, 0.48)'}}
             onPress={() => setFontModalVisible(false)}>
             <TVFocusGuide autoFocus={true} trapFocusRight={true}>
               <Pressable
                 focusable={false}
                 className="w-full max-w-sm rounded-3xl p-5"
-                style={{backgroundColor: colors.surfaceContainerHigh}}
+                style={{
+                  backgroundColor: 'transparent',
+                  borderColor: getLiquidGlassBorderColor(isDark),
+                  borderWidth: StyleSheet.hairlineWidth,
+                  overflow: 'hidden',
+                }}
                 onPress={e => e.stopPropagation()}>
+                <LiquidGlassBackdrop variant="modal" isDark={isDark} topRimInset={18} />
                 <AppText role="titleLarge" className="mb-4 text-m3-on-surface">
                   Select Font Style
                 </AppText>
@@ -643,15 +654,17 @@ const SubtitlePreference = ({navigation}: any) => {
                       key={opt.id}
                       hasTVPreferredFocus={isTV && selected}
                       borderRadius={16}
-                      accessibilityRole="button"
+                      accessibilityRole="radio"
                       accessibilityLabel={opt.name}
+                      accessibilityState={{checked: selected}}
                       style={{
                         flexDirection: 'row',
                         alignItems: 'center',
                         justifyContent: 'space-between',
+                        minHeight: 48,
                         paddingVertical: 12,
-                        paddingHorizontal: 12,
-                        borderRadius: 16,
+                        paddingHorizontal: 14,
+                        borderRadius: 14,
                         marginBottom: 4,
                         backgroundColor: selected
                           ? colors.secondaryContainer
@@ -668,13 +681,11 @@ const SubtitlePreference = ({navigation}: any) => {
                         }}>
                         {opt.name}
                       </AppText>
-                      {selected && (
-                        <MaterialIcons
-                          name="check"
-                          size={20}
-                          color={colors.onSecondaryContainer}
-                        />
-                      )}
+                      <MaterialIcons
+                        name={selected ? 'radio-button-checked' : 'radio-button-unchecked'}
+                        size={20}
+                        color={selected ? colors.primary : colors.onSurfaceVariant}
+                      />
                     </TVFocusable>
                   );
                 })}
@@ -693,14 +704,20 @@ const SubtitlePreference = ({navigation}: any) => {
             focusable={false}
             accessible={false}
             className="flex-1 justify-center items-center px-5"
-            style={{backgroundColor: glass.backdrop}}
+            style={{backgroundColor: 'rgba(0, 0, 0, 0.48)'}}
             onPress={() => setColorModalVisible(false)}>
             <TVFocusGuide autoFocus={true} trapFocusRight={true}>
               <Pressable
                 focusable={false}
                 className="w-full max-w-sm rounded-3xl p-5"
-                style={{backgroundColor: colors.surfaceContainerHigh}}
+                style={{
+                  backgroundColor: 'transparent',
+                  borderColor: getLiquidGlassBorderColor(isDark),
+                  borderWidth: StyleSheet.hairlineWidth,
+                  overflow: 'hidden',
+                }}
                 onPress={e => e.stopPropagation()}>
+                <LiquidGlassBackdrop variant="modal" isDark={isDark} topRimInset={18} />
                 <AppText role="titleLarge" className="mb-4 text-m3-on-surface">
                   Select Text Color
                 </AppText>
@@ -712,15 +729,17 @@ const SubtitlePreference = ({navigation}: any) => {
                       key={opt.color}
                       hasTVPreferredFocus={isTV && selected}
                       borderRadius={16}
-                      accessibilityRole="button"
+                      accessibilityRole="radio"
                       accessibilityLabel={opt.name}
+                      accessibilityState={{checked: selected}}
                       style={{
                         flexDirection: 'row',
                         alignItems: 'center',
                         justifyContent: 'space-between',
+                        minHeight: 48,
                         paddingVertical: 12,
-                        paddingHorizontal: 12,
-                        borderRadius: 16,
+                        paddingHorizontal: 14,
+                        borderRadius: 14,
                         marginBottom: 4,
                         backgroundColor: selected
                           ? colors.secondaryContainer
@@ -748,13 +767,11 @@ const SubtitlePreference = ({navigation}: any) => {
                           {opt.name}
                         </AppText>
                       </View>
-                      {selected && (
-                        <MaterialIcons
-                          name="check"
-                          size={20}
-                          color={colors.onSecondaryContainer}
-                        />
-                      )}
+                      <MaterialIcons
+                        name={selected ? 'radio-button-checked' : 'radio-button-unchecked'}
+                        size={20}
+                        color={selected ? colors.primary : colors.onSurfaceVariant}
+                      />
                     </TVFocusable>
                   );
                 })}
@@ -773,14 +790,20 @@ const SubtitlePreference = ({navigation}: any) => {
             focusable={false}
             accessible={false}
             className="flex-1 justify-center items-center px-5"
-            style={{backgroundColor: glass.backdrop}}
+            style={{backgroundColor: 'rgba(0, 0, 0, 0.48)'}}
             onPress={() => setEdgeModalVisible(false)}>
             <TVFocusGuide autoFocus={true} trapFocusRight={true}>
               <Pressable
                 focusable={false}
                 className="w-full max-w-sm rounded-3xl p-5"
-                style={{backgroundColor: colors.surfaceContainerHigh}}
+                style={{
+                  backgroundColor: 'transparent',
+                  borderColor: getLiquidGlassBorderColor(isDark),
+                  borderWidth: StyleSheet.hairlineWidth,
+                  overflow: 'hidden',
+                }}
                 onPress={e => e.stopPropagation()}>
+                <LiquidGlassBackdrop variant="modal" isDark={isDark} topRimInset={18} />
                 <AppText role="titleLarge" className="mb-4 text-m3-on-surface">
                   Select Edge Effect
                 </AppText>
@@ -791,15 +814,17 @@ const SubtitlePreference = ({navigation}: any) => {
                       key={opt.id}
                       hasTVPreferredFocus={isTV && selected}
                       borderRadius={16}
-                      accessibilityRole="button"
+                      accessibilityRole="radio"
                       accessibilityLabel={opt.name}
+                      accessibilityState={{checked: selected}}
                       style={{
                         flexDirection: 'row',
                         alignItems: 'center',
                         justifyContent: 'space-between',
+                        minHeight: 48,
                         paddingVertical: 12,
-                        paddingHorizontal: 12,
-                        borderRadius: 16,
+                        paddingHorizontal: 14,
+                        borderRadius: 14,
                         marginBottom: 4,
                         backgroundColor: selected
                           ? colors.secondaryContainer
@@ -827,13 +852,11 @@ const SubtitlePreference = ({navigation}: any) => {
                           {opt.description}
                         </AppText>
                       </View>
-                      {selected && (
-                        <MaterialIcons
-                          name="check"
-                          size={20}
-                          color={colors.onSecondaryContainer}
-                        />
-                      )}
+                      <MaterialIcons
+                        name={selected ? 'radio-button-checked' : 'radio-button-unchecked'}
+                        size={20}
+                        color={selected ? colors.primary : colors.onSurfaceVariant}
+                      />
                     </TVFocusable>
                   );
                 })}
@@ -852,14 +875,20 @@ const SubtitlePreference = ({navigation}: any) => {
             focusable={false}
             accessible={false}
             className="flex-1 justify-center items-center px-5"
-            style={{backgroundColor: glass.backdrop}}
+            style={{backgroundColor: 'rgba(0, 0, 0, 0.48)'}}
             onPress={() => setEdgeColorModalVisible(false)}>
             <TVFocusGuide autoFocus={true} trapFocusRight={true}>
               <Pressable
                 focusable={false}
                 className="w-full max-w-sm rounded-3xl p-5"
-                style={{backgroundColor: colors.surfaceContainerHigh}}
+                style={{
+                  backgroundColor: 'transparent',
+                  borderColor: getLiquidGlassBorderColor(isDark),
+                  borderWidth: StyleSheet.hairlineWidth,
+                  overflow: 'hidden',
+                }}
                 onPress={e => e.stopPropagation()}>
+                <LiquidGlassBackdrop variant="modal" isDark={isDark} topRimInset={18} />
                 <AppText role="titleLarge" className="mb-4 text-m3-on-surface">
                   Select Outline & Shadow Color
                 </AppText>
@@ -871,15 +900,17 @@ const SubtitlePreference = ({navigation}: any) => {
                       key={opt.color}
                       hasTVPreferredFocus={isTV && selected}
                       borderRadius={16}
-                      accessibilityRole="button"
+                      accessibilityRole="radio"
                       accessibilityLabel={opt.name}
+                      accessibilityState={{checked: selected}}
                       style={{
                         flexDirection: 'row',
                         alignItems: 'center',
                         justifyContent: 'space-between',
+                        minHeight: 48,
                         paddingVertical: 12,
-                        paddingHorizontal: 12,
-                        borderRadius: 16,
+                        paddingHorizontal: 14,
+                        borderRadius: 14,
                         marginBottom: 4,
                         backgroundColor: selected
                           ? colors.secondaryContainer
@@ -907,13 +938,11 @@ const SubtitlePreference = ({navigation}: any) => {
                           {opt.name}
                         </AppText>
                       </View>
-                      {selected && (
-                        <MaterialIcons
-                          name="check"
-                          size={20}
-                          color={colors.onSecondaryContainer}
-                        />
-                      )}
+                      <MaterialIcons
+                        name={selected ? 'radio-button-checked' : 'radio-button-unchecked'}
+                        size={20}
+                        color={selected ? colors.primary : colors.onSurfaceVariant}
+                      />
                     </TVFocusable>
                   );
                 })}

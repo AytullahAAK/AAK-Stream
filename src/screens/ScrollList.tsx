@@ -10,7 +10,6 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {useBrowsingProvider} from '../lib/hooks/useVisibleProviders';
 import { settingsStorage } from '../lib/storage';
 import { FlashList } from '@shopify/flash-list';
-import { BlurView } from 'expo-blur';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import SkeletonLoader from '../components/Skeleton';
 import useTitlePreviewStore from '../lib/zustand/titlePreviewStore';
@@ -18,15 +17,16 @@ import { providerManager } from '../lib/services/ProviderManager';
 import IconButton from '../components/ui/IconButton';
 import AppText from '../components/ui/Text';
 import { useM3Colors } from '../theme/M3PaletteContext';
-import { getThemeFromColors } from '../theme/tokens';
 import { parseAspectRatio } from '../components/MediaPosterCard';
 import { isTV, useTVRemote } from '../lib/tv';
 import { useTVFocusBorderColor } from '../lib/tv/useTVFocusBorderColor';
+import {useAdaptivePerformanceStore} from '../lib/performance/adaptivePerformance';
 import {
   useSafeIsNavFocused,
   useTVNavFocusMemory,
 } from '../lib/tv/useTVNavFocusMemory';
 import { useFloatingTabBarInset } from '../components/navigation/FloatingTabBarInsetContext';
+import BackToTopButton, { useBackToTopControl } from '../components/BackToTopButton';
 
 type Props = NativeStackScreenProps<HomeStackParamList, 'ScrollList'>;
 
@@ -61,9 +61,9 @@ const ScrollListCard = memo(({
   onTVFocus?: () => void;
 }) => {
   const colors = useM3Colors();
-  const { glass } = getThemeFromColors(colors);
   const focusBorderColor = useTVFocusBorderColor();
   const [isFocused, setIsFocused] = useState(false);
+  const [pressed, setPressed] = useState(false);
   const pressableRef = useRef<View>(null);
   const isNavFocused = useSafeIsNavFocused();
   const {
@@ -130,11 +130,20 @@ const ScrollListCard = memo(({
       }}
       onPress={handlePress}
       onLongPress={onLongPress}
-      delayLongPress={350}
-      style={{
-        zIndex: isFocused ? 999 : 1,
-        transform: [{scale: isFocused ? 1.05 : 1}],
+      onPressIn={() => {
+        if (!isTV) setPressed(true);
       }}
+      onPressOut={() => setPressed(false)}
+      delayLongPress={350}
+      style={[
+        {
+          borderRadius: activeBorderRadius + 4,
+          overflow: 'hidden',
+          zIndex: isFocused ? 999 : 1,
+          transform: [{scale: isFocused ? 1.05 : 1}],
+        },
+        !isTV && pressed ? {opacity: 0.84} : undefined,
+      ]}
       className={
         viewType === 1
           ? 'flex flex-col m-3 items-center'
@@ -150,7 +159,7 @@ const ScrollListCard = memo(({
           backgroundColor: colors.surfaceContainerHigh,
           // Fixed width so focus does not shrink the poster.
           borderWidth: isTV ? 3 : 1,
-          borderColor: isFocused ? focusBorderColor : glass.border,
+          borderColor: isFocused ? focusBorderColor : colors.outlineVariant,
         }}>
         <Image
           source={{
@@ -171,38 +180,25 @@ const ScrollListCard = memo(({
               position: 'absolute',
               top: 5,
               right: 5,
-              borderRadius: 5,
+              borderRadius: 6,
               overflow: 'hidden',
               zIndex: 10,
-              elevation: 6,
-              backgroundColor: 'rgba(0, 0, 0, 0.65)',
-              shadowColor: '#000',
-              shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.35,
-              shadowRadius: 4,
+              backgroundColor: 'rgba(17, 19, 22, 0.82)',
+              borderColor: 'rgba(255, 255, 255, 0.18)',
+              borderWidth: StyleSheet.hairlineWidth,
+              paddingHorizontal: 6,
+              paddingVertical: 2,
             }}>
-            <BlurView
-              intensity={45}
-              tint="systemMaterialDark"
+            <AppText
+              role="labelSmallEmphasized"
               style={{
-                backgroundColor: 'rgba(0, 0, 0, 0.20)',
-                paddingHorizontal: 6,
-                paddingVertical: 2,
+                color: '#FFFFFF',
+                fontWeight: '800',
+                fontSize: 9.5,
+                letterSpacing: 0.5,
               }}>
-              <AppText
-                role="labelSmallEmphasized"
-                style={{
-                  color: '#FFFFFF',
-                  fontWeight: '800',
-                  fontSize: 9.5,
-                  letterSpacing: 0.5,
-                  textShadowColor: 'rgba(0, 0, 0, 0.85)',
-                  textShadowOffset: { width: 0, height: 1 },
-                  textShadowRadius: 3,
-                }}>
-                {activeTag.toUpperCase()}
-              </AppText>
-            </BlurView>
+              {activeTag.toUpperCase()}
+            </AppText>
           </View>
         ) : null}
       </View>
@@ -228,9 +224,11 @@ const ScrollListCard = memo(({
 
 const ScrollList = ({ route }: Props): React.ReactElement => {
   const colors = useM3Colors();
-  const { glass } = getThemeFromColors(colors);
   const floatingTabBarInset = useFloatingTabBarInset();
   const { width: windowWidth } = useWindowDimensions();
+  const drawDistanceScale = useAdaptivePerformanceStore(
+    state => state.policy.drawDistanceScale,
+  );
   const navigation =
     useNavigation<NativeStackNavigationProp<SearchStackParamList>>();
   const [posts, setPosts] = useState<Post[]>([]);
@@ -239,6 +237,8 @@ const ScrollList = ({ route }: Props): React.ReactElement => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isEnd, setIsEnd] = useState<boolean>(false);
   const provider = useBrowsingProvider();
+  const flashListRef = useRef<any>(null);
+  const { showBackToTop, handleBackToTopScroll } = useBackToTopControl();
   const [viewType, setViewType] = useState<number>(
     settingsStorage.getListViewType(),
   );
@@ -390,6 +390,82 @@ const ScrollList = ({ route }: Props): React.ReactElement => {
     </View>
   );
 
+  const handleCardPress = useCallback(
+    (item: Post) => {
+      navigation.navigate('Info', {
+        link: item.link,
+        provider: route.params.providerValue || provider.value,
+        poster: item?.image,
+      });
+    },
+    [navigation, route.params.providerValue, provider.value],
+  );
+
+  const handleCardLongPress = useCallback(
+    (item: Post) => {
+      if (settingsStorage.isHapticFeedbackEnabled()) {
+        ReactNativeHapticFeedback.trigger('effectClick', {
+          enableVibrateFallback: true,
+          ignoreAndroidSystemSettings: false,
+        });
+      }
+      const targetProvider =
+        item.provider || route.params.providerValue || provider.value;
+      useTitlePreviewStore.getState().showPreview({
+        richTitle: {
+          title: item.title,
+          link: item.link,
+          poster: item?.image,
+          providerValue: targetProvider,
+        },
+        dismissOnRelease: false,
+        onOpenDetails: () =>
+          navigation.navigate('Info', {
+            link: item.link,
+            provider: targetProvider,
+            poster: item?.image,
+          }),
+      });
+    },
+    [navigation, route.params.providerValue, provider.value],
+  );
+
+  const listKeyExtractor = useCallback(
+    (item: ListItem, i: number) =>
+      'isSkeleton' in item ? item.id : item.link || `${item.title}-${i}`,
+    [],
+  );
+
+  const renderFlashItem = useCallback(
+    ({item, index}: {item: ListItem; index: number}) => {
+      if ('isSkeleton' in item) {
+        return renderSkeletonItem();
+      }
+      return (
+        <ScrollListCard
+          item={item}
+          viewType={viewType}
+          gridPosterWidth={gridPosterWidth}
+          dominantRatio={dominantRatio}
+          hasTVPreferredFocus={isTV && index === 0 && !initialCardFocused}
+          onTVFocus={initialCardFocused ? undefined : markInitialCardFocused}
+          onPress={() => handleCardPress(item)}
+          onLongPress={() => handleCardLongPress(item)}
+        />
+      );
+    },
+    [
+      dominantRatio,
+      gridPosterWidth,
+      handleCardLongPress,
+      handleCardPress,
+      initialCardFocused,
+      markInitialCardFocused,
+      renderSkeletonItem,
+      viewType,
+    ],
+  );
+
   return (
     <ScreenSafeArea className="h-full w-full bg-transparent p-4">
       <View className="w-full px-4 font-semibold my-6 flex-row justify-between items-center">
@@ -418,6 +494,11 @@ const ScrollList = ({ route }: Props): React.ReactElement => {
       </View>
       <View className="flex-1 w-full">
         <FlashList
+          ref={flashListRef}
+          onScroll={event =>
+            handleBackToTopScroll(event.nativeEvent.contentOffset.y)
+          }
+          scrollEventThrottle={16}
           ListFooterComponent={
             <View className={posts.length > 0 && isLoading ? 'mb-16' : ''}>
               {posts.length > 0 && isLoading
@@ -428,59 +509,12 @@ const ScrollList = ({ route }: Props): React.ReactElement => {
           }
           data={listData}
           numColumns={numColumns}
-          key={`view-type-${viewType}-${numColumns}-${Math.round(dominantRatio * 100)}`}
+          drawDistance={Math.round((isTV ? 600 : 400) * drawDistanceScale)}
+          key={`view-type-${viewType}-${numColumns}`}
           contentContainerStyle={{ paddingBottom: 80 + floatingTabBarInset }}
-          keyExtractor={(item, i) =>
-            'isSkeleton' in item ? item.id : `${item.title}-${i}`
-          }
-          renderItem={({ item, index }) => {
-            if ('isSkeleton' in item) {
-              return renderSkeletonItem();
-            }
-
-            return (
-              <ScrollListCard
-                item={item}
-                viewType={viewType}
-                gridPosterWidth={gridPosterWidth}
-                dominantRatio={dominantRatio}
-                hasTVPreferredFocus={isTV && index === 0 && !initialCardFocused}
-                onTVFocus={initialCardFocused ? undefined : markInitialCardFocused}
-                onPress={() =>
-                  navigation.navigate('Info', {
-                    link: item.link,
-                    provider: route.params.providerValue || provider.value,
-                    poster: item?.image,
-                  })
-                }
-                onLongPress={() => {
-                  if (settingsStorage.isHapticFeedbackEnabled()) {
-                    ReactNativeHapticFeedback.trigger('effectClick', {
-                      enableVibrateFallback: true,
-                      ignoreAndroidSystemSettings: false,
-                    });
-                  }
-                  const targetProvider =
-                    item.provider || route.params.providerValue || provider.value;
-                  useTitlePreviewStore.getState().showPreview({
-                    richTitle: {
-                      title: item.title,
-                      link: item.link,
-                      poster: item?.image,
-                      providerValue: targetProvider,
-                    },
-                    dismissOnRelease: false,
-                    onOpenDetails: () =>
-                      navigation.navigate('Info', {
-                        link: item.link,
-                        provider: targetProvider,
-                        poster: item?.image,
-                      }),
-                  });
-                }}
-              />
-            );
-          }}
+          removeClippedSubviews={!isTV}
+          keyExtractor={listKeyExtractor}
+          renderItem={renderFlashItem}
           onEndReached={onEndReached}
           onEndReachedThreshold={0.5}
         />
@@ -494,6 +528,14 @@ const ScrollList = ({ route }: Props): React.ReactElement => {
           </View>
         ) : null}
       </View>
+      <BackToTopButton
+        visible={showBackToTop && posts.length > 0}
+        bottomInset={floatingTabBarInset}
+        onPress={() => {
+          flashListRef.current?.scrollToOffset({ offset: 0, animated: true });
+          handleBackToTopScroll(0);
+        }}
+      />
     </ScreenSafeArea>
   );
 };

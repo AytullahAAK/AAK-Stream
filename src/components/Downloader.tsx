@@ -1,6 +1,6 @@
 import {openExternalApp as launchDownloadApp, usesExternalApp} from '../lib/externalApps';
-import React, { useEffect, useState } from 'react';
-import { View, TouchableOpacity, ToastAndroid, Pressable, UIManager, findNodeHandle } from 'react-native';
+import React, { memo, useEffect, useState } from 'react';
+import { View, ToastAndroid, Pressable, UIManager, findNodeHandle } from 'react-native';
 import { ifExists } from '../lib/file/ifExists';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import Octicons from '@expo/vector-icons/Octicons';
@@ -26,9 +26,11 @@ import {
   createDownloadDirectoryName,
   createDownloadSeasonDirectoryName,
   createSubtitleFileName,
-  isSubtitleDownloadItem,
 } from '../lib/downloadId';
-import { findEpisodeDownload } from '../lib/downloadLibrary';
+import {
+  findEpisodeDownloadInRecord,
+  findEpisodeSubtitleDownloads,
+} from '../lib/downloadLibrary';
 import useDownloadsStore, {
   CURRENT_DOWNLOAD_STATUSES,
 } from '../lib/zustand/downloadsStore';
@@ -65,14 +67,16 @@ const createProgressPiePath = (progress: number) => {
   ].join(' ');
 };
 
-const DownloadProgress = ({
+const DownloadProgress = memo(({
   downloadedBytes,
   totalBytes,
   color,
+  trackColor = 'rgba(128, 128, 128, 0.24)',
 }: {
   downloadedBytes: number;
   totalBytes: number;
   color: string;
+  trackColor?: string;
 }) => {
   const hasKnownTotal = totalBytes > 0;
   const progress = hasKnownTotal
@@ -96,7 +100,7 @@ const DownloadProgress = ({
           cx={DOWNLOAD_PROGRESS_CENTER}
           cy={DOWNLOAD_PROGRESS_CENTER}
           r={DOWNLOAD_PROGRESS_RADIUS}
-          fill="rgba(255,255,255,0.16)"
+          fill={trackColor}
         />
         {progress >= 1 ? (
           <Circle
@@ -114,7 +118,9 @@ const DownloadProgress = ({
       ) : null}
     </View>
   );
-};
+});
+
+DownloadProgress.displayName = 'DownloadProgress';
 
 type PendingDownload = {
   downloadId: string;
@@ -143,7 +149,7 @@ type PendingDownload = {
   deleteDownload: () => void;
 };
 
-const DownloadComponent = ({
+const DownloadComponent = memo(({
   link,
   downloadId,
   fileName,
@@ -188,7 +194,7 @@ const DownloadComponent = ({
   const provider = useContentStore(state => state.provider);
 
   const videoDownload = useDownloadsStore(state =>
-    findEpisodeDownload(Object.values(state.downloads), {
+    findEpisodeDownloadInRecord(state.downloads, {
       downloadId,
       infoUrl,
       link,
@@ -197,16 +203,11 @@ const DownloadComponent = ({
     }),
   );
 
-  // useShallow: the filter returns a new array on every store change, which
-  // re-rendered every episode row on each download progress update.
+  // useShallow + zero-allocation helper prevents non-matching progress ticks
+  // from re-rendering unrelated episode rows.
   const subDownloads = useDownloadsStore(
     useShallow(state =>
-      Object.values(state.downloads).filter(
-        item =>
-          isSubtitleDownloadItem(item) &&
-          (item.id.startsWith(`${downloadId}_subtitle_`) ||
-            (item.infoUrl === infoUrl && item.sourceLink === link)),
-      ),
+      findEpisodeSubtitleDownloads(state.downloads, downloadId, infoUrl, link),
     ),
   );
 
@@ -587,6 +588,7 @@ const DownloadComponent = ({
                 downloadedBytes={currentActiveDownload?.downloadedBytes ?? 0}
                 totalBytes={currentActiveDownload?.totalBytes ?? 0}
                 color={primary}
+                trackColor={colors.surfaceContainerHighest}
               />
             ) : serverLoading ? (
               <LoadingIndicator size={28} color={primary} />
@@ -597,7 +599,7 @@ const DownloadComponent = ({
             )}
           </TVFocusable>
         ) : downloadActive ? (
-          <TouchableOpacity
+          <Pressable
             accessibilityRole="button"
             accessibilityLabel={
               currentActiveDownload?.totalBytes
@@ -608,17 +610,22 @@ const DownloadComponent = ({
                 )} percent complete. Tap to cancel.`
                 : 'Download in progress. Tap to cancel.'
             }
+            android_ripple={{color: 'rgba(128, 128, 128, 0.24)', borderless: true}}
             onPress={showCancelConfirmation}
-            className="h-12 w-12 items-center justify-center">
+            className="h-12 w-12 items-center justify-center rounded-full overflow-hidden">
             <DownloadProgress
               downloadedBytes={currentActiveDownload?.downloadedBytes ?? 0}
               totalBytes={currentActiveDownload?.totalBytes ?? 0}
               color={primary}
+              trackColor={colors.surfaceContainerHighest}
             />
-          </TouchableOpacity>
+          </Pressable>
         ) : isVideoDownloaded || hasDownloadedSubs ? (
-          <TouchableOpacity
+          <Pressable
             disabled={serverLoading}
+            accessibilityRole="button"
+            accessibilityLabel="Downloaded episode. Tap to manage."
+            android_ripple={{color: 'rgba(128, 128, 128, 0.24)', borderless: true}}
             onPress={() => fetchAndOpenSheet(false)}
             onLongPress={() => {
               if (settingsStorage.isHapticFeedbackEnabled()) {
@@ -629,19 +636,20 @@ const DownloadComponent = ({
               }
               fetchAndOpenSheet(true);
             }}
-            className="h-12 w-12 items-center justify-center">
+            className="h-12 w-12 items-center justify-center rounded-full overflow-hidden">
             {serverLoading ? (
               <LoadingIndicator size={35} color={primary} />
             ) : (
               <MaterialIcons name="check-circle" size={24} color={primary} />
             )}
-          </TouchableOpacity>
+          </Pressable>
         ) : (
           <Pressable
             disabled={serverLoading}
             accessibilityRole="button"
             focusable={!serverLoading}
             isTVSelectable={!serverLoading}
+            android_ripple={{color: 'rgba(128, 128, 128, 0.24)', borderless: true}}
             onPress={() => fetchAndOpenSheet(false)}
             onLongPress={() => {
               if (settingsStorage.isHapticFeedbackEnabled()) {
@@ -652,21 +660,16 @@ const DownloadComponent = ({
               }
               fetchAndOpenSheet(true);
             }}
-            className="h-12 w-12 items-center justify-center rounded-xl"
-            style={({ pressed, focused }) => ({
-              borderWidth: focused ? 2 : 0,
-              borderColor: focused ? focusBorderColor : 'transparent',
-              backgroundColor: focused
-                ? 'rgba(255, 255, 255, 0.12)'
-                : 'transparent',
-              transform: [{ scale: focused ? 1.15 : pressed ? 0.92 : 1 }],
-            })}>
+            className="h-12 w-12 items-center justify-center rounded-full overflow-hidden"
+            style={{
+              backgroundColor: 'transparent',
+            }}>
             {serverLoading ? (
               <LoadingIndicator size={35} color={primary} />
             ) : (
               <Octicons
                 name="download"
-                size={24}
+                size={22}
                 color={primary}
               />
             )}
@@ -737,6 +740,8 @@ const DownloadComponent = ({
       />
     </>
   );
-};
+});
+
+DownloadComponent.displayName = 'DownloadComponent';
 
 export default DownloadComponent;

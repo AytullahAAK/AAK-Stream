@@ -30,9 +30,10 @@ class TorrentStreamServer : NanoHTTPD("127.0.0.1", 0) {
     var sessionManager: org.libtorrent4j.SessionManager? = null
 
     private data class TorrentEntry(val saveDir: File)
-    private val torrents = mutableMapOf<String, TorrentEntry>()
+    private val torrents = java.util.concurrent.ConcurrentHashMap<String, TorrentEntry>()
     // Torrents that download only the buffer ahead of playback, not the whole file.
     private val limitedTorrents = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val customReadaheadBytes = java.util.concurrent.ConcurrentHashMap<String, Long>()
     // Video duration reported by the player, used to size the buffer by time.
     private val durations = java.util.concurrent.ConcurrentHashMap<String, Double>()
 
@@ -44,11 +45,17 @@ class TorrentStreamServer : NanoHTTPD("127.0.0.1", 0) {
     fun unregisterTorrent(infoHash: String) {
         torrents.remove(infoHash)
         limitedTorrents.remove(infoHash)
+        customReadaheadBytes.remove(infoHash)
         durations.remove(infoHash)
     }
 
     fun setFullDownload(infoHash: String, fullDownload: Boolean) {
         if (fullDownload) limitedTorrents.remove(infoHash) else limitedTorrents.add(infoHash)
+    }
+
+    fun setReadaheadLimitBytes(infoHash: String, limitBytes: Long) {
+        if (limitBytes > 0L) customReadaheadBytes[infoHash] = limitBytes
+        else customReadaheadBytes.remove(infoHash)
     }
 
     fun setDuration(infoHash: String, durationSeconds: Double) {
@@ -57,6 +64,10 @@ class TorrentStreamServer : NanoHTTPD("127.0.0.1", 0) {
 
     private fun readaheadBytes(infoHash: String, fileSize: Long): Long {
         if (infoHash in limitedTorrents) {
+            val custom = customReadaheadBytes[infoHash]
+            if (custom != null && custom > 0L) {
+                return custom.coerceIn(MIN_LIMITED_READAHEAD_BYTES, fileSize)
+            }
             // About a minute of video past the reader, so a paused player soon stops
             // downloading. Until the duration is known, 1% of the file stands in.
             val duration = durations[infoHash] ?: 0.0
@@ -67,7 +78,9 @@ class TorrentStreamServer : NanoHTTPD("127.0.0.1", 0) {
             }
             return minute.coerceIn(MIN_LIMITED_READAHEAD_BYTES, MAX_READAHEAD_BYTES)
         }
-        return (fileSize / READAHEAD_FRACTION).coerceIn(MIN_READAHEAD_BYTES, MAX_READAHEAD_BYTES)
+        // Full-download mode (default): no 256 MB cap — prioritize the full remaining movie file
+        // sequentially so the entire video buffers cleanly like Stremio.
+        return maxOf(MIN_READAHEAD_BYTES, fileSize)
     }
 
     private fun freshHandle(infoHash: String): TorrentHandle? {
@@ -93,14 +106,20 @@ class TorrentStreamServer : NanoHTTPD("127.0.0.1", 0) {
                 VegaLog.w(TAG, "waitForPiece error: ${e.message}")
                 return false
             }
-            Thread.sleep(PIECE_WAIT_INTERVAL_MS)
+            try {
+                Thread.sleep(PIECE_WAIT_INTERVAL_MS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
             waitCount++
         }
         return false
     }
 
-    // Requests the pieces just ahead of the reader first, in order, so playback
-    // keeps going while the rest of the file downloads at normal priority.
+    // Requests pieces ahead of the reader sequentially. When full download is active,
+    // urgent sequential deadlines stay armed near the cursor while SEQUENTIAL_DOWNLOAD
+    // continues pulling the rest of the file without an artificial readahead cap.
     private fun prefetchNextPieces(infoHash: String, currentPiece: Int, fileSize: Long) {
         try {
             val th = freshHandle(infoHash) ?: return
@@ -108,13 +127,15 @@ class TorrentStreamServer : NanoHTTPD("127.0.0.1", 0) {
             val numPieces = ti.numPieces()
             val pieceLength = ti.pieceLength().toLong()
             val readahead = readaheadBytes(infoHash, fileSize)
-            val count = ((readahead + pieceLength - 1) / pieceLength).toInt()
+            val fullMode = infoHash !in limitedTorrents
+            val urgentCap = if (fullMode) 64 else Int.MAX_VALUE
+            val count = minOf(((readahead + pieceLength - 1) / pieceLength).toInt(), urgentCap)
             for (i in 1..count) {
                 val next = currentPiece + i
                 if (next >= numPieces) break
                 if (!th.havePiece(next)) {
                     th.piecePriority(next, Priority.TOP_PRIORITY)
-                    th.setPieceDeadline(next, 1000 + i * 250)
+                    th.setPieceDeadline(next, 1000 + i * 200)
                 }
             }
         } catch (_: Exception) {}

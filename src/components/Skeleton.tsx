@@ -1,6 +1,7 @@
-import React, {useEffect, useMemo} from 'react';
+import React, {useEffect} from 'react';
 import {Animated, Easing, StyleSheet, View} from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
+import {useM3Colors} from '../theme/M3PaletteContext';
+import {isColorDark} from '../theme/tokens';
 
 type SkeletonLoaderProps = {
   width: number | string;
@@ -14,120 +15,101 @@ type SkeletonLoaderProps = {
   highlightColor?: string;
 };
 
-// One shimmer value and one native loop shared by every mounted skeleton.
-// A loading screen can show dozens of skeletons; a loop per instance cost a
-// native animation each and started them all on the same frame.
-const shimmerValue = new Animated.Value(0);
-let shimmerUsers = 0;
-let shimmerLoop: Animated.CompositeAnimation | null = null;
+// One shared native opacity pulse across all mounted skeletons so loading
+// screens never allocate per-item loops or LinearGradient shaders.
+const pulseValue = new Animated.Value(0.65);
+let pulseUsers = 0;
+let pulseLoop: Animated.CompositeAnimation | null = null;
 
-const acquireShimmer = () => {
-  shimmerUsers += 1;
-  if (shimmerLoop) {
+const acquirePulse = () => {
+  pulseUsers += 1;
+  if (pulseLoop) {
     return;
   }
-  shimmerValue.setValue(0);
-  shimmerLoop = Animated.loop(
-    Animated.timing(shimmerValue, {
-      toValue: 1,
-      duration: 1500,
-      easing: Easing.linear,
-      useNativeDriver: true,
-    }),
+  pulseValue.setValue(0.6);
+  pulseLoop = Animated.loop(
+    Animated.sequence([
+      Animated.timing(pulseValue, {
+        toValue: 1,
+        duration: 750,
+        easing: Easing.inOut(Easing.ease),
+        useNativeDriver: true,
+      }),
+      Animated.timing(pulseValue, {
+        toValue: 0.55,
+        duration: 750,
+        easing: Easing.inOut(Easing.ease),
+        useNativeDriver: true,
+      }),
+    ]),
   );
-  shimmerLoop.start();
+  pulseLoop.start();
 };
 
-const releaseShimmer = () => {
-  shimmerUsers = Math.max(0, shimmerUsers - 1);
-  if (shimmerUsers === 0 && shimmerLoop) {
-    shimmerLoop.stop();
-    shimmerLoop = null;
+const releasePulse = () => {
+  pulseUsers = Math.max(0, pulseUsers - 1);
+  if (pulseUsers === 0 && pulseLoop) {
+    pulseLoop.stop();
+    pulseLoop = null;
   }
 };
-
-const LIGHT_COLORS = ['#E0E0E0', '#F5F5F5', '#E0E0E0'];
-const DARK_COLORS = ['#13161E', '#202634', '#13161E'];
-const GRADIENT_START = {x: 0, y: 0.5};
-const GRADIENT_END = {x: 1, y: 0.5};
 
 const SkeletonLoader = ({
   width,
   height,
   style,
-  darkMode = true,
+  darkMode,
   marginVertical = 8,
   children,
   show = true,
   baseColor,
-  highlightColor,
 }: SkeletonLoaderProps) => {
+  const m3 = useM3Colors();
   const visible = !(children && !show);
 
   useEffect(() => {
     if (!visible) {
       return;
     }
-    acquireShimmer();
-    return releaseShimmer;
+    acquirePulse();
+    return releasePulse;
   }, [visible]);
-
-  const fallbackColors = darkMode ? DARK_COLORS : LIGHT_COLORS;
-  const colors = useMemo(
-    () =>
-      baseColor && highlightColor
-        ? [baseColor, highlightColor, baseColor]
-        : fallbackColors,
-    [baseColor, highlightColor, fallbackColors],
-  );
-  const resolvedBaseColor = baseColor || fallbackColors[0];
-
-  const animationWidth = typeof width === 'string' ? 200 : width;
-  const translateX = useMemo(
-    () =>
-      shimmerValue.interpolate({
-        inputRange: [0, 1],
-        outputRange: [-animationWidth, animationWidth],
-      }),
-    [animationWidth],
-  );
 
   if (!visible) {
     return <>{children}</>;
   }
 
+  const resolvedDark =
+    darkMode !== undefined
+      ? darkMode
+      : isColorDark(m3?.background || m3?.surface);
+  const resolvedColor =
+    baseColor ||
+    (resolvedDark
+      ? m3?.surfaceContainerHigh || '#262930'
+      : m3?.surfaceContainerHighest || '#DCE0E8');
+
   return (
-    <View
+    <Animated.View
       style={[
         styles.skeleton,
-        {backgroundColor: resolvedBaseColor, width, height, marginVertical},
+        {
+          backgroundColor: resolvedColor,
+          height,
+          marginVertical,
+          opacity: pulseValue,
+          width,
+        },
         style,
-      ]}>
-      <Animated.View style={[styles.shimmer, {transform: [{translateX}]}]}>
-        <LinearGradient
-          colors={colors}
-          start={GRADIENT_START}
-          end={GRADIENT_END}
-          style={styles.gradient}
-        />
-      </Animated.View>
-    </View>
+      ]}
+    />
   );
 };
 
 const styles = StyleSheet.create({
   skeleton: {
+    borderRadius: 12,
     overflow: 'hidden',
-    borderRadius: 10,
-    // based on dark mode
-    backgroundColor: '#13161E',
-  },
-  shimmer: {
-    flex: 1,
-  },
-  gradient: {
-    width: '100%',
-    height: '100%',
   },
 });
 

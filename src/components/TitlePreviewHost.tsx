@@ -61,6 +61,12 @@ function TitlePreviewOverlay({
   }, [onDismiss]);
 
   const activePreview = activePreviewRaw?.preview;
+  const openDetails = activePreviewRaw?.onOpenDetails;
+  const handleOpen = useCallback(() => {
+    onDismiss();
+    openDetails?.();
+  }, [openDetails, onDismiss]);
+
   if (!activePreview) {
     return null;
   }
@@ -68,12 +74,6 @@ function TitlePreviewOverlay({
     ? 'gif'
     : activePreview.mediaType;
   const maxStageHeight = Math.max(180, Math.round(windowHeight * 0.52));
-
-  const handleOpen = useCallback(() => {
-    const openDetails = activePreviewRaw.onOpenDetails;
-    onDismiss();
-    openDetails?.();
-  }, [activePreviewRaw.onOpenDetails, onDismiss]);
 
   return (
     <View
@@ -106,11 +106,7 @@ function TitlePreviewOverlay({
           borderRadius: 24,
           overflow: 'hidden',
           backgroundColor: '#000000',
-          elevation: 16,
-          shadowColor: '#000',
-          shadowOpacity: 0.45,
-          shadowRadius: 18,
-          shadowOffset: {width: 0, height: 8},
+          elevation: 6,
         }}>
         <View
           style={{
@@ -129,6 +125,7 @@ function TitlePreviewOverlay({
                 headers: activePreview.headers,
               }}
               resizeMode="contain"
+              resizeMethod="resize"
               style={StyleSheet.absoluteFill}
               onError={onDismiss}
             />

@@ -685,17 +685,51 @@ const Gestures = ({
   );
 
   const lastSystemVolume = useRef<number | null>(null);
+  const pendingVolumeRef = useRef<number | null>(null);
+  const volumeBridgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastVolumeBridgeAtRef = useRef(0);
+  const flushSystemVolume = useCallback(() => {
+    if (volumeBridgeTimerRef.current) {
+      clearTimeout(volumeBridgeTimerRef.current);
+      volumeBridgeTimerRef.current = null;
+    }
+    const target = pendingVolumeRef.current;
+    if (target === null) return;
+    pendingVolumeRef.current = null;
+    lastVolumeBridgeAtRef.current = Date.now();
+    if (lastSystemVolume.current !== target) {
+      lastSystemVolume.current = target;
+      VolumeManager.setVolume(target).catch(() => {});
+    }
+  }, []);
   const updateSystemVolume = useCallback(
     (newVolume: number) => {
       const {level, system, boost} = getPlayerVolumeLevels(newVolume, maxVolume);
+      const now = Date.now();
       if (lastSystemVolume.current !== system) {
-        lastSystemVolume.current = system;
-        VolumeManager.setVolume(system).catch(() => {});
+        if (now - lastVolumeBridgeAtRef.current >= 40) {
+          lastVolumeBridgeAtRef.current = now;
+          lastSystemVolume.current = system;
+          pendingVolumeRef.current = null;
+          if (volumeBridgeTimerRef.current) {
+            clearTimeout(volumeBridgeTimerRef.current);
+            volumeBridgeTimerRef.current = null;
+          }
+          VolumeManager.setVolume(system).catch(() => {});
+        } else {
+          pendingVolumeRef.current = system;
+          if (!volumeBridgeTimerRef.current) {
+            volumeBridgeTimerRef.current = setTimeout(
+              flushSystemVolume,
+              40 - (now - lastVolumeBridgeAtRef.current),
+            );
+          }
+        }
       }
       onVolumeBoostChange(boost);
       setDisplayVolume(level);
     },
-    [maxVolume, onVolumeBoostChange],
+    [flushSystemVolume, maxVolume, onVolumeBoostChange],
   );
 
   useEffect(() => {
@@ -717,11 +751,52 @@ const Gestures = ({
     return () => listener.remove();
   }, [isPanActive, onVolumeBoostChange, volumeValue]);
 
+  const pendingBrightnessRef = useRef<number | null>(null);
+  const brightnessBridgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastBrightnessBridgeAtRef = useRef(0);
+  const flushSystemBrightness = useCallback(() => {
+    if (brightnessBridgeTimerRef.current) {
+      clearTimeout(brightnessBridgeTimerRef.current);
+      brightnessBridgeTimerRef.current = null;
+    }
+    const target = pendingBrightnessRef.current;
+    if (target === null) return;
+    pendingBrightnessRef.current = null;
+    lastBrightnessBridgeAtRef.current = Date.now();
+    Brightness.setBrightnessAsync(target);
+  }, []);
+  useEffect(() => {
+    return () => {
+      if (volumeBridgeTimerRef.current) {
+        clearTimeout(volumeBridgeTimerRef.current);
+      }
+      if (brightnessBridgeTimerRef.current) {
+        clearTimeout(brightnessBridgeTimerRef.current);
+      }
+    };
+  }, []);
   const updateSystemBrightness = useCallback((newBrightness: number) => {
     const clampedBrightness = Math.max(0, Math.min(1, newBrightness));
-    Brightness.setBrightnessAsync(clampedBrightness);
+    const now = Date.now();
+    if (now - lastBrightnessBridgeAtRef.current >= 40) {
+      lastBrightnessBridgeAtRef.current = now;
+      pendingBrightnessRef.current = null;
+      if (brightnessBridgeTimerRef.current) {
+        clearTimeout(brightnessBridgeTimerRef.current);
+        brightnessBridgeTimerRef.current = null;
+      }
+      Brightness.setBrightnessAsync(clampedBrightness);
+    } else {
+      pendingBrightnessRef.current = clampedBrightness;
+      if (!brightnessBridgeTimerRef.current) {
+        brightnessBridgeTimerRef.current = setTimeout(
+          flushSystemBrightness,
+          40 - (now - lastBrightnessBridgeAtRef.current),
+        );
+      }
+    }
     setDisplayBrightness(clampedBrightness);
-  }, []);
+  }, [flushSystemBrightness]);
 
   const panGesture = useMemo(
     () =>
@@ -830,6 +905,10 @@ const Gestures = ({
           'worklet';
           if (panAxis.value === 'seek') {
             runOnJS(finishSwipeSeek)(previewSeekTime.value, true);
+          } else if (panAxis.value === 'volume') {
+            runOnJS(flushSystemVolume)();
+          } else if (panAxis.value === 'brightness') {
+            runOnJS(flushSystemBrightness)();
           }
           panAxis.value = 'none';
         })
@@ -837,6 +916,10 @@ const Gestures = ({
           'worklet';
           if (panAxis.value === 'seek') {
             runOnJS(finishSwipeSeek)(previewSeekTime.value, false);
+          } else if (panAxis.value === 'volume') {
+            runOnJS(flushSystemVolume)();
+          } else if (panAxis.value === 'brightness') {
+            runOnJS(flushSystemBrightness)();
           }
           panAxis.value = 'none';
           isPanActive.value = false;
@@ -864,6 +947,8 @@ const Gestures = ({
       handleTouchMove,
       handleTouchUp,
       cancel2x,
+      flushSystemBrightness,
+      flushSystemVolume,
       updateSystemBrightness,
       updateSystemVolume,
       maxVolume,

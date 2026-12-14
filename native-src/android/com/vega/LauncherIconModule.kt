@@ -14,6 +14,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.uimanager.ViewManager
+import java.util.concurrent.Executors
 
 class LauncherIconModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext), LifecycleEventListener {
     companion object {
@@ -40,6 +41,11 @@ class LauncherIconModule(reactContext: ReactApplicationContext) : ReactContextBa
     // TV launchers redraw the banner on every alias change, so TV applies only the
     // last selection, when the user leaves Vega.
     private var pendingTvIcon: String? = null
+    @Volatile
+    private var lastSyncedIcon: String? = null
+    private val aliasExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "VegaLauncherIcon").apply { isDaemon = true }
+    }
 
     init {
         reactContext.addLifecycleEventListener(this)
@@ -76,11 +82,13 @@ class LauncherIconModule(reactContext: ReactApplicationContext) : ReactContextBa
                 .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
                 .putString(PREF_ICON, icon)
-                .commit()
+                .apply()
+            lastSyncedIcon = null
             if (isTv) {
                 pendingTvIcon = icon
             } else {
                 applyLauncherAlias(selectedAlias)
+                lastSyncedIcon = icon
             }
             promise.resolve(icon)
         } catch (error: Exception) {
@@ -140,27 +148,38 @@ class LauncherIconModule(reactContext: ReactApplicationContext) : ReactContextBa
         }
     }
 
-    @Synchronized
     override fun onHostResume() {
-        // Bring the aliases in line with the saved color. This covers a TV process
-        // that stopped before pause and installs updated from builds where the
-        // manifest enabled a different alias.
+        // Bring the aliases in line with the saved color off the UI thread so PackageManager
+        // Binder IPC never delays app resume frames.
         if (pendingTvIcon != null) return
-        reactApplicationContext
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(PREF_ICON, null)
-            ?.let(::applyIcon)
+        val knownSynced = lastSyncedIcon
+        aliasExecutor.execute {
+            val savedIcon = reactApplicationContext
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(PREF_ICON, null) ?: return@execute
+            if (savedIcon == knownSynced) return@execute
+            applyIcon(savedIcon)
+            lastSyncedIcon = savedIcon
+        }
     }
 
     @Synchronized
     override fun onHostPause() {
         val icon = pendingTvIcon ?: return
         pendingTvIcon = null
-        applyIcon(icon)
+        aliasExecutor.execute {
+            applyIcon(icon)
+            lastSyncedIcon = icon
+        }
     }
 
     override fun onHostDestroy() {
         onHostPause()
+    }
+
+    override fun invalidate() {
+        aliasExecutor.shutdown()
+        super.invalidate()
     }
 }
 

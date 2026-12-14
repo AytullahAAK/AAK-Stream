@@ -1,15 +1,15 @@
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {
   View,
-  Text,
   BackHandler,
   StyleSheet,
   TouchableOpacity,
   findNodeHandle,
 } from 'react-native';
+import AppText from './ui/Text';
 // The gesture handler ScrollView lets a held row take over from scrolling.
 import {ScrollView} from 'react-native-gesture-handler';
-import React, {useCallback, useEffect} from 'react';
+import React, {memo, useCallback, useEffect} from 'react';
 import useContentStore from '../lib/zustand/contentStore';
 import {
   extensionStorage,
@@ -59,7 +59,6 @@ const ProviderDrawer = ({
   const insets = useSafeAreaInsets();
   const floatingTabBarInset = useFloatingTabBarInset();
   const focusBorderColor = useTVFocusBorderColor(primary);
-  const mountTimeRef = React.useRef<number>(Date.now());
   const closeRef = React.useRef<View>(null);
   const firstProviderRef = React.useRef<View>(null);
   const [closeNode, setCloseNode] = React.useState<number | null>(null);
@@ -68,13 +67,11 @@ const ProviderDrawer = ({
   );
 
   const handleClose = useCallback(() => {
-    if (Date.now() - mountTimeRef.current < 160) return;
     onClose();
   }, [onClose]);
 
   const handleSelectProvider = useCallback(
     (item: ProviderExtension) => {
-      if (Date.now() - mountTimeRef.current < 160) return;
       if (onSelectProvider) onSelectProvider(item);
       else {
         setProvider(item);
@@ -186,6 +183,7 @@ const ProviderDrawer = ({
         ) : floating ? (
           <TouchableOpacity
             activeOpacity={0.75}
+            hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
             accessibilityRole="button"
             accessibilityLabel="Close sources popup"
             onPress={handleClose}
@@ -211,18 +209,18 @@ const ProviderDrawer = ({
         trapFocusUp={false}
         trapFocusDown={true}
         style={{flex: 1}}>
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          className="flex-1 px-2"
-          contentContainerStyle={{
-            paddingTop: floating ? 8 : 4,
-            paddingBottom: floating
-              ? 14
-              : Math.max(64, floatingTabBarInset),
-          }}>
-          {/* TV keeps a plain list: rows are picked with the remote. */}
-          {isTV &&
-            installedProviders.map((item, index) => {
+        {isTV ? (
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            className="flex-1 px-2"
+            contentContainerStyle={{
+              paddingTop: floating ? 8 : 4,
+              paddingBottom: floating
+                ? 14
+                : Math.max(64, floatingTabBarInset),
+            }}>
+            {/* TV keeps a plain list: rows are picked with the remote. */}
+            {installedProviders.map((item, index) => {
               const isSelected = provider.value === item.value;
               // One preferred item only: the selected provider, else the first.
               const isPreferred = hasSelectedProvider
@@ -273,7 +271,13 @@ const ProviderDrawer = ({
                     {({focused}) => (
                       <>
                         <View
-                          style={{alignItems: 'center', flexDirection: 'row'}}>
+                          style={{
+                            alignItems: 'center',
+                            flex: 1,
+                            flexDirection: 'row',
+                            marginRight: 8,
+                            minWidth: 0,
+                          }}>
                           <ProviderIcon
                             uri={item.icon}
                             name={item.display_name}
@@ -285,18 +289,19 @@ const ProviderDrawer = ({
                                 : colors.onSurfaceVariant
                             }
                           />
-                          <Text
+                          <AppText
+                            role={focused || isSelected ? 'titleMediumEmphasized' : 'titleMedium'}
+                            numberOfLines={1}
                             style={{
                               color:
                                 focused || isSelected
                                   ? colors.onSurface
                                   : colors.onSurfaceVariant,
-                              fontSize: 16,
-                              fontWeight: focused || isSelected ? '700' : '500',
+                              flexShrink: 1,
                               marginLeft: 10,
                             }}>
                             {item.display_name}
-                          </Text>
+                          </AppText>
                           {item.adult === true && <ProviderAdultBadge />}
                         </View>
                         {isSelected && (
@@ -333,19 +338,21 @@ const ProviderDrawer = ({
                 </View>
               );
             })}
-          {!isTV && (
-            <ReorderableProviderList
-              providers={installedProviders}
-              selectedValue={provider.value}
-              primary={primary}
-              onSelect={handleSelectProvider}
-              onRemove={handleRemoveProvider}
-            />
-          )}
-        </ScrollView>
+          </ScrollView>
+        ) : (
+          <ReorderableProviderList
+            providers={installedProviders}
+            selectedValue={provider.value}
+            primary={primary}
+            contentPaddingTop={floating ? 8 : 4}
+            contentPaddingBottom={floating ? 14 : Math.max(64, floatingTabBarInset)}
+            onSelect={handleSelectProvider}
+            onRemove={handleRemoveProvider}
+          />
+        )}
       </TVFocusGuide>
     </TVFocusGuide>
   );
 };
 
-export default ProviderDrawer;
+export default memo(ProviderDrawer);

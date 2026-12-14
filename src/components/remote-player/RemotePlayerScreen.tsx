@@ -1,19 +1,29 @@
-import type {SavedSubtitle, SubtitleInput} from '../../lib/subtitles/savedSubtitles';
-import React, {useCallback, useState} from 'react';
-import {Image, View} from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
+import type {
+  SavedSubtitle,
+  SubtitleInput,
+} from '../../lib/subtitles/savedSubtitles';
+import React, {useCallback, useEffect, useState} from 'react';
+import {Image, ToastAndroid, View} from 'react-native';
 import {OrientationLocker, PORTRAIT} from 'react-native-orientation-locker';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {StatusBar} from 'expo-status-bar';
+import {SmoothCrossfadeGradient} from '../ui/SmoothCrossfadeGradient';
+import {useSmoothedPalette} from '../../theme/colorTransition';
+import {useAdaptivePerformanceStore} from '../../lib/performance/adaptivePerformance';
 import {RemoteHeader} from './RemoteHeader';
 import {RemoteMediaCard} from './RemoteMediaCard';
 import {RemoteStatusLine} from './RemoteStatusLine';
 import {RemoteScrubber} from './RemoteScrubber';
 import {RemoteControls} from './RemoteControls';
 import {RemoteActionBar} from './RemoteActionBar';
-import {RemoteSettingsSheets, RemoteSheetType} from './RemoteSettingsSheets';
+import {
+  RemoteSettingsSheets,
+  type RemoteSheetType,
+  type RemoteSleepOption,
+} from './RemoteSettingsSheets';
 import {DevicePickerModal} from './DevicePickerModal';
 import {useRemoteStore} from '../../lib/remote/remoteStore';
+import {remotePlaybackManager} from '../../lib/remote/remotePlaybackManager';
 import {
   RemoteAudioTrack,
   RemoteQuality,
@@ -27,7 +37,10 @@ import {isTV} from '../../lib/tv';
 
 interface RemotePlayerScreenProps {
   savedSubtitles?: SavedSubtitle[];
-  onAddSavedSubtitle?: (track: SubtitleInput, origin: SavedSubtitle['origin']) => Promise<SavedSubtitle | undefined>;
+  onAddSavedSubtitle?: (
+    track: SubtitleInput,
+    origin: SavedSubtitle['origin'],
+  ) => Promise<SavedSubtitle | undefined>;
   onRemoveSavedSubtitle?: (id: string) => Promise<void>;
   title?: string;
   subtitle?: string;
@@ -35,8 +48,14 @@ interface RemotePlayerScreenProps {
   poster?: string;
   /** Wide artwork behind the header; also the accent source, as on Info. */
   backdrop?: string;
-  /** Leaves the screen; the Player ends casting when the screen is removed. */
+  /** Minimizes Cast UI into the floating bubble instead of stopping playback. */
   onBack: () => void;
+  /** Explicitly ends casting on the receiver and closes the remote UI. */
+  onStopCasting?: () => void;
+  /** True when rendered inside the global floating Cast popup window. */
+  popupMode?: boolean;
+  /** Switches back to local phone playback when available. */
+  onSwitchToPhone?: () => void;
   episodes?: EpisodeLink[];
   activeEpisodeIndex?: number;
   onSelectEpisode?: (index: number) => void;
@@ -63,6 +82,9 @@ export const RemotePlayerScreen: React.FC<RemotePlayerScreenProps> = ({
   poster,
   backdrop,
   onBack,
+  onStopCasting,
+  popupMode = false,
+  onSwitchToPhone,
   episodes,
   activeEpisodeIndex,
   onSelectEpisode,
@@ -75,15 +97,80 @@ export const RemotePlayerScreen: React.FC<RemotePlayerScreenProps> = ({
   onSelectSubtitle,
   onSelectQuality,
 }) => {
-  const colors = useDetailPalette(backdrop || poster);
+  const rawColors = useDetailPalette(backdrop || poster);
+  const paletteStepMs = useAdaptivePerformanceStore(
+    state => state.policy.paletteStepMs,
+  );
+  const colors = useSmoothedPalette(rawColors, 1350, {
+    stepMs: Math.max(88, paletteStepMs),
+  });
+  const status = useRemoteStore(state => state.status);
   const [activeSheet, setActiveSheet] = useState<RemoteSheetType | null>(null);
+  const [sleepOption, setSleepOption] = useState<RemoteSleepOption>('off');
+  const [sleepRemainingSec, setSleepRemainingSec] = useState<number | null>(
+    null,
+  );
   // Open the picker on arrival when nothing is connected yet.
   const [devicePickerVisible, setDevicePickerVisible] = useState(
     () => !useRemoteStore.getState().connectedDevice,
   );
-  const closeDevicePicker = useCallback(() => setDevicePickerVisible(false), []);
+  const closeDevicePicker = useCallback(
+    () => setDevicePickerVisible(false),
+    [],
+  );
+
+  const handleSelectSleep = useCallback((option: RemoteSleepOption) => {
+    setSleepOption(option);
+    if (typeof option === 'number' && option > 0) {
+      setSleepRemainingSec(option * 60);
+    } else {
+      setSleepRemainingSec(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof sleepOption !== 'number' || sleepRemainingSec === null) {
+      return;
+    }
+    if (sleepRemainingSec <= 0) {
+      remotePlaybackManager.pause().catch(() => {});
+      setSleepOption('off');
+      setSleepRemainingSec(null);
+      ToastAndroid.show('Sleep timer paused playback', ToastAndroid.SHORT);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setSleepRemainingSec(prev => (prev !== null ? prev - 1 : null));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [sleepOption, sleepRemainingSec]);
+
+  useEffect(() => {
+    if (sleepOption === 'end' && status === 'stopped') {
+      remotePlaybackManager.pause().catch(() => {});
+      setSleepOption('off');
+      ToastAndroid.show(
+        'Sleep timer paused at end of video',
+        ToastAndroid.SHORT,
+      );
+    }
+  }, [sleepOption, status]);
 
   if (isTV) return null;
+
+  const sleepBadgeText =
+    sleepOption === 'end'
+      ? 'End'
+      : sleepRemainingSec !== null && sleepRemainingSec > 0
+        ? `${Math.max(1, Math.ceil(sleepRemainingSec / 60))}m`
+        : null;
+
+  const episodeCount = episodes?.length ?? 0;
+  const resolvedEpIdx = activeEpisodeIndex ?? -1;
+  const hasMultipleEpisodes = episodeCount > 1 && resolvedEpIdx >= 0;
+  const hasPreviousEpisode = hasMultipleEpisodes && resolvedEpIdx > 0;
+  const hasNextEpisode =
+    hasMultipleEpisodes && resolvedEpIdx < episodeCount - 1;
 
   return (
     <M3PaletteContext.Provider value={colors}>
@@ -94,7 +181,13 @@ export const RemotePlayerScreen: React.FC<RemotePlayerScreenProps> = ({
         {!!(backdrop || poster) && (
           <View
             pointerEvents="none"
-            style={{height: BACKDROP_HEIGHT, left: 0, position: 'absolute', right: 0, top: 0}}>
+            style={{
+              height: BACKDROP_HEIGHT,
+              left: 0,
+              position: 'absolute',
+              right: 0,
+              top: 0,
+            }}>
             <Image
               source={{uri: backdrop || poster}}
               resizeMode="cover"
@@ -102,19 +195,37 @@ export const RemotePlayerScreen: React.FC<RemotePlayerScreenProps> = ({
               blurRadius={backdrop ? 0 : 12}
               style={{height: BACKDROP_HEIGHT, opacity: 0.35, width: '100%'}}
             />
-            <LinearGradient
+            <SmoothCrossfadeGradient
               colors={[`${colors.background}00`, colors.background]}
-              style={{bottom: 0, height: BACKDROP_HEIGHT * 0.7, left: 0, position: 'absolute', right: 0}}
+              durationMs={1500}
+              style={{
+                bottom: 0,
+                height: BACKDROP_HEIGHT * 0.7,
+                left: 0,
+                position: 'absolute',
+                right: 0,
+              }}
             />
           </View>
         )}
 
-        <SafeAreaView style={{flex: 1}} edges={['top', 'bottom']}>
+        <SafeAreaView
+          style={{flex: 1}}
+          edges={popupMode ? ['bottom'] : ['top', 'bottom']}>
           <RemoteHeader
+            popupMode={popupMode}
             onBack={onBack}
+            onStopCasting={onStopCasting}
             onOpenDevicePicker={() => setDevicePickerVisible(true)}
+            onOpenSleep={() => setActiveSheet('sleep')}
+            sleepBadgeText={sleepBadgeText}
+            onSwitchToPhone={onSwitchToPhone}
           />
-          <RemoteMediaCard title={title} subtitle={subtitle} poster={poster || backdrop} />
+          <RemoteMediaCard
+            title={title}
+            subtitle={subtitle}
+            poster={poster || backdrop}
+          />
           <RemoteStatusLine
             skipIntervals={skipIntervals}
             onSkipPress={onSkipPress}
@@ -122,12 +233,31 @@ export const RemotePlayerScreen: React.FC<RemotePlayerScreenProps> = ({
             detailText={detailText}
           />
           <RemoteScrubber />
-          <View style={{paddingBottom: 16, paddingTop: 8}}>
-            <RemoteControls />
+          <View style={{paddingBottom: 14, paddingTop: 8}}>
+            <RemoteControls
+              hasPreviousEpisode={hasPreviousEpisode}
+              hasNextEpisode={hasNextEpisode}
+              onPreviousEpisode={
+                hasMultipleEpisodes
+                  ? () => {
+                      if (hasPreviousEpisode)
+                        onSelectEpisode?.(resolvedEpIdx - 1);
+                    }
+                  : undefined
+              }
+              onNextEpisode={
+                hasMultipleEpisodes
+                  ? () => {
+                      if (hasNextEpisode) onSelectEpisode?.(resolvedEpIdx + 1);
+                    }
+                  : undefined
+              }
+            />
           </View>
           <View style={{paddingBottom: 8}}>
             <RemoteActionBar
-              hasEpisodes={!!episodes && episodes.length > 1}
+              hasEpisodes={episodeCount > 1}
+              sleepBadgeText={sleepBadgeText}
               onOpenSheet={setActiveSheet}
             />
           </View>
@@ -146,13 +276,16 @@ export const RemotePlayerScreen: React.FC<RemotePlayerScreenProps> = ({
           onSelectAudio={onSelectAudio}
           onSelectSubtitle={onSelectSubtitle}
           onSelectQuality={onSelectQuality}
+          sleepOption={sleepOption}
+          sleepRemainingSec={sleepRemainingSec}
+          onSelectSleep={handleSelectSleep}
           subtitleSearchQuery={title}
         />
 
         <DevicePickerModal
           visible={devicePickerVisible}
           onClose={closeDevicePicker}
-          onStopCasting={onBack}
+          onStopCasting={onStopCasting ?? onBack}
         />
       </View>
     </M3PaletteContext.Provider>

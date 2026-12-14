@@ -1,6 +1,7 @@
 import {create} from 'zustand';
 import type {AvailableAppUpdate} from '../services/appUpdateReleases';
 import type {VerifiedApkMetadata} from '../services/apkVerification';
+import type {PersistedMandatoryPolicy} from '../services/appUpdatePolicy';
 
 export type AppUpdateStatus =
   | 'idle'
@@ -15,6 +16,8 @@ export type AppUpdateStatus =
 export interface AppUpdateStoreState {
   status: AppUpdateStatus;
   availableUpdate: AvailableAppUpdate | null;
+  mandatoryPolicy: PersistedMandatoryPolicy | null;
+  isMandatory: boolean;
   progress: number | null;
   downloadedBytes: number;
   totalBytes: number;
@@ -24,9 +27,12 @@ export interface AppUpdateStoreState {
   sha256MatchedRelease: boolean;
   lastCheckedAt: number | null;
   errorMessage: string | null;
+  refreshError: string | null;
   setChecking: () => void;
   setUpToDate: (checkedAt: number) => void;
   setAvailable: (update: AvailableAppUpdate, checkedAt: number) => void;
+  setMandatoryPolicy: (policy: PersistedMandatoryPolicy | null) => void;
+  setRefreshError: (message: string | null) => void;
   setDownloading: (written: number, total: number) => void;
   setVerifying: () => void;
   setReadyToInstall: (
@@ -41,6 +47,8 @@ export interface AppUpdateStoreState {
 export const useAppUpdateStore = create<AppUpdateStoreState>(set => ({
   status: 'idle',
   availableUpdate: null,
+  mandatoryPolicy: null,
+  isMandatory: false,
   progress: null,
   downloadedBytes: 0,
   totalBytes: 0,
@@ -50,17 +58,26 @@ export const useAppUpdateStore = create<AppUpdateStoreState>(set => ({
   sha256MatchedRelease: false,
   lastCheckedAt: null,
   errorMessage: null,
+  refreshError: null,
 
   setChecking: () =>
-    set({
-      status: 'checking',
+    set(state => ({
+      status:
+        state.status === 'downloading' ||
+        state.status === 'verifying' ||
+        state.status === 'ready_to_install'
+          ? state.status
+          : 'checking',
       errorMessage: null,
-    }),
+      refreshError: null,
+    })),
 
   setUpToDate: checkedAt =>
     set({
       status: 'up_to_date',
       availableUpdate: null,
+      mandatoryPolicy: null,
+      isMandatory: false,
       downloadedApkPath: null,
       verifiedMeta: null,
       resolvedSha256: null,
@@ -70,21 +87,58 @@ export const useAppUpdateStore = create<AppUpdateStoreState>(set => ({
       totalBytes: 0,
       lastCheckedAt: checkedAt,
       errorMessage: null,
+      refreshError: null,
     }),
 
   setAvailable: (update, checkedAt) =>
     set(state => {
       const sameTag = state.availableUpdate?.tagName === update.tagName;
+      const keepReady =
+        sameTag &&
+        Boolean(state.downloadedApkPath && state.verifiedMeta) &&
+        state.status !== 'downloading' &&
+        state.status !== 'verifying';
       return {
-        status:
-          sameTag && state.status === 'ready_to_install'
-            ? 'ready_to_install'
-            : 'available',
+        status: keepReady ? 'ready_to_install' : 'available',
         availableUpdate: update,
+        isMandatory: Boolean(update.isMandatory || state.mandatoryPolicy),
         lastCheckedAt: checkedAt,
         errorMessage: null,
+        refreshError: null,
       };
     }),
+
+  setMandatoryPolicy: policy =>
+    set(state => ({
+      mandatoryPolicy: policy,
+      isMandatory: Boolean(policy || state.availableUpdate?.isMandatory),
+      availableUpdate: policy
+        ? state.availableUpdate &&
+          state.availableUpdate.tagName === policy.update.tagName
+          ? {...state.availableUpdate, ...policy.update}
+          : policy.update
+        : state.availableUpdate,
+      status:
+        policy &&
+        (state.status === 'idle' ||
+          state.status === 'up_to_date' ||
+          state.status === 'checking')
+          ? 'available'
+          : state.status,
+    })),
+
+  setRefreshError: message =>
+    set(state => ({
+      refreshError: message,
+      status:
+        state.status === 'checking'
+          ? state.downloadedApkPath && state.verifiedMeta
+            ? 'ready_to_install'
+            : state.availableUpdate || state.mandatoryPolicy
+              ? 'available'
+              : 'error'
+          : state.status,
+    })),
 
   setDownloading: (written, total) =>
     set({
@@ -129,7 +183,8 @@ export const useAppUpdateStore = create<AppUpdateStoreState>(set => ({
 
   resetDownloadState: () =>
     set(state => ({
-      status: state.availableUpdate ? 'available' : 'idle',
+      status: state.availableUpdate || state.mandatoryPolicy ? 'available' : 'idle',
+      isMandatory: Boolean(state.mandatoryPolicy || state.availableUpdate?.isMandatory),
       downloadedApkPath: null,
       verifiedMeta: null,
       resolvedSha256: null,

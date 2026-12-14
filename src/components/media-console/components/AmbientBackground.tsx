@@ -18,6 +18,7 @@ import {
 } from '../../../lib/player/ambient';
 
 const EMPTY: AmbientBars = {top: 0, bottom: 0, left: 0, right: 0};
+
 const BLACK: AmbientColors = ['#000000', '#000000', '#000000', '#000000'];
 type Props = {
   videoView: React.RefObject<View | null>;
@@ -26,9 +27,10 @@ type Props = {
   intensity: number;
   spread: number;
   responseMs: number;
+  minSampleIntervalMs?: number;
 };
 
-function AmbientBackground({videoView, bars, paused, intensity, spread, responseMs}: Props) {
+function AmbientBackground({videoView, bars, paused, intensity, spread, responseMs, minSampleIntervalMs = 0}: Props) {
   const [active, setActive] = useState(AppState.currentState === 'active');
   const [palette, setPalette] = useState<AmbientColors>(BLACK);
   const [confirmed, setConfirmed] = useState<{
@@ -39,6 +41,8 @@ function AmbientBackground({videoView, bars, paused, intensity, spread, response
   const latest = useRef<AmbientColors>(BLACK);
   const previousSample = useRef<AmbientColors | null>(null);
   const response = useRef(responseMs);
+  const minIntervalRef = useRef(minSampleIntervalMs);
+  useEffect(() => { minIntervalRef.current = minSampleIntervalMs; }, [minSampleIntervalMs]);
   useEffect(() => { response.current = responseMs; }, [responseMs]);
   useEffect(() => {
     const sub = AppState.addEventListener('change', state =>
@@ -58,7 +62,10 @@ function AmbientBackground({videoView, bars, paused, intensity, spread, response
       return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
-    let interval = getAmbientSampleInterval(response.current);
+    let interval = Math.max(
+      minIntervalRef.current,
+      getAmbientSampleInterval(response.current),
+    );
     previousSample.current = null;
     const sample = async () => {
       try {
@@ -84,7 +91,11 @@ function AmbientBackground({videoView, bars, paused, intensity, spread, response
         ) {
           // Include asynchronous readback/bridge delay in the budget too.
           // Schedule after completion, so captures and transitions never queue up.
-          interval = Math.max(getAmbientSampleInterval(response.current), Math.min(1500, (Date.now() - started) * 3));
+          interval = Math.max(
+            minIntervalRef.current,
+            getAmbientSampleInterval(response.current),
+            Math.min(1500, (Date.now() - started) * 3),
+          );
           if (result.durationMs > 24) interval = 1500;
           if (result.durationMs > 80) return;
           const target = blendAmbientHistory(previousSample.current, result.colors);
@@ -115,7 +126,7 @@ function AmbientBackground({videoView, bars, paused, intensity, spread, response
       importantForAccessibility="no-hide-descendants"
       style={StyleSheet.absoluteFill}>
       <NativeAmbientGlow palette={palette} bars={confirmedBars}
-        spread={spread} responseMs={responseMs} intensity={Math.max(0, Math.min(1, intensity))} style={StyleSheet.absoluteFill}
+        spread={spread} responseMs={responseMs} intensity={Math.max(0, Math.min(1, intensity))} paused={paused || !active} style={StyleSheet.absoluteFill}
         pointerEvents="none" accessible={false} />
     </View>
   );

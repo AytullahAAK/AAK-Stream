@@ -1,6 +1,5 @@
 import React from 'react';
 import renderer, {act} from 'react-test-renderer';
-import {TouchableOpacity} from 'react-native';
 import {NavigationContext} from '@react-navigation/native';
 import {Slider} from '@expo/ui/jetpack-compose';
 import {TVFocusable} from '../src/components/tv/TVFocusable';
@@ -76,7 +75,11 @@ it('uses phone touch handling without TV worklets and checks focus at press time
   const navigation = {isFocused: () => focused};
   let tree!: renderer.ReactTestRenderer;
   act(() => { tree = renderer.create(<NavigationContext.Provider value={navigation as any}><TVFocusable onPress={onPress}>Hello</TVFocusable></NavigationContext.Provider>); });
-  const press = tree.root.findByType(TouchableOpacity).props.onPress;
+  const press = tree.root.find(
+    node =>
+      node.type !== TVFocusable &&
+      typeof node.props?.onPress === 'function',
+  ).props.onPress;
   act(() => press());
   expect(onPress).toHaveBeenCalledTimes(1);
   focused = false;

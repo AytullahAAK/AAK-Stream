@@ -1,10 +1,7 @@
-import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {BlurView} from 'expo-blur';
-import LinearGradient from 'react-native-linear-gradient';
+import React, {useCallback, useEffect, useState} from 'react';
 import {GestureDetector} from 'react-native-gesture-handler';
 import Animated, {
   Easing,
-  runOnJS,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -31,6 +28,13 @@ import {GlassTabBarItem, type GlassTabItem} from './GlassTabBarItem';
 import {useGlassTabBarGesture} from './useGlassTabBarGesture';
 import {useM3Colors} from '../../theme/M3PaletteContext';
 import {getThemeFromColors} from '../../theme/tokens';
+import {getAdaptiveTabBarWidth} from '../../lib/layout/responsive';
+import {useBlurTarget} from '../BlurTargetContext';
+import {
+  LiquidGlassBackdrop,
+  getLiquidGlassBorderColor,
+  getLiquidGlassShadowBorderColor,
+} from '../ui/LiquidGlassBackdrop';
 
 export type {GlassTabItem};
 
@@ -44,49 +48,7 @@ interface GlassTabBarProps {
   onSelect: (index: number, options?: {skipHaptic?: boolean}) => boolean;
 }
 
-const SUBPAGE_TRANSITION_MS = 200;
-const DARK_GLASS_GRADIENT = [
-  'rgba(23, 27, 37, 0.78)',
-  'rgba(11, 13, 18, 0.88)',
-];
-const LIGHT_GLASS_GRADIENT = [
-  'rgba(250, 248, 244, 0.84)',
-  'rgba(235, 231, 224, 0.92)',
-];
-
-const GlassTabBarBackdrop = React.memo(function GlassTabBarBackdrop({
-  blurActive,
-  blurTarget,
-  isDark,
-}: {
-  blurActive: boolean;
-  blurTarget?: View;
-  isDark: boolean;
-}) {
-  const blurTargetRef = useMemo(
-    () => (blurTarget ? {current: blurTarget} : undefined),
-    [blurTarget],
-  );
-
-  return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      {blurActive && (Platform.OS === 'ios' || blurTarget) && (
-        <BlurView
-          style={StyleSheet.absoluteFill}
-          tint={isDark ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'}
-          intensity={isDark ? 75 : 85}
-          blurReductionFactor={3.5}
-          blurMethod={blurTarget ? 'dimezisBlurView' : undefined}
-          blurTarget={blurTargetRef}
-        />
-      )}
-      <LinearGradient
-        colors={isDark ? DARK_GLASS_GRADIENT : LIGHT_GLASS_GRADIENT}
-        style={StyleSheet.absoluteFill}
-      />
-    </View>
-  );
-});
+const SUBPAGE_TRANSITION_MS = 130;
 
 export const GlassTabBar = React.memo(function GlassTabBar({
   items,
@@ -99,17 +61,14 @@ export const GlassTabBar = React.memo(function GlassTabBar({
 }: GlassTabBarProps) {
   const colors = useM3Colors();
   const {isDark, glass} = getThemeFromColors(colors);
+  const contextBlurTarget = useBlurTarget();
+  const effectiveBlurTarget = blurTarget ?? contextBlurTarget;
   const insets = useSafeAreaInsets();
   const {width: windowWidth} = useWindowDimensions();
   const reducedMotion = Boolean(useReducedMotion());
   const rtl = I18nManager.isRTL;
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [blurActive, setBlurActive] = useState(!hidden);
-  const hiddenRef = useRef(hidden);
-
-  useEffect(() => {
-    hiddenRef.current = hidden;
-  }, [hidden]);
 
   useEffect(() => {
     if (!hideOnKeyboard) {
@@ -133,51 +92,29 @@ export const GlassTabBar = React.memo(function GlassTabBar({
   }, [hideOnKeyboard]);
 
   const hideProgress = useSharedValue(hidden ? 1 : 0);
-  const windowWidthShared = useSharedValue(windowWidth);
 
   useEffect(() => {
-    windowWidthShared.set(windowWidth);
-  }, [windowWidth, windowWidthShared]);
-
-  const handleHideFinished = useCallback(() => {
-    if (hiddenRef.current) {
-      setBlurActive(false);
-    }
-  }, []);
-
-  useEffect(() => {
+    // Pause live BlurTargetView sampling immediately when navigating to a subpage
+    // so Android HWUI avoids re-capturing mid-transition screen slides.
+    setBlurActive(!hidden);
     if (reducedMotion) {
       hideProgress.set(hidden ? 1 : 0);
-      setBlurActive(!hidden);
       return;
     }
-    if (!hidden) {
-      setBlurActive(true);
-    }
     hideProgress.set(
-      withTiming(
-        hidden ? 1 : 0,
-        {
-          duration: SUBPAGE_TRANSITION_MS,
-          easing: Easing.inOut(Easing.cubic),
-        },
-        finished => {
-          'worklet';
-          if (finished && hidden) {
-            runOnJS(handleHideFinished)();
-          }
-        },
-      ),
+      withTiming(hidden ? 1 : 0, {
+        duration: SUBPAGE_TRANSITION_MS,
+        easing: Easing.inOut(Easing.cubic),
+      }),
     );
-  }, [handleHideFinished, hidden, hideProgress, reducedMotion]);
+  }, [hidden, hideProgress, reducedMotion]);
 
   const subpageStyle = useAnimatedStyle(() => {
     const progress = hideProgress.get();
-    const direction = rtl ? 1 : -1;
-    const offset = progress * windowWidthShared.get() * direction;
+    const offset = progress * 22;
     return {
       opacity: 1 - progress,
-      transform: [{translateX: offset === 0 ? 0 : offset}],
+      transform: [{translateY: offset === 0 ? 0 : offset}],
     };
   });
 
@@ -209,6 +146,15 @@ export const GlassTabBar = React.memo(function GlassTabBar({
   const selectionRadius = showLabels ? 28 : 22;
   const compactText = items.length >= 5;
   const sidePadding = 16;
+  const horizontalInsetLeft = Math.max(insets.left, sidePadding);
+  const horizontalInsetRight = Math.max(insets.right, sidePadding);
+  const targetBarWidth = getAdaptiveTabBarWidth(
+    windowWidth,
+    items.length,
+    GLASS_BAR_PADDING,
+    horizontalInsetLeft,
+    horizontalInsetRight,
+  );
   const tabWidth =
     barWidth > 0
       ? Math.max(0, barWidth - GLASS_BAR_PADDING * 2) /
@@ -226,8 +172,8 @@ export const GlassTabBar = React.memo(function GlassTabBar({
           paddingBottom:
             Math.max(insets.bottom, GLASS_BAR_MIN_BOTTOM_INSET) +
             GLASS_BAR_BOTTOM_MARGIN,
-          paddingLeft: Math.max(insets.left, sidePadding),
-          paddingRight: Math.max(insets.right, sidePadding),
+          paddingLeft: horizontalInsetLeft,
+          paddingRight: horizontalInsetRight,
         },
         subpageStyle,
       ]}>
@@ -236,10 +182,9 @@ export const GlassTabBar = React.memo(function GlassTabBar({
           styles.shadowShell,
           {
             borderRadius: pillRadius,
-            shadowOpacity: isDark ? 0.45 : 0.14,
-            shadowRadius: isDark ? 18 : 16,
-            elevation: isDark ? 14 : 8,
-            width: items.length * 68 + GLASS_BAR_PADDING * 2,
+            borderColor: getLiquidGlassShadowBorderColor(isDark),
+            borderWidth: StyleSheet.hairlineWidth,
+            width: targetBarWidth,
           },
         ]}>
         <GestureDetector gesture={gesture}>
@@ -250,17 +195,15 @@ export const GlassTabBar = React.memo(function GlassTabBar({
               {
                 height: pillHeight,
                 borderRadius: pillRadius,
-                borderColor: glass.borderStrong,
+                borderColor: getLiquidGlassBorderColor(isDark),
                 paddingHorizontal: GLASS_BAR_PADDING,
-                backgroundColor:
-                  Platform.OS === 'ios' || blurTarget
-                    ? 'transparent'
-                    : glass.fillStrong,
+                backgroundColor: 'transparent',
               },
             ]}>
-            <GlassTabBarBackdrop
+            <LiquidGlassBackdrop
+              variant="bar"
               blurActive={blurActive}
-              blurTarget={blurTarget}
+              blurTarget={effectiveBlurTarget}
               isDark={isDark}
             />
             <Animated.View

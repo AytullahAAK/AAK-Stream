@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import AppText from '../ui/Text';
+import {SettingsSearchAnchor} from '../ui/SettingsSearchTarget';
 import {TVFocusable} from '../tv';
 import {isTV} from '../../lib/tv';
 import {useAAKTheme, useM3Colors} from '../../theme/M3PaletteContext';
@@ -26,91 +27,16 @@ import {
   installVerifiedUpdateFromStore,
   skipUpdateVersion,
 } from '../../lib/services/appUpdateService';
+import {
+  classifyUpdateError,
+  formatLastChecked,
+  formatReleaseDate,
+} from '../../lib/services/appUpdatePresentation';
 
 interface AppUpdateExperienceCardProps {
   updateChannel: 'stable' | 'beta';
   onSelectChannel: (channel: 'stable' | 'beta') => void;
   autoDownloadEnabled: boolean;
-}
-
-function formatReleaseDate(iso?: string): string {
-  if (!iso) return 'GitHub Release';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return 'GitHub Release';
-  return date.toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
-}
-
-function formatLastChecked(ts: number | null): string {
-  if (!ts) return 'Not checked yet';
-  return `Last checked ${new Date(ts).toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-  })}`;
-}
-
-function classifyError(message: string | null): {
-  title: string;
-  hint: string;
-  icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
-  isInfoOnly: boolean;
-} {
-  const msg = message || 'Could not check for updates.';
-  const lower = msg.toLowerCase();
-  if (lower.includes('no public aak stream releases')) {
-    return {
-      title: 'No Public Releases Yet',
-      hint: 'Once a signed release is published on AytullahAAK/AAK-Stream, updates will appear here automatically.',
-      icon: 'package-variant-closed',
-      isInfoOnly: true,
-    };
-  }
-  if (lower.includes('rate limit')) {
-    return {
-      title: 'GitHub Rate Limit Reached',
-      hint: 'GitHub API temporarily limited checks from this IP. Wait a little before retrying.',
-      icon: 'clock-alert-outline',
-      isInfoOnly: false,
-    };
-  }
-  if (lower.includes('checksum') || lower.includes('sha-256')) {
-    return {
-      title: 'Checksum Verification Failed',
-      hint: 'The downloaded APK digest did not match the release SHA-256 and was deleted for safety.',
-      icon: 'shield-alert-outline',
-      isInfoOnly: false,
-    };
-  }
-  if (lower.includes('certificate') || lower.includes('signature')) {
-    return {
-      title: 'Certificate Verification Failed',
-      hint: 'The APK did not match the pinned AAK Stream signing certificate and was removed.',
-      icon: 'shield-remove-outline',
-      isInfoOnly: false,
-    };
-  }
-  if (
-    lower.includes('package') ||
-    lower.includes('version') ||
-    lower.includes('corrupt') ||
-    lower.includes('incomplete')
-  ) {
-    return {
-      title: 'Invalid or Incomplete Update APK',
-      hint: 'The package failed integrity, package ID, or version checks and was cleaned up.',
-      icon: 'alert-decagram-outline',
-      isInfoOnly: false,
-    };
-  }
-  return {
-    title: 'Update Check Failed',
-    hint: 'Check your internet connection or try again shortly.',
-    icon: 'wifi-alert',
-    isInfoOnly: false,
-  };
 }
 
 export default function AppUpdateExperienceCard({
@@ -124,6 +50,7 @@ export default function AppUpdateExperienceCard({
 
   const status = useAppUpdateStore(state => state.status);
   const availableUpdate = useAppUpdateStore(state => state.availableUpdate);
+  const mandatoryPolicy = useAppUpdateStore(state => state.mandatoryPolicy);
   const progress = useAppUpdateStore(state => state.progress);
   const downloadedBytes = useAppUpdateStore(state => state.downloadedBytes);
   const totalBytes = useAppUpdateStore(state => state.totalBytes);
@@ -138,6 +65,7 @@ export default function AppUpdateExperienceCard({
   const [permissionNotice, setPermissionNotice] = useState<string | null>(null);
 
   const installed = useMemo(() => getInstalledAppVersion(), []);
+  const isMandatory = Boolean(availableUpdate?.isMandatory || mandatoryPolicy);
   const isBusy =
     status === 'checking' || status === 'downloading' || status === 'verifying';
 
@@ -188,40 +116,45 @@ export default function AppUpdateExperienceCard({
   const pct = progress !== null ? Math.round(progress * 100) : null;
   const downloadedMb = (downloadedBytes / 1048576).toFixed(1);
   const totalMb = totalBytes > 0 ? (totalBytes / 1048576).toFixed(1) : null;
-  const errorInfo = status === 'error' ? classifyError(errorMessage) : null;
+  const errorInfo = status === 'error' ? classifyUpdateError(errorMessage) : null;
 
   return (
     <View
       style={[
         styles.card,
         {
-          backgroundColor: glass.fillStrong,
+          backgroundColor: isDark
+            ? colors.surfaceContainerLow
+            : colors.surfaceContainerLowest,
           borderColor:
             status === 'available' || status === 'ready_to_install'
               ? AAK_BRAND.accentGold
-              : glass.borderStrong,
+              : colors.outlineVariant,
         },
       ]}>
       {/* Top Bar: Installed Version + Channel Segmented Control */}
       <View style={styles.topRow}>
         <View style={{flex: 1, gap: 2}}>
-          <AppText role="labelSmall" style={{color: colors.onSurfaceVariant}}>
-            INSTALLED VERSION
-          </AppText>
+          <SettingsSearchAnchor label="Version">
+            <AppText role="labelSmall" style={{color: colors.onSurfaceVariant}}>
+              INSTALLED VERSION
+            </AppText>
+          </SettingsSearchAnchor>
           <AppText role="titleMediumEmphasized" style={{color: colors.onSurface}}>
             {`v${installed.versionName}`}
             {installed.versionCode > 0 ? ` (${installed.versionCode})` : ''}
           </AppText>
         </View>
 
-        <View
-          style={[
-            styles.segmentedWrap,
-            {
-              backgroundColor: glass.pillFill,
-              borderColor: glass.border,
-            },
-          ]}>
+        <SettingsSearchAnchor label="Update channel">
+          <View
+            style={[
+              styles.segmentedWrap,
+              {
+                backgroundColor: colors.surfaceContainerHigh,
+                borderColor: colors.outlineVariant,
+              },
+            ]}>
           {(['stable', 'beta'] as const).map(channel => {
             const active = updateChannel === channel;
             return (
@@ -250,10 +183,11 @@ export default function AppUpdateExperienceCard({
               </TVFocusable>
             );
           })}
-        </View>
+          </View>
+        </SettingsSearchAnchor>
       </View>
 
-      <View style={[styles.divider, {backgroundColor: glass.border}]} />
+      <View style={[styles.divider, {backgroundColor: colors.outlineVariant}]} />
 
       {/* STATE: IDLE / CHECKING */}
       {(status === 'idle' || status === 'checking') && (
@@ -269,11 +203,13 @@ export default function AppUpdateExperienceCard({
               />
             )}
             <View style={{flex: 1}}>
-              <AppText role="titleSmallEmphasized" style={{color: colors.onSurface}}>
-                {status === 'checking'
-                  ? 'Checking GitHub Releases…'
-                  : 'In-App GitHub Updater Ready'}
-              </AppText>
+              <SettingsSearchAnchor label="Check for updates">
+                <AppText role="titleSmallEmphasized" style={{color: colors.onSurface}}>
+                  {status === 'checking'
+                    ? 'Checking GitHub Releases…'
+                    : 'In-App GitHub Updater Ready'}
+                </AppText>
+              </SettingsSearchAnchor>
               <AppText role="bodySmall" style={{color: colors.onSurfaceVariant}}>
                 {status === 'checking'
                   ? `Fetching AytullahAAK/AAK-Stream (${updateChannel})`
@@ -375,6 +311,20 @@ export default function AppUpdateExperienceCard({
                     {availableUpdate.prerelease ? 'Beta' : 'Stable'}
                   </AppText>
                 </View>
+                {isMandatory ? (
+                  <View
+                    style={[
+                      styles.channelChip,
+                      {
+                        backgroundColor: 'rgba(217, 155, 48, 0.18)',
+                        borderColor: AAK_BRAND.accentGold,
+                      },
+                    ]}>
+                    <AppText role="labelSmall" style={{color: colors.onSurface}}>
+                      Required
+                    </AppText>
+                  </View>
+                ) : null}
               </View>
               <AppText
                 role="titleMediumEmphasized"
@@ -451,22 +401,24 @@ export default function AppUpdateExperienceCard({
               </AppText>
             </TVFocusable>
 
-            <TVFocusable
-              onPress={() => {
-                skipUpdateVersion(availableUpdate.tagName);
-                useAppUpdateStore.getState().setUpToDate(Date.now());
-              }}
-              borderRadius={16}
-              style={[
-                styles.secondaryBtn,
-                {backgroundColor: glass.pillFill, borderColor: glass.border},
-              ]}>
-              <AppText
-                role="labelLarge"
-                style={{color: colors.onSurfaceVariant}}>
-                Skip
-              </AppText>
-            </TVFocusable>
+            {!isMandatory ? (
+              <TVFocusable
+                onPress={() => {
+                  skipUpdateVersion(availableUpdate.tagName);
+                  useAppUpdateStore.getState().setUpToDate(Date.now());
+                }}
+                borderRadius={16}
+                style={[
+                  styles.secondaryBtn,
+                  {backgroundColor: glass.pillFill, borderColor: glass.border},
+                ]}>
+                <AppText
+                  role="labelLarge"
+                  style={{color: colors.onSurfaceVariant}}>
+                  Skip
+                </AppText>
+              </TVFocusable>
+            ) : null}
           </View>
         </View>
       )}

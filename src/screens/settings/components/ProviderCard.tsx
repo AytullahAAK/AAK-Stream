@@ -3,9 +3,10 @@ import React, {useState} from 'react';
 import {
   ActivityIndicator,
   Image,
-  Text,
+  StyleSheet,
   View,
 } from 'react-native';
+import AppText from '../../../components/ui/Text';
 import {TVFocusable} from '../../../components/tv';
 import ProviderAdultBadge from '../../../components/ProviderAdultBadge';
 import type {ProviderExtension} from '../../../lib/storage/extensionStorage';
@@ -87,6 +88,20 @@ const ProviderCard = ({
         borderWidth: isCardFocused ? 3 : active && !isTV ? 2 : 1,
         transform: [{scale: isCardFocused && !isTV ? 1.02 : 1}],
       }}>
+      {active ? (
+        <View
+          pointerEvents="none"
+          style={{
+            backgroundColor: glass.specularHighlight,
+            height: StyleSheet.hairlineWidth,
+            left: 20,
+            position: 'absolute',
+            right: 20,
+            top: 0,
+            zIndex: 2,
+          }}
+        />
+      ) : null}
       {/* Header section - Focusable on TV if installed to activate */}
       <TVFocusable
         disabled={!installed}
@@ -132,25 +147,23 @@ const ProviderCard = ({
 
         <View style={{marginLeft: 12, flex: 1, minWidth: 0}}>
           <View style={{flexDirection: 'row', alignItems: 'center'}}>
-            <Text
+            <AppText
+              role="titleMediumEmphasized"
               style={{
-                fontSize: 18,
-                fontWeight: 'bold',
                 color: colors.onSurface,
                 flexShrink: 1,
               }}
               numberOfLines={1}>
               {provider.display_name || 'Unknown Provider'}
-            </Text>
-            <Text
+            </AppText>
+            <AppText
+              role="metadata"
               style={{
                 marginLeft: 8,
-                fontSize: 12,
-                fontWeight: '600',
                 color: colors.onSurfaceVariant,
               }}>
               v{provider.version || 'Unknown'}
-            </Text>
+            </AppText>
             {provider.adult === true && <ProviderAdultBadge />}
           </View>
           <View style={{flexDirection: 'row', flexWrap: 'wrap', marginTop: 4}}>

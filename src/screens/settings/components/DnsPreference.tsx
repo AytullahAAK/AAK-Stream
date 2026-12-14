@@ -291,13 +291,11 @@ const DnsPreference = () => {
           borderRadius: 16,
         }}>
         <View className="mr-3 flex-1 flex-row items-center">
-          <View
-            className="mr-4 h-10 w-10 items-center justify-center rounded-full"
-            style={{ backgroundColor: colors.secondaryContainer }}>
+          <View className="mr-4 h-7 w-7 items-center justify-center">
             <MaterialCommunityIcons
               name="cloud-outline"
-              size={21}
-              color={colors.onSecondaryContainer}
+              size={22}
+              color={colors.onSurfaceVariant}
             />
           </View>
           <View className="flex-1">
@@ -385,13 +383,11 @@ const DnsPreference = () => {
             borderRadius: 16,
           }}>
           <View className="mr-3 flex-1 flex-row items-center">
-            <View
-              className="mr-4 h-10 w-10 items-center justify-center rounded-full"
-              style={{ backgroundColor: colors.secondaryContainer }}>
+            <View className="mr-4 h-7 w-7 items-center justify-center">
               <MaterialCommunityIcons
                 name="shield-half"
-                size={21}
-                color={colors.onSecondaryContainer}
+                size={22}
+                color={colors.onSurfaceVariant}
               />
             </View>
             <View className="flex-1">
@@ -577,13 +573,11 @@ const DnsPreference = () => {
       {/* DNS over HTTPS Section */}
       <View style={{ opacity: warpEnabled ? 0.45 : 1 }}>
         <View className="mb-3 flex-row items-center">
-          <View
-            className="mr-4 h-10 w-10 items-center justify-center rounded-full"
-            style={{ backgroundColor: colors.secondaryContainer }}>
+          <View className="mr-4 h-7 w-7 items-center justify-center">
             <MaterialCommunityIcons
               name="shield-lock-outline"
-              size={21}
-              color={colors.onSecondaryContainer}
+              size={22}
+              color={colors.onSurfaceVariant}
             />
           </View>
           <View className="flex-1">

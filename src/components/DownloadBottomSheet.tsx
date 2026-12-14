@@ -27,9 +27,15 @@ import { Clipboard } from 'react-native';
 import { TextTrackType } from 'react-native-video';
 import { settingsStorage } from '../lib/storage';
 import { useM3Colors } from '../theme/M3PaletteContext';
+import { getThemeFromColors } from '../theme/tokens';
 import { isTV } from '../lib/tv';
 import { TVFocusable, TVFocusGuide } from './tv';
 import SearchSubtitles, { FoundSubtitle } from './SearchSubtitles';
+import {
+  LiquidGlassBackdrop,
+  LiquidGlassSheetBackground,
+  getLiquidGlassBorderColor,
+} from './ui/LiquidGlassBackdrop';
 
 const NativeTouchableOpacity = TouchableOpacity;
 
@@ -202,6 +208,7 @@ const DownloadBottomSheet = ({
     else bottomSheetRef.current?.close?.();
   };
   const colors = useM3Colors();
+  const {isDark} = getThemeFromColors(colors);
   const [activeTab, setActiveTab] = React.useState<1 | 2>(1);
   const [searchQuery, setSearchQuery] = React.useState(subtitleSearchQuery ?? '');
   useEffect(() => {
@@ -1000,15 +1007,17 @@ const DownloadBottomSheet = ({
             trapFocusUp
             trapFocusDown
             style={{
-              backgroundColor: colors.surfaceContainerLow,
-              borderColor: colors.outlineVariant,
+              backgroundColor: 'transparent',
+              borderColor: getLiquidGlassBorderColor(isDark),
               borderRadius: 24,
-              borderWidth: 1,
+              borderWidth: StyleSheet.hairlineWidth,
               maxHeight: '85%',
               minHeight: 240,
+              overflow: 'hidden',
               padding: 24,
               width: '80%',
             }}>
+            <LiquidGlassBackdrop variant="modal" isDark={isDark} topRimInset={22} />
             <TVFocusable
               ref={tvCloseRef}
               accessibilityRole="button"
@@ -1070,7 +1079,8 @@ const DownloadBottomSheet = ({
               pressBehavior="close"
             />
           )}
-          backgroundStyle={{ backgroundColor: colors.surfaceContainerLow }}
+          backgroundComponent={LiquidGlassSheetBackground}
+          backgroundStyle={{ backgroundColor: 'transparent' }}
           handleIndicatorStyle={{ backgroundColor: colors.outline }}
           onChange={index => {
             if (index === -1) {
@@ -1085,7 +1095,7 @@ const DownloadBottomSheet = ({
             trapFocusUp={isTV}
             trapFocusDown={isTV}
             style={{
-              backgroundColor: colors.surfaceContainerLow,
+              backgroundColor: 'transparent',
               // Height of the 85% snap point minus the 24 px handle.
               ...(sheetContainerHeight > 0
                 ? {height: sheetContainerHeight * 0.85 - 24}

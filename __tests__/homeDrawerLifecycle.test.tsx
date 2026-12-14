@@ -16,6 +16,7 @@ jest.mock('expo-blur', () => ({BlurTargetView: require('react-native').View}));
 jest.mock('react-native-gesture-handler', () => ({GestureHandlerRootView: require('react-native').View}));
 jest.mock('@shopify/flash-list', () => ({FlashList: (props: any) => require('react').createElement('List', props, props.ListHeaderComponent)}));
 jest.mock('../src/components/Hero', () => 'Hero');
+jest.mock('../src/components/AmbientBackdrop', () => () => null);
 jest.mock('../src/components/Slider', () => 'Slider');
 jest.mock('../src/components/ProviderSourcesPopup', () => 'ProviderSourcesPopup');
 jest.mock('../src/components/BackToTopButton', () => 'BackToTopButton');

@@ -6,22 +6,29 @@ import {
   endUIInteraction,
 } from '../../lib/performance/idleWork';
 import {
+  Platform,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
-  TouchableOpacity,
   View,
 } from 'react-native';
-import {BlurTargetView} from 'expo-blur';
 import {FlashList} from '@shopify/flash-list';
 import Slider from '../../components/Slider';
 import {resolveSectionPresentation} from '../../lib/home/sectionPresentation';
 import {useBrowsingProvider, useVisibleInstalledProviders} from '../../lib/hooks/useVisibleProviders';
 import useTitlePreviewStore from '../../lib/zustand/titlePreviewStore';
+import {useOverlayStore} from '../../lib/zustand/overlayStore';
+
+let HomeBlurTargetView: React.ComponentType<any> = View;
+try {
+  HomeBlurTargetView = require('expo-blur')?.BlurTargetView ?? View;
+} catch {
+  HomeBlurTargetView = View;
+}
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {useFocusEffect, useIsFocused} from '@react-navigation/native';
 import HeroOptimized from '../../components/Hero';
-import {mainStorage} from '../../lib/storage';
 import useContentStore from '../../lib/zustand/contentStore';
 import useHeroStore from '../../lib/zustand/herostore';
 import {syncFromSharedFolder} from '../../lib/sync/syncService';
@@ -35,7 +42,6 @@ import type {AccountPopupRoute} from '../../components/AccountPopup';
 import BackToTopButton from '../../components/BackToTopButton';
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {HomeStackParamList} from '../../App';
-import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {Post} from '../../lib/providers/types';
 import Tutorial from '../../components/Touturial';
 import {QueryErrorBoundary} from '../../components/ErrorBoundary';
@@ -44,7 +50,17 @@ import AppText from '../../components/ui/Text';
 import {useM3Colors} from '../../theme/M3PaletteContext';
 import {getThemeFromColors} from '../../theme/tokens';
 import ContinueWatching from '../../components/ContinueWatching';
+import AmbientBackdrop from '../../components/AmbientBackdrop';
 import StatusBarScrim from '../../components/ui/StatusBarScrim';
+import {useAdaptivePerformanceStore} from '../../lib/performance/adaptivePerformance';
+
+let CachedAccountPopupComponent: React.ComponentType<any> | null = null;
+const getAccountPopupComponent = () => {
+  if (!CachedAccountPopupComponent) {
+    CachedAccountPopupComponent = require('../../components/AccountPopup').default;
+  }
+  return CachedAccountPopupComponent;
+};
 import {isTV} from '../../lib/tv/constants';
 import useNavigationPreferencesStore from '../../lib/zustand/navigationPreferencesStore';
 import {useFloatingTabBarInset} from '../../components/navigation/FloatingTabBarInsetContext';
@@ -79,7 +95,154 @@ const homeRowType = (row: HomeRow) =>
 
 // TV focus can only move to rows that are mounted. Keep about two rows ahead
 // ready so fast D-pad presses do not run past the rendered content.
-const HOME_DRAW_DISTANCE = isTV ? 800 : 250;
+const HOME_DRAW_DISTANCE = isTV ? 760 : 320;
+
+const CHIPS_CONTENT_STYLE = {
+  gap: 8,
+  paddingHorizontal: 20,
+  paddingTop: 14,
+  paddingBottom: 2,
+} as const;
+
+const HomeCatalogChip = React.memo(function HomeCatalogChip({
+  row,
+  index,
+  isSelected,
+  isDark,
+  selectionFill,
+  borderStrong,
+  fill,
+  border,
+  primary,
+  selectedTextColor,
+  textColor,
+  onJump,
+}: {
+  row: HomeRow;
+  index: number;
+  isSelected: boolean;
+  isDark: boolean;
+  selectionFill: string;
+  borderStrong: string;
+  fill: string;
+  border: string;
+  primary: string;
+  selectedTextColor: string;
+  textColor: string;
+  onJump: (index: number, row: HomeRow) => void;
+}) {
+  const handlePress = useCallback(() => onJump(index, row), [index, onJump, row]);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Jump to ${row.title}`}
+      hitSlop={{top: 4, bottom: 4, left: 2, right: 2}}
+      onPress={handlePress}
+      android_ripple={{
+        color: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.08)',
+        borderless: false,
+      }}
+      style={{
+        alignItems: 'center',
+        backgroundColor: isSelected ? selectionFill : fill,
+        borderColor: isSelected ? borderStrong : border,
+        borderRadius: 999,
+        borderWidth: 1,
+        flexDirection: 'row',
+        gap: 6,
+        minHeight: 36,
+        overflow: 'hidden',
+        paddingHorizontal: 14,
+        paddingVertical: 7,
+      }}>
+      {isSelected ? (
+        <View
+          style={{
+            backgroundColor: primary,
+            borderRadius: 3,
+            height: 6,
+            width: 6,
+          }}
+        />
+      ) : null}
+      <AppText
+        role="labelMediumEmphasized"
+        numberOfLines={1}
+        style={{
+          color: isSelected ? selectedTextColor : textColor,
+        }}>
+        {row.title}
+      </AppText>
+    </Pressable>
+  );
+});
+
+const HomeListHeader = React.memo(function HomeListHeader({
+  drawerSceneActive,
+  isAccountOpen,
+  holdPreviewActive,
+  openDrawer,
+  openAccountPopup,
+  rows,
+  isDark,
+  glass,
+  primary,
+  onSecondaryContainer,
+  onSurfaceVariant,
+  onJumpToCatalog,
+  showContinueWatching,
+}: {
+  drawerSceneActive: boolean;
+  isAccountOpen: boolean;
+  holdPreviewActive: boolean;
+  openDrawer: () => void;
+  openAccountPopup: () => void;
+  rows: HomeRow[];
+  isDark: boolean;
+  glass: ReturnType<typeof getThemeFromColors>['glass'];
+  primary: string;
+  onSecondaryContainer: string;
+  onSurfaceVariant: string;
+  onJumpToCatalog: (index: number, row: HomeRow) => void;
+  showContinueWatching: boolean;
+}) {
+  return (
+    <>
+      <HeroOptimized
+        isDrawerOpen={drawerSceneActive}
+        isAccountOpen={isAccountOpen}
+        paused={isAccountOpen || holdPreviewActive}
+        onOpenDrawer={openDrawer}
+        onOpenAccount={openAccountPopup}
+      />
+      {!isTV && rows.length > 1 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={CHIPS_CONTENT_STYLE}>
+          {rows.map((row, idx) => (
+            <HomeCatalogChip
+              key={row.key}
+              row={row}
+              index={idx}
+              isSelected={idx === 0}
+              isDark={isDark}
+              selectionFill={glass.selectionFill}
+              borderStrong={glass.borderStrong}
+              fill={glass.fill}
+              border={glass.border}
+              primary={primary}
+              selectedTextColor={onSecondaryContainer}
+              textColor={onSurfaceVariant}
+              onJump={onJumpToCatalog}
+            />
+          ))}
+        </ScrollView>
+      ) : null}
+      {showContinueWatching && <ContinueWatching />}
+    </>
+  );
+});
 
 const Home = ({navigation}: Props) => {
   const holdPreviewActive = useTitlePreviewStore(state => state.activePreview?.dismissOnRelease === true);
@@ -88,26 +251,24 @@ const Home = ({navigation}: Props) => {
   const floatingTabBarInset = useFloatingTabBarInset();
   const isFocused = useIsFocused();
   const flashListRef = React.useRef<any>(null);
-  const homeBlurRef = React.useRef<View | null>(null);
-  const BlurHost = BlurTargetView ?? View;
   const [statusBarScrimVisible, setStatusBarScrimVisible] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [capsulePrewarmed, setCapsulePrewarmed] = useState(false);
+  const [drawerSceneActive, setDrawerSceneActive] = useState(false);
   const [isAccountOpen, setIsAccountOpen] = useState(false);
   const [accountPopupMounted, setAccountPopupMounted] = useState(false);
-  // Keep Home controls/hero paused until the closing slide completes.
-  const [drawerSceneActive, setDrawerSceneActive] = useState(false);
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const [isAtTop, setIsAtTop] = useState(true);
-  const [heroVisible, setHeroVisible] = useState(true);
   const [showBackToTop, setShowBackToTop] = useState(false);
+  const homeBlurTargetRef = React.useRef<View>(null);
+  const [homeBlurTarget, setHomeBlurTarget] = useState<View | undefined>(undefined);
+  useEffect(() => {
+    if (!isTV && Platform.OS === 'android' && homeBlurTargetRef.current) {
+      setHomeBlurTarget(homeBlurTargetRef.current);
+    }
+  }, []);
   const showContinueWatching = useNavigationPreferencesStore(
     state => state.showContinueWatching,
-  );
-
-  // Memoize static values
-  const disableDrawer = useMemo(
-    () => mainStorage.getBool('disableDrawer') || false,
-    [],
   );
 
   const provider = useBrowsingProvider();
@@ -127,6 +288,27 @@ const Home = ({navigation}: Props) => {
       pendingProvider.current = null;
       useContentStore.getState().setProvider(selected);
     }
+  }, []);
+
+  useEffect(() => {
+    const cancelIcons = scheduleWhenIdle(
+      () => {
+        try {
+          require('../../lib/performance/startupWarmup').preloadProviderCapsuleAssets?.();
+        } catch {}
+      },
+      100,
+      false,
+    );
+    const cancelWarmMount = scheduleWhenIdle(
+      () => setCapsulePrewarmed(true),
+      260,
+      false,
+    );
+    return () => {
+      cancelIcons();
+      cancelWarmMount();
+    };
   }, []);
   const installedProviders = useVisibleInstalledProviders();
   const hasInstalledProviders = useContentStore(state => state.installedProviders.length > 0);
@@ -157,13 +339,38 @@ const Home = ({navigation}: Props) => {
     [],
   );
 
-  // Memoized scroll handler
+  const scrimVisibleRef = React.useRef(false);
+  const atTopRef = React.useRef(true);
+  const heroVisibleRef = React.useRef(true);
+  const showBackToTopRef = React.useRef(false);
+
+  // Threshold-guarded scroll handler: avoids React setState on every 16ms frame.
   const handleScroll = useCallback((event: any) => {
     const offsetY = event.nativeEvent?.contentOffset?.y ?? 0;
-    setStatusBarScrimVisible(offsetY > 12);
-    setIsAtTop(offsetY <= 0);
-    setHeroVisible(offsetY < 500);
-    setShowBackToTop(offsetY > 720);
+
+    const nextScrim = offsetY > 12;
+    if (nextScrim !== scrimVisibleRef.current) {
+      scrimVisibleRef.current = nextScrim;
+      setStatusBarScrimVisible(nextScrim);
+    }
+
+    const nextAtTop = offsetY <= 0;
+    if (nextAtTop !== atTopRef.current) {
+      atTopRef.current = nextAtTop;
+      setIsAtTop(nextAtTop);
+    }
+
+    const nextHeroVisible = offsetY < 500;
+    if (nextHeroVisible !== heroVisibleRef.current) {
+      heroVisibleRef.current = nextHeroVisible;
+      useOverlayStore.getState().setHeroInViewport(nextHeroVisible);
+    }
+
+    const nextBackToTop = offsetY > 720;
+    if (nextBackToTop !== showBackToTopRef.current) {
+      showBackToTopRef.current = nextBackToTop;
+      setShowBackToTop(nextBackToTop);
+    }
   }, []);
 
   const handleBackToTop = useCallback(() => {
@@ -224,24 +431,14 @@ const Home = ({navigation}: Props) => {
     () =>
       isLoading
         ? skeletonCatalog.map((item, index) => ({
-            key: JSON.stringify([
-              provider.source?.author,
-              provider.value,
-              item.filter,
-              index,
-            ]),
+            key: `${provider.source?.author ?? ''}:${provider.value}:${item.filter}:${index}`,
             isLoading: true,
             title: item.title,
             filter: item.filter,
             posts: EMPTY_POSTS,
           }))
         : homeData.map((item, index) => ({
-            key: JSON.stringify([
-              provider.source?.author,
-              provider.value,
-              item.filter,
-              index,
-            ]),
+            key: `${provider.source?.author ?? ''}:${provider.value}:${item.filter}:${index}`,
             isLoading: !!item.isLoading,
             title: item.title,
             filter: item.filter,
@@ -310,7 +507,9 @@ const Home = ({navigation}: Props) => {
     setDrawerSceneActive(true);
     setIsDrawerOpen(true);
   }, []);
-  const closeDrawer = useCallback(() => setIsDrawerOpen(false), []);
+  const closeDrawer = useCallback(() => {
+    setIsDrawerOpen(false);
+  }, []);
   const openAccountPopup = useCallback(() => {
     setIsDrawerOpen(false);
     setAccountPopupMounted(true);
@@ -363,6 +562,73 @@ const Home = ({navigation}: Props) => {
     );
   }, [error, isLoading, homeData.length]);
 
+  const drawDistanceScale = useAdaptivePerformanceStore(
+    state => state.policy.drawDistanceScale,
+  );
+  const handleScrollBeginDrag = useCallback(
+    () => beginUIInteraction('home-scroll'),
+    [],
+  );
+  const handleScrollEndDrag = useCallback(
+    () => endUIInteraction('home-scroll'),
+    [],
+  );
+  const handleMomentumScrollBegin = useCallback(
+    () => beginUIInteraction('home-momentum'),
+    [],
+  );
+  const handleMomentumScrollEnd = useCallback(
+    () => endUIInteraction('home-momentum'),
+    [],
+  );
+  const listContentContainerStyle = useMemo(
+    () => ({paddingBottom: isTV ? 120 : 32 + floatingTabBarInset}),
+    [floatingTabBarInset],
+  );
+  const listFooterElement = useMemo(
+    () => (
+      <View className="pb-8">
+        {errorComponent}
+        <View className="h-8" />
+      </View>
+    ),
+    [errorComponent],
+  );
+  const listHeaderElement = useMemo(
+    () => (
+      <HomeListHeader
+        drawerSceneActive={drawerSceneActive}
+        isAccountOpen={isAccountOpen}
+        holdPreviewActive={holdPreviewActive}
+        openDrawer={openDrawer}
+        openAccountPopup={openAccountPopup}
+        rows={rows}
+        isDark={isDark}
+        glass={glass}
+        primary={colors.primary}
+        onSecondaryContainer={colors.onSecondaryContainer}
+        onSurfaceVariant={colors.onSurfaceVariant}
+        onJumpToCatalog={handleJumpToCatalog}
+        showContinueWatching={showContinueWatching}
+      />
+    ),
+    [
+      drawerSceneActive,
+      isAccountOpen,
+      holdPreviewActive,
+      openDrawer,
+      openAccountPopup,
+      rows,
+      isDark,
+      glass,
+      colors.primary,
+      colors.onSecondaryContainer,
+      colors.onSurfaceVariant,
+      handleJumpToCatalog,
+      showContinueWatching,
+    ],
+  );
+
   // Early return for no providers
   if (
     !installedProviders ||
@@ -383,153 +649,75 @@ const Home = ({navigation}: Props) => {
 
   return (
     <QueryErrorBoundary>
-      <GestureHandlerRootView style={{flex: 1}}>
-        <StatusBarScrim visible={statusBarScrimVisible} />
-        <View className="flex-1 bg-transparent">
-          <BlurHost ref={homeBlurRef} style={{flex: 1}}>
-            <StatusBar style={isDark || (isFocused && !statusBarScrimVisible) ? 'light' : 'dark'} />
+      <View style={{flex: 1, backgroundColor: colors.background}}>
+        <HomeBlurTargetView
+          ref={homeBlurTargetRef}
+          style={{flex: 1, backgroundColor: 'transparent'}}>
+          <AmbientBackdrop paused={!isFocused || drawerSceneActive || isAccountOpen} />
+          <StatusBarScrim visible={statusBarScrimVisible} />
+          <StatusBar style={isDark || (isFocused && !statusBarScrimVisible) ? 'light' : 'dark'} />
 
-            <FlashList
-              ref={flashListRef}
-              scrollEnabled={!holdPreviewActive}
-              data={staged.rows}
-              onViewableItemsChanged={staged.onViewableItemsChanged}
-              renderItem={renderRow}
-              keyExtractor={homeRowKey}
-              getItemType={homeRowType}
-              drawDistance={HOME_DRAW_DISTANCE}
-              maxItemsInRecyclePool={isTV ? undefined : 4}
-              onScrollBeginDrag={() => beginUIInteraction('home-scroll')}
-              onScrollEndDrag={() => endUIInteraction('home-scroll')}
-              onMomentumScrollBegin={() => beginUIInteraction('home-momentum')}
-              onMomentumScrollEnd={() => endUIInteraction('home-momentum')}
-              onScroll={handleScroll}
-              scrollEventThrottle={16}
-              showsVerticalScrollIndicator={false}
-              style={{backgroundColor: 'transparent'}}
-              contentContainerStyle={{paddingBottom: isTV ? 120 : 32 + floatingTabBarInset}}
-              refreshControl={
-                <RefreshControl
-                  colors={[colors.primary]}
-                  tintColor={colors.primary}
-                  progressBackgroundColor={colors.surfaceContainer}
-                  refreshing={manualRefreshing}
-                  onRefresh={handleRefresh}
-                  enabled={isAtTop || manualRefreshing}
-                />
-              }
-              ListHeaderComponent={
-                <>
-                  <HeroOptimized
-                    isDrawerOpen={drawerSceneActive}
-                    isAccountOpen={isAccountOpen}
-                    isVisible={heroVisible}
-                    onOpenDrawer={openDrawer}
-                    onOpenAccount={openAccountPopup}
-                  />
-                  {!isTV && rows.length > 1 ? (
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={{
-                        gap: 8,
-                        paddingHorizontal: 20,
-                        paddingTop: 14,
-                        paddingBottom: 2,
-                      }}>
-                      {rows.map((row, idx) => (
-                          <TouchableOpacity
-                            key={row.key}
-                            activeOpacity={0.74}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Jump to ${row.title}`}
-                            onPress={() => handleJumpToCatalog(idx, row)}
-                            style={{
-                              alignItems: 'center',
-                              backgroundColor:
-                                idx === 0
-                                  ? colors.primaryContainer
-                                  : glass.pillFill,
-                              borderColor:
-                                idx === 0
-                                  ? colors.outlineVariant
-                                  : glass.border,
-                              borderRadius: 999,
-                              borderWidth: 1,
-                              flexDirection: 'row',
-                              gap: 6,
-                              paddingHorizontal: 14,
-                              paddingVertical: 7,
-                            }}>
-                            {idx === 0 ? (
-                              <View
-                                style={{
-                                  backgroundColor: colors.primary,
-                                  borderRadius: 3,
-                                  height: 6,
-                                  width: 6,
-                                }}
-                              />
-                            ) : null}
-                            <AppText
-                              role="labelMediumEmphasized"
-                              numberOfLines={1}
-                              style={{
-                                color:
-                                  idx === 0
-                                    ? colors.onPrimaryContainer
-                                    : colors.onSurface,
-                              }}>
-                              {row.title}
-                            </AppText>
-                          </TouchableOpacity>
-                      ))}
-                    </ScrollView>
-                  ) : null}
-                  {showContinueWatching && <ContinueWatching />}
-                </>
-              }
-              ListFooterComponent={
-                <View className="pb-8">
-                  {errorComponent}
-                  <View className="h-8" />
-                </View>
-              }
-            />
-          </BlurHost>
-
-          <BackToTopButton
-            visible={showBackToTop && !isDrawerOpen && !isAccountOpen}
-            bottomInset={floatingTabBarInset}
-            onPress={handleBackToTop}
+          <FlashList
+            ref={flashListRef}
+            scrollEnabled={!holdPreviewActive}
+            data={staged.rows}
+            onViewableItemsChanged={staged.onViewableItemsChanged}
+            renderItem={renderRow}
+            keyExtractor={homeRowKey}
+            getItemType={homeRowType}
+            drawDistance={Math.round(HOME_DRAW_DISTANCE * drawDistanceScale)}
+            maxItemsInRecyclePool={isTV ? undefined : 4}
+            onScrollBeginDrag={handleScrollBeginDrag}
+            onScrollEndDrag={handleScrollEndDrag}
+            onMomentumScrollBegin={handleMomentumScrollBegin}
+            onMomentumScrollEnd={handleMomentumScrollEnd}
+            onScroll={handleScroll}
+            scrollEventThrottle={16}
+            showsVerticalScrollIndicator={false}
+            style={{backgroundColor: 'transparent'}}
+            contentContainerStyle={listContentContainerStyle}
+            refreshControl={
+              <RefreshControl
+                colors={[colors.primary]}
+                tintColor={colors.primary}
+                progressBackgroundColor={colors.surfaceContainer}
+                refreshing={manualRefreshing}
+                onRefresh={handleRefresh}
+                enabled={isAtTop || manualRefreshing}
+              />
+            }
+            ListHeaderComponent={listHeaderElement}
+            ListFooterComponent={listFooterElement}
           />
+        </HomeBlurTargetView>
 
-          {!disableDrawer && (
-            <ProviderSourcesPopup
-              visible={isDrawerOpen}
-              blurTarget={homeBlurRef}
-              onClose={closeDrawer}
-              onSelectProvider={selectProvider}
-              onTransitionStart={startDrawerTransition}
-              onTransitionEnd={finishDrawerTransition}
-            />
-          )}
+        <BackToTopButton
+          visible={showBackToTop && !isDrawerOpen && !isAccountOpen}
+          bottomInset={floatingTabBarInset}
+          blurTarget={homeBlurTarget}
+          onPress={handleBackToTop}
+        />
 
-          {accountPopupMounted &&
-            (() => {
-              const AccountPopup = require('../../components/AccountPopup').default;
-              return (
-                <AccountPopup
-                  visible={isAccountOpen}
-                  blurTarget={homeBlurRef}
-                  onClose={closeAccountPopup}
-                  onOpenSources={openDrawer}
-                  onNavigate={navigateFromAccountPopup}
-                />
-              );
-            })()}
-        </View>
-      </GestureHandlerRootView>
+        <ProviderSourcesPopup
+          visible={isDrawerOpen}
+          prewarmed={capsulePrewarmed}
+          blurTarget={homeBlurTarget}
+          onClose={closeDrawer}
+          onSelectProvider={selectProvider}
+          onTransitionStart={startDrawerTransition}
+          onTransitionEnd={finishDrawerTransition}
+        />
+
+        {accountPopupMounted
+          ? React.createElement(getAccountPopupComponent()!, {
+              visible: isAccountOpen,
+              blurTarget: homeBlurTarget,
+              onClose: closeAccountPopup,
+              onOpenSources: openDrawer,
+              onNavigate: navigateFromAccountPopup,
+            })
+          : null}
+      </View>
     </QueryErrorBoundary>
   );
 };

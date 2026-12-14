@@ -6,9 +6,9 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   BackHandler,
-  Dimensions,
   FlatList,
   findNodeHandle,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import ReactNativeHapticFeedback, {
@@ -18,6 +18,7 @@ import type {DownloadsStackParamList} from '../../App';
 import MediaPosterCard from '../../components/MediaPosterCard';
 import AppText from '../../components/ui/Text';
 import {TVFocusable, TVFocusGuide} from '../../components/tv';
+import {getViewportUiScale} from '../../lib/layout/responsive';
 import {isTV} from '../../lib/tv';
 import {useTVFocusBorderColor} from '../../lib/tv/useTVFocusBorderColor';
 import useTVNavigationStore from '../../lib/zustand/tvNavigationStore';
@@ -44,12 +45,13 @@ import DownloadsEmptyState from './components/DownloadsEmptyState';
 import DownloadsSelectionBottomBar from './components/DownloadsSelectionBottomBar';
 import DownloadsSelectionHeader from './components/DownloadsSelectionHeader';
 import {useFloatingTabBarInset} from '../../components/navigation/FloatingTabBarInsetContext';
+import BackToTopButton, {useBackToTopControl} from '../../components/BackToTopButton';
 import {deleteDownloadedMediaGroups} from './utils/deleteDownloadGroups';
 
 const Downloads = () => {
   const insets = useSafeAreaInsets();
   const colors = useM3Colors();
-  const {isDark, glass} = getThemeFromColors(colors);
+  const {isDark} = getThemeFromColors(colors);
   const floatingTabBarInset = useFloatingTabBarInset();
   const focusBorderColor = useTVFocusBorderColor();
   const navigation =
@@ -68,7 +70,10 @@ const Downloads = () => {
         .map(localLibraryItem),
     [localTitles],
   );
-  const allCardIds = [...groups.map(group => group.id), ...localItems.map(item => item.link)];
+  const allCardIds = useMemo(
+    () => [...groups.map(group => group.id), ...localItems.map(item => item.link)],
+    [groups, localItems],
+  );
   // Without downloads, the first local card takes the first card's focus role.
   const hasCards = groups.length > 0 || localItems.length > 0;
   const [selectedGroupIds, setSelectedGroupIds] = useState<Set<string>>(
@@ -87,13 +92,16 @@ const Downloads = () => {
   const [exploreButtonNode, setExploreButtonNode] = useState<number | null>(null);
 
   const isSelectionMode = isSelectionModeActive || selectedGroupIds.size > 0;
+  const downloadsListRef = useRef<FlatList<DownloadedMediaGroup>>(null);
+  const {showBackToTop, handleBackToTopScroll} = useBackToTopControl();
 
-  const screenWidth = Dimensions.get('window').width;
-  const containerPadding = 12;
-  const itemSpacing = 10;
+  const {width: screenWidth, height: screenHeight} = useWindowDimensions();
+  const uiScale = isTV ? 1 : getViewportUiScale(screenWidth, screenHeight);
+  const containerPadding = Math.round(12 * uiScale);
+  const itemSpacing = Math.round(10 * uiScale);
   const railWidth = isTV ? 96 : 0;
   const availableWidth = screenWidth - railWidth - containerPadding * 2;
-  const targetItemWidth = isTV ? 160 : 100;
+  const targetItemWidth = isTV ? 160 : Math.round(106 * uiScale);
   const columns = Math.max(
     2,
     Math.floor((availableWidth + itemSpacing) / (targetItemWidth + itemSpacing)),
@@ -193,7 +201,7 @@ const Downloads = () => {
     }
   };
 
-  const handleCardPress = (groupId: string) => {
+  const handleCardPress = useCallback((groupId: string) => {
     if (isSelectionMode) {
       triggerHaptic(HapticFeedbackTypes.effectTick);
       setSelectedGroupIds(prev => {
@@ -208,9 +216,9 @@ const Downloads = () => {
     } else {
       navigation.navigate('DownloadedDetails', {groupId});
     }
-  };
+  }, [isSelectionMode, navigation]);
 
-  const handleCardLongPress = (groupId: string) => {
+  const handleCardLongPress = useCallback((groupId: string) => {
     triggerHaptic(HapticFeedbackTypes.impactMedium);
     setIsSelectionModeActive(true);
     setSelectedGroupIds(prev => {
@@ -222,7 +230,7 @@ const Downloads = () => {
       }
       return next;
     });
-  };
+  }, []);
 
   const handleExitSelection = () => {
     triggerHaptic(HapticFeedbackTypes.effectClick);
@@ -241,14 +249,14 @@ const Downloads = () => {
     return () => backSub.remove();
   }, [isSelectionMode]);
 
-  const handleToggleSelectAll = () => {
+  const handleToggleSelectAll = useCallback(() => {
     triggerHaptic(HapticFeedbackTypes.effectClick);
     if (selectedGroupIds.size === allCardIds.length) {
       setSelectedGroupIds(new Set());
     } else {
       setSelectedGroupIds(new Set(allCardIds));
     }
-  };
+  }, [allCardIds, selectedGroupIds.size]);
 
   const handleInvertSelection = () => {
     triggerHaptic(HapticFeedbackTypes.effectClick);
@@ -317,6 +325,76 @@ const Downloads = () => {
   const isAllSelected =
     hasCards && selectedGroupIds.size === allCardIds.length;
 
+  const keyExtractor = useCallback((item: DownloadedMediaGroup) => item.id, []);
+  const handleListScroll = useCallback(
+    (event: {nativeEvent: {contentOffset: {y: number}}}) =>
+      handleBackToTopScroll(event.nativeEvent.contentOffset.y),
+    [handleBackToTopScroll],
+  );
+  const columnWrapperStyle = useMemo(
+    () => ({gap: itemSpacing, justifyContent: 'flex-start' as const}),
+    [itemSpacing],
+  );
+  const listContentContainerStyle = useMemo(
+    () => ({
+      paddingHorizontal: containerPadding,
+      paddingTop: isSelectionMode ? 14 : 0,
+      paddingBottom: (isSelectionMode ? 120 : 80) + floatingTabBarInset,
+    }),
+    [containerPadding, floatingTabBarInset, isSelectionMode],
+  );
+  const renderDownloadedItem = useCallback(
+    ({item, index}: {item: DownloadedMediaGroup; index: number}) => {
+      const isTopRow = index < columns;
+      const isLastItem = index === groups.length - 1;
+      const isRightmostInRow = (index + 1) % columns === 0;
+
+      return (
+        <MediaPosterCard
+          ref={index === 0 ? firstCardRef : undefined}
+          onLayout={index === 0 ? updateFirstCardNode : undefined}
+          title={item.title}
+          poster={item.poster}
+          width={cardWidth}
+          selected={selectedGroupIds.has(item.id)}
+          selectionMode={isSelectionMode}
+          subtitle={`${item.items.length} ${
+            item.items.length === 1 ? 'Download' : 'Downloads'
+          }`}
+          hasTVPreferredFocus={isTV && screenFocused && !isSelectionMode && index === 0}
+          nextFocusUp={
+            isTopRow ? (selectButtonNode ?? undefined) : undefined
+          }
+          nextFocusRight={
+            isLastItem || (isTopRow && isRightmostInRow)
+              ? (selectButtonNode ?? undefined)
+              : undefined
+          }
+          onFocus={() => {
+            if (index === 0 && firstCardNode) {
+              useTVNavigationStore.getState().setActiveScreenFocusHandle(firstCardNode);
+            }
+          }}
+          onPress={() => handleCardPress(item.id)}
+          onLongPress={() => handleCardLongPress(item.id)}
+        />
+      );
+    },
+    [
+      cardWidth,
+      columns,
+      firstCardNode,
+      groups.length,
+      handleCardLongPress,
+      handleCardPress,
+      isSelectionMode,
+      screenFocused,
+      selectButtonNode,
+      selectedGroupIds,
+      updateFirstCardNode,
+    ],
+  );
+
   return (
     <TVFocusGuide
       key={isTV ? (screenFocused ? 'downloads-active' : 'downloads-inactive') : undefined}
@@ -339,16 +417,16 @@ const Downloads = () => {
       ) : null}
 
       <FlatList
+        ref={downloadsListRef}
         data={groups}
         key={`downloads-cols-${columns}`}
         numColumns={columns}
-        keyExtractor={item => item.id}
-        columnWrapperStyle={{gap: itemSpacing, justifyContent: 'flex-start'}}
-        contentContainerStyle={{
-          paddingHorizontal: containerPadding,
-          paddingTop: isSelectionMode ? 14 : 0,
-          paddingBottom: (isSelectionMode ? 120 : 80) + floatingTabBarInset,
-        }}
+        keyExtractor={keyExtractor}
+        onScroll={handleListScroll}
+        scrollEventThrottle={16}
+        removeClippedSubviews={!isTV}
+        columnWrapperStyle={columnWrapperStyle}
+        contentContainerStyle={listContentContainerStyle}
         ListHeaderComponent={
           !isSelectionMode ? (
             <View>
@@ -387,7 +465,7 @@ const Downloads = () => {
                     style={{
                       alignItems: 'center',
                       backgroundColor: colors.surfaceContainerHigh,
-                      borderColor: glass.border,
+                      borderColor: colors.outlineVariant,
                       borderRadius: 18,
                       borderWidth: 1,
                       flexDirection: 'row',
@@ -426,42 +504,7 @@ const Downloads = () => {
             </View>
           ) : null
         }
-        renderItem={({item, index}) => {
-          const isTopRow = index < columns;
-          const isLastItem = index === groups.length - 1;
-          const isRightmostInRow = (index + 1) % columns === 0;
-
-          return (
-            <MediaPosterCard
-              ref={index === 0 ? firstCardRef : undefined}
-              onLayout={index === 0 ? updateFirstCardNode : undefined}
-              title={item.title}
-              poster={item.poster}
-              width={cardWidth}
-              selected={selectedGroupIds.has(item.id)}
-              selectionMode={isSelectionMode}
-              subtitle={`${item.items.length} ${
-                item.items.length === 1 ? 'Download' : 'Downloads'
-              }`}
-              hasTVPreferredFocus={isTV && screenFocused && !isSelectionMode && index === 0}
-              nextFocusUp={
-                isTopRow ? (selectButtonNode ?? undefined) : undefined
-              }
-              nextFocusRight={
-                isLastItem || (isTopRow && isRightmostInRow)
-                  ? (selectButtonNode ?? undefined)
-                  : undefined
-              }
-              onFocus={() => {
-                if (index === 0 && firstCardNode) {
-                  useTVNavigationStore.getState().setActiveScreenFocusHandle(firstCardNode);
-                }
-              }}
-              onPress={() => handleCardPress(item.id)}
-              onLongPress={() => handleCardLongPress(item.id)}
-            />
-          );
-        }}
+        renderItem={renderDownloadedItem}
         ListFooterComponent={
           localItems.length > 0 ? (
             <FlatList
@@ -469,6 +512,7 @@ const Downloads = () => {
               key={`local-cols-${columns}`}
               numColumns={columns}
               scrollEnabled={false}
+              removeClippedSubviews={!isTV}
               keyExtractor={item => item.link}
               columnWrapperStyle={{
                 gap: itemSpacing,
@@ -534,6 +578,14 @@ const Downloads = () => {
           onDeletePress={handleDeletePress}
         />
       ) : null}
+      <BackToTopButton
+        visible={showBackToTop && !isSelectionMode && (groups.length > 0 || localItems.length > 0)}
+        bottomInset={floatingTabBarInset}
+        onPress={() => {
+          downloadsListRef.current?.scrollToOffset({offset: 0, animated: true});
+          handleBackToTopScroll(0);
+        }}
+      />
     </TVFocusGuide>
   );
 };

@@ -25,7 +25,7 @@ const useNavigationPreferencesStore = create<NavigationPreferencesState>(
     glassTabBar:
       typeof settingsStorage?.isGlassTabBarEnabled === 'function'
         ? settingsStorage.isGlassTabBarEnabled()
-        : true,
+        : false,
     setGlassTabBar: enabled => {
       if (typeof settingsStorage?.setGlassTabBarEnabled === 'function') {
         settingsStorage.setGlassTabBarEnabled(enabled);

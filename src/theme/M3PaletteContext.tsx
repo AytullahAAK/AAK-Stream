@@ -24,28 +24,28 @@ export interface AAKThemeContextValue {
 }
 
 export const fallbackPalette: MaterialColors = {
-  primary: '#FFB4A8',
-  onPrimary: '#561F17',
-  primaryContainer: '#73342A',
-  onPrimaryContainer: '#FFDAD4',
-  inversePrimary: '#914B40',
-  secondary: '#E7BDB6',
-  onSecondary: '#442925',
-  secondaryContainer: '#5D3F3A',
-  onSecondaryContainer: '#FFDAD4',
-  tertiary: '#DEC48C',
-  onTertiary: '#3D2F05',
-  tertiaryContainer: '#554519',
-  onTertiaryContainer: '#FBDFA6',
+  primary: '#E3E3E6',
+  onPrimary: '#1A1C1E',
+  primaryContainer: '#2E323B',
+  onPrimaryContainer: '#E3E3E6',
+  inversePrimary: '#44474E',
+  secondary: '#C4C7C5',
+  onSecondary: '#1F2127',
+  secondaryContainer: '#2B2F37',
+  onSecondaryContainer: '#E3E3E6',
+  tertiary: '#B8BDC7',
+  onTertiary: '#1F2127',
+  tertiaryContainer: '#262930',
+  onTertiaryContainer: '#E3E3E6',
   background: AAK_DARK_SURFACES.canvas,
   onBackground: AAK_DARK_SURFACES.inkPrimary,
   surface: AAK_DARK_SURFACES.base,
   onSurface: AAK_DARK_SURFACES.inkPrimary,
   surfaceVariant: AAK_DARK_SURFACES.variant,
   onSurfaceVariant: AAK_DARK_SURFACES.inkSecondary,
-  surfaceTint: '#FFB4A8',
-  inverseSurface: '#F1DEDA',
-  inverseOnSurface: '#382E2C',
+  surfaceTint: '#E3E3E6',
+  inverseSurface: '#E3E3E6',
+  inverseOnSurface: '#1A1C1E',
   error: '#FFB4AB',
   onError: '#690005',
   errorContainer: '#93000A',
@@ -60,18 +60,18 @@ export const fallbackPalette: MaterialColors = {
   surfaceContainerHighest: AAK_DARK_SURFACES.highest,
   surfaceContainerLow: AAK_DARK_SURFACES.low,
   surfaceContainerLowest: AAK_DARK_SURFACES.lowest,
-  primaryFixed: '#FFDAD4',
-  primaryFixedDim: '#FFB4A8',
-  onPrimaryFixed: '#3A0905',
-  onPrimaryFixedVariant: '#73342A',
-  secondaryFixed: '#FFDAD4',
-  secondaryFixedDim: '#E7BDB6',
-  onSecondaryFixed: '#2C1511',
-  onSecondaryFixedVariant: '#5D3F3A',
-  tertiaryFixed: '#FBDFA6',
-  tertiaryFixedDim: '#DEC48C',
-  onTertiaryFixed: '#251A00',
-  onTertiaryFixedVariant: '#554519',
+  primaryFixed: '#E3E3E6',
+  primaryFixedDim: '#C4C7C5',
+  onPrimaryFixed: '#1A1C1E',
+  onPrimaryFixedVariant: '#44474E',
+  secondaryFixed: '#E3E3E6',
+  secondaryFixedDim: '#C4C7C5',
+  onSecondaryFixed: '#1A1C1E',
+  onSecondaryFixedVariant: '#44474E',
+  tertiaryFixed: '#E3E3E6',
+  tertiaryFixedDim: '#C4C7C5',
+  onTertiaryFixed: '#1A1C1E',
+  onTertiaryFixedVariant: '#44474E',
 };
 
 const defaultAAKTheme: AAKThemeContextValue = {
@@ -92,10 +92,10 @@ export const useM3Colors = (): MaterialColors => useContext(M3PaletteContext);
 export const useM3HostTheme = (): M3HostTheme => useContext(M3HostThemeContext);
 export const useAAKTheme = (): AAKThemeContextValue => {
   const ctx = useContext(AAKThemeContext);
+  const hostTheme = useContext(M3HostThemeContext);
   if (ctx?.surfaces && ctx?.glass) {
     return ctx;
   }
-  const hostTheme = useContext(M3HostThemeContext);
   const scheme: AAKColorScheme = hostTheme?.colorScheme === 'light' ? 'light' : 'dark';
   const tokens = getAAKThemeTokens(scheme);
   return {

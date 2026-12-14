@@ -1,7 +1,9 @@
 import React, {useState} from 'react';
 import {
+  Clipboard,
   Platform,
   StyleSheet,
+  Text as SystemText,
   TextInput,
   ToastAndroid,
   View,
@@ -29,6 +31,9 @@ import {useActivationStore} from '../../lib/activation/deviceActivation';
 
 type Props = NativeStackScreenProps<SettingsStackParamList, 'AccountProfile'>;
 
+const SANS_FONT = Platform.select({android: 'sans-serif', ios: 'System'});
+const MONO_FONT = Platform.select({android: 'monospace', ios: 'Courier'});
+
 export default function AccountProfileScreen({navigation}: Props) {
   const colors = useM3Colors();
   const {isDark} = useAAKTheme();
@@ -36,7 +41,7 @@ export default function AccountProfileScreen({navigation}: Props) {
 
   const profile = useAccountStore(state => state.profile);
   const membership = useAccountStore(state => state.membership);
-  const updateDemoProfile = useAccountStore(state => state.updateDemoProfile);
+  const updateProfile = useAccountStore(state => state.updateProfile);
   const signOutToGuest = useAccountStore(state => state.signOutToGuest);
   const activated = useActivationStore(state => state.activated);
   const shortDeviceId = useActivationStore(state => state.shortDeviceId);
@@ -44,19 +49,35 @@ export default function AccountProfileScreen({navigation}: Props) {
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(profile.displayName);
   const [draftUsername, setDraftUsername] = useState(profile.username);
+  const [draftEmail, setDraftEmail] = useState(profile.email);
+  const [editError, setEditError] = useState<string | null>(null);
 
   const isGuest = profile.authMode === 'guest';
   const preset = getAvatarPreset(profile.avatarPresetId);
   const initialLetter = (profile.displayName.trim()[0] || 'A').toUpperCase();
 
-  const handleSaveProfile = async () => {
-    await updateDemoProfile({
-      displayName: draftName,
-      username: draftUsername,
-    });
-    setEditing(false);
+  const handleCopyAccountId = () => {
+    if (!profile.accountId) return;
+    Clipboard.setString(profile.accountId);
     if (Platform.OS === 'android') {
-      ToastAndroid.show('Local preview profile updated', ToastAndroid.SHORT);
+      ToastAndroid.show(`Account ID copied: ${profile.accountId}`, ToastAndroid.SHORT);
+    }
+  };
+
+  const handleSaveProfile = async () => {
+    setEditError(null);
+    try {
+      await updateProfile({
+        displayName: draftName,
+        username: draftUsername,
+        email: draftEmail,
+      });
+      setEditing(false);
+      if (Platform.OS === 'android') {
+        ToastAndroid.show('Profile updated securely', ToastAndroid.SHORT);
+      }
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Unable to update profile');
     }
   };
 
@@ -64,7 +85,13 @@ export default function AccountProfileScreen({navigation}: Props) {
     <AccountScreenLayout
       title="Profile Dashboard"
       subtitle={isGuest ? 'Guest Local Session' : `@${profile.username}`}
-      badgeText={isGuest ? 'Guest' : 'Demo Preview'}>
+      badgeText={
+        isGuest
+          ? 'Guest'
+          : profile.isCloudBacked
+            ? 'Cloud Synced'
+            : 'Offline Account'
+      }>
       {/* Identity Card */}
       <AccountGlassCard>
         <View style={styles.topIdentity}>
@@ -99,9 +126,11 @@ export default function AccountProfileScreen({navigation}: Props) {
               style={{color: colors.onSurface}}>
               {profile.displayName}
             </AppText>
-            <AppText role="bodySmall" style={{color: colors.onSurfaceVariant}}>
-              {isGuest ? 'Offline Guest Access' : profile.email}
-            </AppText>
+            <SystemText style={[styles.sansSub, {color: colors.onSurfaceVariant}]}>
+              {isGuest
+                ? 'Guest Access · No persistent Account ID'
+                : profile.email || profile.joinedLabel}
+            </SystemText>
             <View style={styles.badgeRow}>
               <View
                 style={[
@@ -123,7 +152,7 @@ export default function AccountProfileScreen({navigation}: Props) {
                   style={{
                     color: membership.isEntitled ? '#1A1305' : colors.onSurface,
                   }}>
-                  {membership.isEntitled ? 'AAK Premium' : 'Free Membership'}
+                  {membership.isEntitled ? 'AAK Premium' : 'Free Tier'}
                 </AppText>
               </View>
             </View>
@@ -132,8 +161,10 @@ export default function AccountProfileScreen({navigation}: Props) {
           {!isGuest ? (
             <TVFocusable
               onPress={() => {
+                setEditError(null);
                 setDraftName(profile.displayName);
                 setDraftUsername(profile.username);
+                setDraftEmail(profile.email);
                 setEditing(v => !v);
               }}
               borderRadius={14}
@@ -156,6 +187,39 @@ export default function AccountProfileScreen({navigation}: Props) {
           ) : null}
         </View>
 
+        {!isGuest && profile.accountId ? (
+          <TVFocusable
+            onPress={handleCopyAccountId}
+            accessibilityLabel={`Copy Account ID ${profile.accountId}`}
+            borderRadius={14}
+            style={[
+              styles.accountIdBox,
+              {
+                backgroundColor: isDark
+                  ? 'rgba(10, 14, 22, 0.72)'
+                  : 'rgba(255, 252, 246, 0.80)',
+                borderColor: glass.border,
+              },
+            ]}>
+            <View style={{flex: 1, gap: 2}}>
+              <SystemText
+                style={[styles.sansMiniLabel, {color: colors.onSurfaceVariant}]}>
+                UNIQUE ACCOUNT ID · TAP TO COPY
+              </SystemText>
+              <SystemText
+                selectable={true}
+                style={[styles.monoId, {color: colors.onSurface}]}>
+                {profile.accountId}
+              </SystemText>
+            </View>
+            <MaterialCommunityIcons
+              name="content-copy"
+              size={18}
+              color={colors.onSurfaceVariant}
+            />
+          </TVFocusable>
+        ) : null}
+
         {isGuest ? (
           <TVFocusable
             onPress={() => navigation.navigate('AccountAuth', {initialTab: 'signin'})}
@@ -167,7 +231,7 @@ export default function AccountProfileScreen({navigation}: Props) {
               color={colors.onPrimary}
             />
             <AppText role="titleSmallEmphasized" style={{color: colors.onPrimary}}>
-              Sign In or Create Account
+              Sign In or Create Offline Account
             </AppText>
           </TVFocusable>
         ) : null}
@@ -175,7 +239,7 @@ export default function AccountProfileScreen({navigation}: Props) {
         {!isGuest && editing ? (
           <View style={[styles.editSection, {borderTopColor: glass.border}]}>
             <AppText role="labelMediumEmphasized" style={{color: colors.onSurface}}>
-              Profile Picture Style
+              Profile Avatar Style
             </AppText>
             <View style={styles.avatarGrid}>
               {ACCOUNT_AVATAR_PRESETS.map(item => {
@@ -183,7 +247,7 @@ export default function AccountProfileScreen({navigation}: Props) {
                 return (
                   <TVFocusable
                     key={item.id}
-                    onPress={() => updateDemoProfile({avatarPresetId: item.id})}
+                    onPress={() => updateProfile({avatarPresetId: item.id})}
                     borderRadius={16}
                     style={[
                       styles.avatarChoice,
@@ -204,9 +268,9 @@ export default function AccountProfileScreen({navigation}: Props) {
             </View>
 
             <View style={styles.fieldGroup}>
-              <AppText role="labelSmall" style={{color: colors.onSurfaceVariant}}>
+              <SystemText style={[styles.sansMiniLabel, {color: colors.onSurfaceVariant}]}>
                 Display Name
-              </AppText>
+              </SystemText>
               <TextInput
                 value={draftName}
                 onChangeText={setDraftName}
@@ -224,9 +288,9 @@ export default function AccountProfileScreen({navigation}: Props) {
             </View>
 
             <View style={styles.fieldGroup}>
-              <AppText role="labelSmall" style={{color: colors.onSurfaceVariant}}>
+              <SystemText style={[styles.sansMiniLabel, {color: colors.onSurfaceVariant}]}>
                 Username
-              </AppText>
+              </SystemText>
               <TextInput
                 value={draftUsername}
                 onChangeText={setDraftUsername}
@@ -244,37 +308,75 @@ export default function AccountProfileScreen({navigation}: Props) {
               />
             </View>
 
+            <View style={styles.fieldGroup}>
+              <SystemText style={[styles.sansMiniLabel, {color: colors.onSurfaceVariant}]}>
+                Email Address (optional)
+              </SystemText>
+              <TextInput
+                value={draftEmail}
+                onChangeText={setDraftEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                placeholder="name@example.com"
+                placeholderTextColor={colors.onSurfaceVariant}
+                style={[
+                  styles.input,
+                  {
+                    color: colors.onSurface,
+                    backgroundColor: glass.pillFill,
+                    borderColor: glass.borderStrong,
+                  },
+                ]}
+              />
+            </View>
+
+            {editError ? (
+              <SystemText style={styles.errorText}>{editError}</SystemText>
+            ) : null}
+
             <TVFocusable
               onPress={handleSaveProfile}
               borderRadius={14}
               style={[styles.primaryCta, {backgroundColor: colors.primary}]}>
               <AppText role="labelLargeEmphasized" style={{color: colors.onPrimary}}>
-                Save Demo Profile
+                Save Profile
               </AppText>
             </TVFocusable>
           </View>
         ) : null}
       </AccountGlassCard>
 
-      {/* Account Information */}
+      {/* Account Information (Distinct Identities Clearly Shown) */}
       <AccountGlassCard>
         <AppText role="titleSmallEmphasized" style={{color: colors.onSurface}}>
-          Account Information
+          Identity & Account Breakdown
         </AppText>
         <InfoLine
-          label="Session Mode"
+          label="Account Mode"
           value={
             profile.authMode === 'guest'
-              ? 'Guest (Offline)'
-              : profile.authMode === 'demo_google'
-                ? 'Google UI Preview (Local)'
-                : 'Email Demo Preview (Local)'
+              ? 'Guest Mode (No Account)'
+              : profile.authMode === 'offline_local'
+                ? 'Offline Local Account'
+                : 'Online Cloud Account'
           }
           colors={colors}
         />
         <InfoLine
-          label="Username"
-          value={`@${profile.username}`}
+          label="Account ID"
+          value={profile.accountId ?? 'Not created (Guest)'}
+          colors={colors}
+          mono={Boolean(profile.accountId)}
+        />
+        <InfoLine
+          label="Sync Boundary"
+          value={
+            profile.syncStatus === 'synced'
+              ? 'Cloud Synced'
+              : profile.syncStatus === 'local_only'
+                ? 'Local Device Only'
+                : 'Local App Data'
+          }
           colors={colors}
         />
         <InfoLine
@@ -282,13 +384,13 @@ export default function AccountProfileScreen({navigation}: Props) {
           value={
             membership.isEntitled
               ? 'AAK Premium Active'
-              : 'Free Tier · Premium Coming Soon'
+              : 'Free Tier · Backend Pending'
           }
           colors={colors}
         />
         <InfoLine
-          label="Hardware Activation"
-          value={activated ? `Verified (${shortDeviceId})` : 'Pending'}
+          label="Device Activation"
+          value={activated ? `Hardware Sealed (${shortDeviceId})` : 'Pending'}
           colors={colors}
         />
       </AccountGlassCard>
@@ -299,28 +401,28 @@ export default function AccountProfileScreen({navigation}: Props) {
           icon="crown-outline"
           iconColor={AAK_BRAND.accentGold}
           title="AAK Premium"
-          subtitle="Plans, comparison & billing status"
+          subtitle="Plans, bKash/Nagad readiness & billing status"
           colors={colors}
           onPress={() => navigation.navigate('AAKPremium')}
         />
         <NavRow
           icon="account-cog-outline"
           title="Manage Account"
-          subtitle="Identity, cloud readiness & session actions"
+          subtitle="Account ID, password, local delete & cloud readiness"
           colors={colors}
           onPress={() => navigation.navigate('AccountManage')}
         />
         <NavRow
           icon="cellphone-link"
           title="My Devices"
-          subtitle="Offline activated hardware & cloud slots"
+          subtitle="Hardware activation identity vs account slots"
           colors={colors}
           onPress={() => navigation.navigate('MyDevices')}
         />
         <NavRow
           icon="shield-lock-outline"
           title="Privacy & Security"
-          subtitle="Keystore protection & guest data separation"
+          subtitle="Keystore vault encryption & storage boundaries"
           colors={colors}
           onPress={() => navigation.navigate('PrivacySecurity')}
         />
@@ -328,8 +430,8 @@ export default function AccountProfileScreen({navigation}: Props) {
           <NavRow
             icon="logout"
             iconColor="#F87171"
-            title="Sign Out"
-            subtitle="Return to Guest Mode with local data intact"
+            title="Log Out"
+            subtitle="Return to Guest Mode · Keep saved account & history"
             colors={colors}
             onPress={async () => {
               await signOutToGuest();
@@ -346,19 +448,27 @@ function InfoLine({
   label,
   value,
   colors,
+  mono = false,
 }: {
   label: string;
   value: string;
   colors: any;
+  mono?: boolean;
 }) {
   return (
-    <View style={styles.infoLine}>
-      <AppText role="bodySmall" style={{color: colors.onSurfaceVariant}}>
+    <View style={styles.infoRow}>
+      <SystemText style={[styles.sansInfoLabel, {color: colors.onSurfaceVariant}]}>
         {label}
-      </AppText>
-      <AppText role="labelMediumEmphasized" style={{color: colors.onSurface}}>
+      </SystemText>
+      <SystemText
+        numberOfLines={1}
+        style={[
+          styles.sansInfoVal,
+          {color: colors.onSurface},
+          mono ? {fontFamily: MONO_FONT, fontSize: 12.5} : null,
+        ]}>
         {value}
-      </AppText>
+      </SystemText>
     </View>
   );
 }
@@ -382,16 +492,16 @@ function NavRow({
     <TVFocusable onPress={onPress} borderRadius={16} style={styles.navRow}>
       <MaterialCommunityIcons
         name={icon}
-        size={21}
+        size={22}
         color={iconColor ?? colors.onSurface}
       />
       <View style={{flex: 1}}>
         <AppText role="labelLargeEmphasized" style={{color: colors.onSurface}}>
           {title}
         </AppText>
-        <AppText role="labelSmall" style={{color: colors.onSurfaceVariant}}>
+        <SystemText style={[styles.sansSub, {color: colors.onSurfaceVariant}]}>
           {subtitle}
-        </AppText>
+        </SystemText>
       </View>
       <MaterialCommunityIcons
         name="chevron-right"
@@ -418,33 +528,53 @@ const styles = StyleSheet.create({
   },
   badgeRow: {
     flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     marginTop: 2,
   },
   miniPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
   },
   editPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
     borderRadius: 14,
     borderWidth: 1,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
   },
-  primaryCta: {
+  accountIdBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 13,
-    borderRadius: 16,
+    gap: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  sansSub: {
+    fontFamily: SANS_FONT,
+    fontSize: 12.5,
+    lineHeight: 17,
+  },
+  sansMiniLabel: {
+    fontFamily: SANS_FONT,
+    fontSize: 11,
+    fontWeight: '600',
+    letterSpacing: 0.4,
+  },
+  monoId: {
+    fontFamily: MONO_FONT,
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: 0.6,
   },
   editSection: {
     borderTopWidth: StyleSheet.hairlineWidth,
@@ -454,30 +584,56 @@ const styles = StyleSheet.create({
   avatarGrid: {
     flexDirection: 'row',
     gap: 10,
+    flexWrap: 'wrap',
   },
   avatarChoice: {
-    width: 44,
-    height: 44,
-    borderRadius: 16,
+    width: 40,
+    height: 40,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
   fieldGroup: {
-    gap: 4,
+    gap: 5,
   },
   input: {
+    fontFamily: SANS_FONT,
     borderRadius: 12,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontSize: 14,
+    fontSize: 14.5,
   },
-  infoLine: {
+  errorText: {
+    fontFamily: SANS_FONT,
+    fontSize: 12.5,
+    color: '#F87171',
+  },
+  primaryCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 13,
+    borderRadius: 16,
+  },
+  infoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 3,
     gap: 12,
+    paddingVertical: 3,
+  },
+  sansInfoLabel: {
+    fontFamily: SANS_FONT,
+    fontSize: 13,
+  },
+  sansInfoVal: {
+    fontFamily: SANS_FONT,
+    fontSize: 13,
+    fontWeight: '600',
+    flexShrink: 1,
+    textAlign: 'right',
   },
   navRow: {
     flexDirection: 'row',

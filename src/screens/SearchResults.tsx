@@ -1,4 +1,4 @@
-import {Pressable, ScrollView, View, TextInput, StyleSheet} from 'react-native';
+import {FlatList, Pressable, View, TextInput, StyleSheet} from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import Slider from '../components/Slider';
 import useTitlePreviewStore from '../lib/zustand/titlePreviewStore';
@@ -16,10 +16,10 @@ import Button from '../components/ui/Button';
 import {TVFocusGuide, TVFocusable} from '../components/tv';
 import {isTV} from '../lib/tv';
 import {useM3Colors} from '../theme/M3PaletteContext';
-import {getThemeFromColors} from '../theme/tokens';
 import {runProviderSearches} from '../lib/search/runProviderSearches';
 import type {ProviderExtension} from '../lib/storage/extensionStorage';
 import {useFloatingTabBarInset} from '../components/navigation/FloatingTabBarInsetContext';
+import BackToTopButton, {useBackToTopControl} from '../components/BackToTopButton';
 
 type Props = NativeStackScreenProps<SearchStackParamList, 'SearchResults'>;
 
@@ -41,11 +41,19 @@ const activeFirst = (providers: ProviderExtension[]) => {
   ];
 };
 
+type SearchListRow =
+  | {kind: 'slider'; item: Pick<SearchPageData, 'name' | 'value'>; posts: any[]; isEmptyResult: boolean}
+  | {kind: 'emptyToggle'}
+  | {kind: 'emptyNotice'};
+
+const EMPTY_SEARCH_POSTS: any[] = [];
+
 const SearchResults = ({route, navigation}: Props): React.ReactElement => {
   const holdPreviewActive = useTitlePreviewStore(state => state.activePreview?.dismissOnRelease === true);
   const colors = useM3Colors();
-  const {glass} = getThemeFromColors(colors);
   const floatingTabBarInset = useFloatingTabBarInset();
+  const listRef = useRef<FlatList<SearchListRow>>(null);
+  const {showBackToTop, handleBackToTopScroll} = useBackToTopControl();
   const storeProviders = useVisibleInstalledProviders();
   // Reordering providers in the drawer makes a new array with the same
   // providers. Only a real install or removal should restart the searches.
@@ -192,56 +200,183 @@ const SearchResults = ({route, navigation}: Props): React.ReactElement => {
     };
   }, [route.params.filter, installedProviders]);
 
-  const renderSlider = useCallback(
-    (
-      item: Pick<SearchPageData, 'name' | 'value'>,
-      index: number,
-      isEmptyResult: boolean = false,
-    ) => {
-      const loadingState = loading.find(i => i.value === item.value);
-      const posts = isEmptyResult
-        ? emptyResults.find(i => i.providerValue === item.value)?.Posts || []
-        : searchData.find(i => i.providerValue === item.value)?.Posts || [];
-
-      return (
-        <Slider
-          isLoading={loadingState?.isLoading || false}
-          key={`${item.value}-${isEmptyResult ? 'empty' : 'data'}`}
-          title={item.name}
-          posts={posts}
-          filter={route.params.filter}
-          providerValue={item.value}
-          isSearch={true}
-          error={loadingState?.error}
-          enableHoldPreview
-        />
-      );
-    },
-    [loading, searchData, emptyResults, route.params.filter],
-  );
-
-  const searchSliders = useMemo(
-    () => searchData.map((item, index) => renderSlider(item, index, false)),
-    [searchData, renderSlider],
-  );
-
-  const emptySliders = useMemo(
-    () => emptyResults.map((item, index) => renderSlider(item, index, true)),
-    [emptyResults, renderSlider],
-  );
-
-  // Failed rows have no posts, so Slider shows their error instead.
-  const failedSliders = useMemo(
-    () => failed.map((item, index) => renderSlider(item, index, true)),
-    [failed, renderSlider],
-  );
+  const loadingByProvider = useMemo(() => {
+    const map = new Map<string, {value: string; isLoading: boolean; error?: string}>();
+    for (const entry of loading) {
+      map.set(entry.value, entry);
+    }
+    return map;
+  }, [loading]);
 
   const EmptyResultsButton = isTV ? TVFocusable : Pressable;
   const emptyCount = emptyResults.length + failed.length;
+  const showEmptyNotice =
+    isAllLoaded && searchData.every(d => !d.Posts || d.Posts.length === 0);
 
-  return (
-    <ScreenSafeArea className="h-full w-full bg-transparent">
-      <ScrollView scrollEnabled={!holdPreviewActive} showsVerticalScrollIndicator={false}>
+  const listRows = useMemo<SearchListRow[]>(() => {
+    const rows: SearchListRow[] = searchData.map(item => ({
+      kind: 'slider',
+      item,
+      posts: item.Posts?.length ? item.Posts : EMPTY_SEARCH_POSTS,
+      isEmptyResult: false,
+    }));
+    if (emptyCount > 0) {
+      rows.push({kind: 'emptyToggle'});
+      if (showEmptyResults) {
+        for (const item of emptyResults) {
+          rows.push({
+            kind: 'slider',
+            item,
+            posts: item.Posts?.length ? item.Posts : EMPTY_SEARCH_POSTS,
+            isEmptyResult: true,
+          });
+        }
+        for (const item of failed) {
+          rows.push({
+            kind: 'slider',
+            item,
+            posts: EMPTY_SEARCH_POSTS,
+            isEmptyResult: true,
+          });
+        }
+      }
+    }
+    if (showEmptyNotice) {
+      rows.push({kind: 'emptyNotice'});
+    }
+    return rows;
+  }, [emptyCount, emptyResults, failed, searchData, showEmptyNotice, showEmptyResults]);
+
+  const rowKeyExtractor = useCallback((row: SearchListRow) => {
+    if (row.kind === 'emptyToggle') return '__empty_toggle__';
+    if (row.kind === 'emptyNotice') return '__empty_notice__';
+    return `${row.item.value}-${row.isEmptyResult ? 'empty' : 'data'}`;
+  }, []);
+
+  const renderSearchRow = useCallback(
+    ({item: row}: {item: SearchListRow}) => {
+      if (row.kind === 'emptyToggle') {
+        return (
+          <View style={{paddingHorizontal: 16}}>
+            <EmptyResultsButton
+              accessibilityRole="button"
+              accessibilityLabel={
+                showEmptyResults ? 'Hide empty results' : 'Show empty results'
+              }
+              accessibilityHint="Providers with no results or search errors"
+              accessibilityState={{expanded: showEmptyResults}}
+              android_ripple={
+                isTV
+                  ? undefined
+                  : {color: 'rgba(128, 128, 128, 0.16)', borderless: false}
+              }
+              onPress={() => setShowEmptyResults(previous => !previous)}
+              style={{
+                minHeight: 48,
+                padding: 14,
+                marginVertical: 12,
+                overflow: 'hidden',
+                borderRadius: 16,
+                backgroundColor: colors.surfaceContainerLow,
+                borderWidth: 1,
+                borderColor: colors.outlineVariant,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 12,
+              }}>
+              <AppText role="labelLarge" style={{flex: 1, color: colors.primary}}>
+                {showEmptyResults ? 'Hide empty results' : 'Show empty results'} ({emptyCount})
+              </AppText>
+              <MaterialCommunityIcons
+                name={showEmptyResults ? 'chevron-up' : 'chevron-down'}
+                size={24}
+                color={colors.primary}
+              />
+            </EmptyResultsButton>
+          </View>
+        );
+      }
+
+      if (row.kind === 'emptyNotice') {
+        return (
+          <View
+            style={{
+              alignItems: 'center',
+              backgroundColor: colors.surfaceContainerLow,
+              borderColor: colors.outlineVariant,
+              borderRadius: 24,
+              borderWidth: 1,
+              justifyContent: 'center',
+              marginHorizontal: 20,
+              marginTop: 28,
+              paddingHorizontal: 24,
+              paddingVertical: 40,
+            }}>
+            <MaterialCommunityIcons
+              name={
+                failed.length > 0 && failed.length === loading.length
+                  ? 'alert-circle-outline'
+                  : 'magnify-close'
+              }
+              size={38}
+              color={colors.onSurfaceVariant}
+              style={{marginBottom: 14}}
+            />
+            <AppText
+              role="titleLargeEmphasized"
+              className="text-center text-m3-on-surface">
+              {failed.length > 0 && failed.length === loading.length
+                ? 'Could not search for'
+                : 'No results found for'}{' '}
+              "{route?.params?.filter}"
+            </AppText>
+            {failed.length > 0 && (
+              <AppText
+                role="bodyMedium"
+                className="mt-2 text-center text-m3-on-surface-variant">
+                {failed.length === 1
+                  ? '1 source failed to search.'
+                  : `${failed.length} sources failed to search.`}
+              </AppText>
+            )}
+          </View>
+        );
+      }
+
+      const loadingState = loadingByProvider.get(row.item.value);
+      return (
+        <View style={{paddingHorizontal: 16}}>
+          <Slider
+            isLoading={loadingState?.isLoading || false}
+            title={row.item.name}
+            posts={row.posts}
+            filter={route.params.filter}
+            providerValue={row.item.value}
+            isSearch={true}
+            error={loadingState?.error}
+            enableHoldPreview
+          />
+        </View>
+      );
+    },
+    [
+      EmptyResultsButton,
+      colors.onSurfaceVariant,
+      colors.outlineVariant,
+      colors.primary,
+      colors.surfaceContainerLow,
+      emptyCount,
+      failed.length,
+      loading.length,
+      loadingByProvider,
+      route.params.filter,
+      showEmptyResults,
+    ],
+  );
+
+  const renderListHeader = useCallback(
+    () => (
+      <View>
         <View className="mt-6 px-4 flex flex-row items-center gap-x-3">
           {isTV ? (
             <TVFocusable
@@ -318,81 +453,61 @@ const SearchResults = ({route, navigation}: Props): React.ReactElement => {
             </Button>
           </View>
         )}
+      </View>
+    ),
+    [
+      colors.onPrimaryContainer,
+      colors.onSurface,
+      colors.onSurfaceVariant,
+      colors.outline,
+      colors.primary,
+      colors.primaryContainer,
+      editQuery,
+      failed.length,
+      isAllLoaded,
+      isEditFocused,
+      navigation,
+      retryFailed,
+      route?.params?.filter,
+      submitEditedSearch,
+    ],
+  );
 
-        <TVFocusGuide autoFocus={false} style={{paddingHorizontal: 16}}>
-          {searchSliders}
-          {emptyCount > 0 && (
-            <EmptyResultsButton accessibilityRole="button"
-              accessibilityLabel={showEmptyResults ? 'Hide empty results' : 'Show empty results'}
-              accessibilityHint="Providers with no results or search errors"
-              accessibilityState={{expanded: showEmptyResults}}
-              onPress={() => setShowEmptyResults(previous => !previous)}
-              style={{
-                minHeight: 48,
-                padding: 14,
-                marginVertical: 12,
-                borderRadius: 16,
-                backgroundColor: colors.surfaceContainer,
-                borderWidth: 1,
-                borderColor: glass.border,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 12,
-              }}>
-              <AppText role="labelLarge" style={{flex: 1, color: colors.primary}}>
-                {showEmptyResults ? 'Hide empty results' : 'Show empty results'} ({emptyCount})
-              </AppText>
-              <MaterialCommunityIcons name={showEmptyResults ? 'chevron-up' : 'chevron-down'}
-                size={24} color={colors.primary} />
-            </EmptyResultsButton>
-          )}
-          {showEmptyResults && <>
-            {emptySliders}
-            {failedSliders}
-          </>}
-        </TVFocusGuide>
+  const renderListFooter = useCallback(
+    () => <View style={{height: 64 + floatingTabBarInset}} />,
+    [floatingTabBarInset],
+  );
 
-        {isAllLoaded && searchData.every(d => !d.Posts || d.Posts.length === 0) && (
-          <View
-            style={{
-              alignItems: 'center',
-              backgroundColor: colors.surfaceContainerLow,
-              borderColor: glass.border,
-              borderRadius: 24,
-              borderWidth: 1,
-              justifyContent: 'center',
-              marginHorizontal: 20,
-              marginTop: 28,
-              paddingHorizontal: 24,
-              paddingVertical: 40,
-            }}>
-            <MaterialCommunityIcons
-              name={failed.length > 0 && failed.length === loading.length ? 'alert-circle-outline' : 'magnify-close'}
-              size={38}
-              color={colors.onSurfaceVariant}
-              style={{marginBottom: 14}}
-            />
-            <AppText
-              role="titleLargeEmphasized"
-              className="text-center text-m3-on-surface">
-              {failed.length > 0 && failed.length === loading.length
-                ? 'Could not search for'
-                : 'No results found for'}{' '}
-              "{route?.params?.filter}"
-            </AppText>
-            {failed.length > 0 && (
-              <AppText
-                role="bodyMedium"
-                className="mt-2 text-center text-m3-on-surface-variant">
-                {failed.length === 1
-                  ? '1 source failed to search.'
-                  : `${failed.length} sources failed to search.`}
-              </AppText>
-            )}
-          </View>
-        )}
-        <View style={{height: 64 + floatingTabBarInset}} />
-      </ScrollView>
+  return (
+    <ScreenSafeArea className="h-full w-full bg-transparent">
+      <TVFocusGuide autoFocus={false} style={{flex: 1}}>
+        <FlatList
+          ref={listRef}
+          data={listRows}
+          keyExtractor={rowKeyExtractor}
+          renderItem={renderSearchRow}
+          ListHeaderComponent={renderListHeader}
+          ListFooterComponent={renderListFooter}
+          scrollEnabled={!holdPreviewActive}
+          showsVerticalScrollIndicator={false}
+          onScroll={event =>
+            handleBackToTopScroll(event.nativeEvent.contentOffset.y)
+          }
+          scrollEventThrottle={16}
+          initialNumToRender={10}
+          maxToRenderPerBatch={isTV ? 8 : 4}
+          windowSize={isTV ? 9 : 5}
+          removeClippedSubviews={!isTV}
+        />
+      </TVFocusGuide>
+      <BackToTopButton
+        visible={showBackToTop}
+        bottomInset={floatingTabBarInset}
+        onPress={() => {
+          listRef.current?.scrollToOffset({offset: 0, animated: true});
+          handleBackToTopScroll(0);
+        }}
+      />
     </ScreenSafeArea>
   );
 };

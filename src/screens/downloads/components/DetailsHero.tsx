@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import {Image, Text, View} from 'react-native';
+import {Image, View} from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -7,6 +7,7 @@ import {useM3Colors} from '../../../theme/M3PaletteContext';
 import {getThemeFromColors} from '../../../theme/tokens';
 import {isTV} from '../../../lib/tv';
 import {TVFocusable} from '../../../components/tv';
+import AppText from '../../../components/ui/Text';
 import {useTVFocusBorderColor} from '../../../lib/tv/useTVFocusBorderColor';
 
 export interface DetailsHeroProps {
@@ -65,10 +66,10 @@ export default function DetailsHero({
         <LinearGradient
           colors={
             isDark
-              ? ['rgba(15, 19, 28, 0.10)', 'rgba(15, 19, 28, 0.28)', colors.background]
-              : ['rgba(239, 233, 223, 0.08)', 'rgba(239, 233, 223, 0.64)', colors.background]
+              ? ['rgba(15, 19, 28, 0.08)', 'rgba(15, 19, 28, 0.42)', 'transparent']
+              : ['rgba(239, 233, 223, 0.06)', 'rgba(239, 233, 223, 0.56)', 'transparent']
           }
-          locations={[0, 0.55, 1]}
+          locations={[0, 0.58, 1]}
           className="absolute h-full w-full"
         />
         {showPoster ? (
@@ -132,11 +133,12 @@ export default function DetailsHero({
             setTitleHeight(height);
             onTitleLayout?.(height);
           }}>
-          <Text
-            className="text-3xl font-bold capitalize"
+          <AppText
+            role="headlineLargeEmphasized"
+            className="capitalize"
             style={{color: colors.onBackground}}>
             {title}
-          </Text>
+          </AppText>
           {subtitleRow}
         </View>
       </View>
@@ -146,15 +148,11 @@ export default function DetailsHero({
           <LinearGradient
             pointerEvents="none"
             colors={[
-              colors.background,
-              colors.background.startsWith('#') && colors.background.length === 7
-                ? `${colors.background}00`
-                : isDark
-                  ? 'rgba(15, 19, 28, 0)'
-                  : 'rgba(239, 233, 223, 0)',
+              isDark ? 'rgba(15, 19, 28, 0.55)' : 'rgba(239, 233, 223, 0.55)',
+              isDark ? 'rgba(15, 19, 28, 0)' : 'rgba(239, 233, 223, 0)',
             ]}
             style={{
-              height: 120,
+              height: 96,
               left: 0,
               position: 'absolute',
               right: 0,
@@ -162,18 +160,19 @@ export default function DetailsHero({
             }}
           />
           <View className="mb-7">
-            <Text
-              className="mb-2 text-xl font-bold"
+            <AppText
+              role="titleLargeEmphasized"
+              className="mb-2"
               style={{color: colors.onBackground}}>
               Synopsis
-            </Text>
-            <Text
-              className="text-base leading-6"
+            </AppText>
+            <AppText
+              role="bodyLarge"
               style={{color: colors.onSurfaceVariant}}>
               {synopsis.length > 240 && !readMore
                 ? `${synopsis.slice(0, 240)}...`
                 : synopsis}
-            </Text>
+            </AppText>
             {synopsis.length > 240 ? (
               <TVFocusable
                 accessibilityRole="button"
@@ -189,14 +188,15 @@ export default function DetailsHero({
                   paddingHorizontal: 4,
                   alignSelf: 'flex-start',
                 }}>
-                <Text
+                <AppText
+                  role="labelLargeEmphasized"
                   style={{
                     color: colors.primary,
                     fontSize: 14,
                     fontWeight: '700',
                   }}>
                   {readMore ? 'Show less' : 'Read more'}
-                </Text>
+                </AppText>
               </TVFocusable>
             ) : null}
           </View>

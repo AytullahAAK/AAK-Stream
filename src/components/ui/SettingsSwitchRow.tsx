@@ -4,6 +4,7 @@ import {findNodeHandle, Platform, Pressable, Switch, View} from 'react-native';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import {useM3Colors} from '../../theme/M3PaletteContext';
 import {isTV} from '../../lib/tv';
+import {useResponsiveLayout} from '../../lib/layout/responsive';
 import {settingsStorage} from '../../lib/storage/SettingsStorage';
 import {TVFocusable} from '../tv';
 import AppText from './Text';
@@ -27,6 +28,10 @@ const SettingsSwitchRow = React.forwardRef<View, SettingsSwitchRowProps>(({
   nextFocusUp,
 }: SettingsSwitchRowProps, forwardedRef) => {
   const colors = useM3Colors();
+  const {uiScale} = useResponsiveLayout(isTV);
+  const padX = Math.round(16 * uiScale);
+  const padY = Math.round(12 * uiScale);
+  const minRowHeight = Math.round(62 * uiScale);
   const rowRef = useRef<View>(null);
   const [rowHandle, setRowHandle] = useState<number | null>(null);
   const setRefs = useCallback((node: View | null) => {
@@ -57,7 +62,7 @@ const SettingsSwitchRow = React.forwardRef<View, SettingsSwitchRowProps>(({
   const renderContent = (isFocused: boolean) => (
     <SettingsSearchAnchor label={title}>
       <View
-        className="min-h-16 flex-row items-center px-4 py-3"
+        className="flex-row items-center"
         style={{
           backgroundColor: isFocused
             ? colors.surfaceContainerHighest
@@ -65,6 +70,9 @@ const SettingsSwitchRow = React.forwardRef<View, SettingsSwitchRowProps>(({
           borderRadius: isFocused ? 12 : 0,
           borderBottomColor: divider ? colors.outlineVariant : 'transparent',
           borderBottomWidth: divider ? 1 : 0,
+          minHeight: minRowHeight,
+          paddingHorizontal: padX,
+          paddingVertical: padY,
           width: '100%',
         }}>
         <View className="mr-4 flex-1">
@@ -97,6 +105,8 @@ const SettingsSwitchRow = React.forwardRef<View, SettingsSwitchRowProps>(({
     </SettingsSearchAnchor>
   );
 
+  const [pressed, setPressed] = useState(false);
+
   if (isTV) {
     return (
       <TVFocusable
@@ -122,15 +132,12 @@ const SettingsSwitchRow = React.forwardRef<View, SettingsSwitchRowProps>(({
       accessibilityState={{checked: value}}
       accessibilityLabel={title}
       onPress={() => handleToggle(!value)}
-      // Ripple keeps playing after a quick tap, unlike a pressed-state
-      // opacity change that flips back before it can be seen.
-      android_ripple={{color: rippleColor(colors.onSurface)}}
-      style={({pressed}) => ({
-        backgroundColor:
-          pressed && Platform.OS !== 'android'
-            ? colors.surfaceContainerHighest
-            : 'transparent',
-      })}>
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      style={{
+        backgroundColor: pressed ? rippleColor(colors.onSurface) : 'transparent',
+        opacity: pressed ? 0.88 : 1,
+      }}>
       {renderContent(false)}
     </Pressable>
   );

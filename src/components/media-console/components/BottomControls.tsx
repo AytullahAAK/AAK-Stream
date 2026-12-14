@@ -105,7 +105,7 @@ export const BottomControls = ({
 
   const insets = useSafeAreaInsets();
   const horizontalInset = Math.max(0, insets.left, insets.right);
-  const bottomInset = portrait ? Math.max(0, insets.bottom) : 0;
+  const bottomInset = Math.max(0, insets.bottom);
   return (
     <AnimatedView
       pointerEvents={showControls ? 'box-none' : 'none'}

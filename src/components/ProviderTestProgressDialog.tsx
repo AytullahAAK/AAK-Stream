@@ -1,6 +1,6 @@
 import {MaterialCommunityIcons} from '@expo/vector-icons';
 import React from 'react';
-import {ActivityIndicator, Text, TouchableOpacity, View} from 'react-native';
+import {ActivityIndicator, TouchableOpacity, View} from 'react-native';
 import type {
   ProviderDiagnosticProgressStage,
   ProviderDiagnosticProgress,
@@ -8,6 +8,7 @@ import type {
 import {useM3Colors} from '../theme/M3PaletteContext';
 import {readableOnColor} from '../theme/seeds';
 import MaterialDialogSurface from './ui/MaterialDialogSurface';
+import AppText from './ui/Text';
 import {TVFocusable} from './tv';
 import {isTV} from '../lib/tv';
 
@@ -68,7 +69,8 @@ const ProviderTestProgressDialog = ({
           marginBottom: 16,
         }}>
         <View style={{flex: 1, paddingRight: 12}}>
-          <Text
+          <AppText
+            role="titleLargeEmphasized"
             style={{
               color: colors.onSurface,
               fontSize: 22,
@@ -79,8 +81,9 @@ const ProviderTestProgressDialog = ({
               : hasPassed
                 ? 'Provider test passed'
                 : 'Testing provider'}
-          </Text>
-          <Text
+          </AppText>
+          <AppText
+            role="bodyMedium"
             numberOfLines={1}
             style={{
               color: colors.onSurfaceVariant,
@@ -88,7 +91,7 @@ const ProviderTestProgressDialog = ({
               marginTop: 4,
             }}>
             {providerName}
-          </Text>
+          </AppText>
         </View>
         {isTV ? (
           <TVFocusable
@@ -169,25 +172,28 @@ const ProviderTestProgressDialog = ({
                   />
                 )}
               </View>
-              <Text
-                className="flex-1 font-medium"
+              <AppText
+                role="bodyMediumEmphasized"
+                className="flex-1"
                 style={{color: colors.onSurface}}>
                 {label}
-              </Text>
-              <Text
-                className="text-xs capitalize"
+              </AppText>
+              <AppText
+                role="labelSmall"
+                className="capitalize"
                 style={{color: colors.onSurfaceVariant}}>
                 {status}
-              </Text>
+              </AppText>
             </View>
           );
         })}
       </View>
 
       {resultMessage && (
-        <Text
+        <AppText
+          role="bodyMedium"
           testID="provider-test-result"
-          className="mt-4 p-3 text-sm leading-5"
+          className="mt-4 p-3"
           style={{
             backgroundColor: hasFailed
               ? colors.errorContainer
@@ -198,7 +204,7 @@ const ProviderTestProgressDialog = ({
               : colors.onTertiaryContainer,
           }}>
           {resultMessage}
-        </Text>
+        </AppText>
       )}
 
       {isFinished && (
@@ -217,9 +223,9 @@ const ProviderTestProgressDialog = ({
             paddingVertical: 12,
           }}
           onPress={onClose}>
-          <Text className="font-semibold" style={{color: primaryContentColor}}>
+          <AppText role="labelLargeEmphasized" style={{color: primaryContentColor}}>
             Done
-          </Text>
+          </AppText>
         </TVFocusable>
         ) : (
           <TouchableOpacity
@@ -227,9 +233,9 @@ const ProviderTestProgressDialog = ({
             className="mt-5 items-center px-4 py-3"
             style={{backgroundColor: colors.primary, borderRadius: 18}}
             onPress={onClose}>
-            <Text className="font-semibold" style={{color: primaryContentColor}}>
+            <AppText role="labelLargeEmphasized" style={{color: primaryContentColor}}>
               Done
-            </Text>
+            </AppText>
           </TouchableOpacity>
         )
       )}

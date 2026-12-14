@@ -82,9 +82,6 @@ const Preferences = ({navigation}: any) => {
   useFocusEffect(useCallback(() => {
     setTmdbInputKey(settingsStorage.getTmdbApiKey());
   }, []));
-  const [disableDrawer, setDisableDrawer] = useState(
-    () => settingsStorage.getBool('disableDrawer') || false,
-  );
   const showHeroLibraryButton = useNavigationPreferencesStore(
     state => state.showHeroLibraryButton,
   );
@@ -212,15 +209,6 @@ const Preferences = ({navigation}: any) => {
               onValueChange={setShowHeroLibraryButton}
             />
             <SettingsSwitchRow
-              title="Disable drawer"
-              description="Turn off the swipe-out provider drawer on Home"
-              value={disableDrawer}
-              onValueChange={next => {
-                settingsStorage.setBool('disableDrawer', next);
-                setDisableDrawer(next);
-              }}
-            />
-            <SettingsSwitchRow
               title="External downloader"
               description="Send every download to another app"
               value={alwaysUseExternalDownload}
@@ -258,13 +246,8 @@ const Preferences = ({navigation}: any) => {
             </SettingsSection>
           ) : null}
 
-          <View className="mb-6">
-            <AppText
-              role="labelLarge"
-              className="mb-3 text-m3-on-surface-variant">
-              Quality
-            </AppText>
-            <Surface level="low" className="p-4">
+          <SettingsSection title="Quality">
+            <View className="p-4">
               <SettingsSearchAnchor label="Excluded Qualities">
                 <AppText role="bodyLarge" className="text-m3-on-surface">
                   Excluded Qualities
@@ -281,7 +264,7 @@ const Preferences = ({navigation}: any) => {
                   return (
                     <TVFocusable
                       key={quality}
-                      borderRadius={16}
+                      borderRadius={12}
                       accessibilityRole="button"
                       accessibilityLabel={`Quality ${quality}`}
                       accessibilityState={{selected}}
@@ -302,13 +285,15 @@ const Preferences = ({navigation}: any) => {
                         borderColor: selected
                           ? colors.primary
                           : colors.outlineVariant,
-                        borderRadius: 16,
+                        borderRadius: 12,
                         borderWidth: 1,
-                        paddingHorizontal: 18,
-                        paddingVertical: 10,
+                        minHeight: 40,
+                        justifyContent: 'center',
+                        paddingHorizontal: 16,
+                        paddingVertical: 8,
                       }}>
                       <AppText
-                        role="labelLargeEmphasized"
+                        role="labelLarge"
                         style={{
                           color: selected
                             ? colors.onSecondaryContainer
@@ -320,8 +305,8 @@ const Preferences = ({navigation}: any) => {
                   );
                 })}
               </View>
-            </Surface>
-          </View>
+            </View>
+          </SettingsSection>
           <TmdbApiKeyPreference draft={{inputKey: tmdbInputKey, setInputKey: setTmdbInputKey}} />
 
           <DownloadLocationPreference primary={colors.primary} />

@@ -10,6 +10,7 @@ import {
 import AppText from './ui/Text';
 import {useM3Colors} from '../theme/M3PaletteContext';
 import {getThemeFromColors} from '../theme/tokens';
+import {FONT_FAMILIES} from '../theme/typography';
 
 const AAK_MARK_SOURCE = require('../../assets/aak-mark.png');
 
@@ -70,11 +71,16 @@ const AakBrandMark: React.FC<AakBrandMarkProps> = ({
           height: frameSize,
           justifyContent: 'center',
           padding: framePadding,
-          shadowColor: '#000000',
-          shadowOffset: {width: 0, height: isDark ? 4 : 2},
-          shadowOpacity: isDark ? 0.35 : 0.08,
-          shadowRadius: isDark ? 8 : 5,
-          elevation: isDark ? 5 : 2,
+          shadowColor: size === 'xs' || size === 'sm' ? undefined : '#000000',
+          shadowOffset:
+            size === 'xs' || size === 'sm'
+              ? undefined
+              : {width: 0, height: isDark ? 4 : 2},
+          shadowOpacity:
+            size === 'xs' || size === 'sm' ? undefined : isDark ? 0.35 : 0.08,
+          shadowRadius:
+            size === 'xs' || size === 'sm' ? undefined : isDark ? 8 : 5,
+          elevation: size === 'xs' || size === 'sm' ? 0 : isDark ? 5 : 2,
           width: frameSize,
         }}>
         <Image
@@ -105,7 +111,9 @@ const AakBrandMark: React.FC<AakBrandMarkProps> = ({
               }
               style={{
                 color: colors.onBackground,
-                letterSpacing: 1.5,
+                fontFamily: FONT_FAMILIES.brand,
+                fontWeight: '400',
+                letterSpacing: 1.4,
               }}>
               AAK
             </AppText>

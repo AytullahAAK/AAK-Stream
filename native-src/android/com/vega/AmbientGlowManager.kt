@@ -25,13 +25,8 @@ import kotlin.math.roundToInt
 class AmbientGlowView(context: ThemedReactContext) : View(context), Choreographer.FrameCallback {
     private val current = FloatArray(12)
     private val target = FloatArray(12)
-    // A single filtered field shared by every bar prevents panel/corner seams.
-    private val field = Bitmap.createBitmap(32, 24, Bitmap.Config.ARGB_8888)
-    private val pixels = IntArray(32 * 24)
-    private val fieldShader = BitmapShader(field, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-    private val fieldMatrix = Matrix()
-    private val fieldPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply { shader = fieldShader }
-    // Compute the gradient continuously instead of magnifying quantized dark texels.
+    // Compute the gradient continuously via RuntimeShader on API 33+ and lazily allocate the
+    // fallback 32x24 bitmap/shader only on older devices so API 33+ keeps zero bitmap overhead.
     private val smoothField = if (Build.VERSION.SDK_INT >= 33) runCatching { RuntimeShader("""
         uniform float2 viewport;
         uniform float4 bars;
@@ -42,19 +37,49 @@ class AmbientGlowView(context: ThemedReactContext) : View(context), Choreographe
         uniform float3 bl;
         uniform float3 br;
         half4 main(float2 p) {
-            float2 uv = clamp(p / viewport, 0.0, 1.0);
-            float vertical = max(max((bars.x - p.y) / max(bars.x, 1.0),
-                (p.y - viewport.y + bars.y) / max(bars.y, 1.0)), 0.0);
-            float horizontal = max(max((bars.z - p.x) / max(bars.z, 1.0),
-                (p.x - viewport.x + bars.w) / max(bars.w, 1.0)), 0.0);
-            float fade = clamp(1.0 - max(vertical, horizontal) / spread, 0.0, 1.0);
-            float3 color = mix(mix(tl, tr, uv.x), mix(bl, br, uv.x), uv.y) * strength * fade;
+            float videoW = max(viewport.x - bars.z - bars.w, 1.0);
+            float videoH = max(viewport.y - bars.x - bars.y, 1.0);
+            float edgeU = clamp((p.x - bars.z) / videoW, 0.0, 1.0);
+            float edgeV = clamp((p.y - bars.x) / videoH, 0.0, 1.0);
+
+            float vTop = (bars.x > 0.5 && p.y < bars.x) ? (bars.x - p.y) / bars.x : 0.0;
+            float vBot = (bars.y > 0.5 && p.y > viewport.y - bars.y) ? (p.y - (viewport.y - bars.y)) / bars.y : 0.0;
+            float hLeft = (bars.z > 0.5 && p.x < bars.z) ? (bars.z - p.x) / bars.z : 0.0;
+            float hRight = (bars.w > 0.5 && p.x > viewport.x - bars.w) ? (p.x - (viewport.x - bars.w)) / bars.w : 0.0;
+
+            float vertical = max(vTop, vBot);
+            float horizontal = max(hLeft, hRight);
+            float t = clamp(1.0 - max(vertical, horizontal) / spread, 0.0, 1.0);
+            float fade = t * t * (3.0 - 2.0 * t);
+
+            float3 vColor = (vTop >= vBot) ? mix(tl, tr, edgeU) : mix(bl, br, edgeU);
+            float3 hColor = (hLeft >= hRight) ? mix(tl, bl, edgeV) : mix(tr, br, edgeV);
+            float3 color;
+            if (vertical > 0.0 && horizontal > 0.0) {
+                float wv = vertical + 0.0001;
+                float wh = horizontal + 0.0001;
+                color = (vColor * wv + hColor * wh) / (wv + wh);
+            } else if (vertical > 0.0) {
+                color = vColor;
+            } else {
+                color = hColor;
+            }
+            color = color * strength * fade;
             // Stable sub-level dithering avoids dark gradient bands without flicker.
             float noise = fract(52.9829189 * fract(dot(floor(p), float2(0.06711056, 0.00583715)))) - 0.5;
             color = clamp(color + noise / 255.0, 0.0, 1.0);
             return half4(color, 1.0);
         }
     """.trimIndent()) }.getOrNull() else null
+    private val fallbackField by lazy {
+        if (smoothField != null) null else Bitmap.createBitmap(32, 24, Bitmap.Config.ARGB_8888)
+    }
+    private val pixels by lazy { if (smoothField != null) IntArray(0) else IntArray(32 * 24) }
+    private val fieldShader by lazy {
+        fallbackField?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
+    }
+    private val fieldMatrix by lazy { if (smoothField != null) null else Matrix() }
+    private val fieldPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val rectangles = Array(4) { RectF() }
     private val drawnColors = IntArray(4) { Color.BLACK }
     private val cachedColors = IntArray(4) { -1 }
@@ -62,6 +87,16 @@ class AmbientGlowView(context: ThemedReactContext) : View(context), Choreographe
     private var shadersDirty = true
     private var queued = false
     private var lastFrame = 0L
+    var paused = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) {
+                cancelScheduledFrame()
+            } else {
+                schedule()
+            }
+        }
     var responseMs = 220f
         set(value) { field = if (value.isFinite()) value.coerceIn(16f, 1000f) else 220f }
     var spread = 1f
@@ -70,8 +105,14 @@ class AmbientGlowView(context: ThemedReactContext) : View(context), Choreographe
         set(value) { field = value.coerceIn(0f, 1f); invalidate() }
 
     init {
-        if (Build.VERSION.SDK_INT >= 33) fieldShader.setFilterMode(BitmapShader.FILTER_MODE_LINEAR)
-        smoothField?.let { fieldPaint.shader = it }
+        if (smoothField != null) {
+            fieldPaint.shader = smoothField
+        } else {
+            fieldShader?.let {
+                if (Build.VERSION.SDK_INT >= 33) it.setFilterMode(BitmapShader.FILTER_MODE_LINEAR)
+                fieldPaint.shader = it
+            }
+        }
         isFocusable = false
         isClickable = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -100,8 +141,14 @@ class AmbientGlowView(context: ThemedReactContext) : View(context), Choreographe
         geometry()
     }
 
+    private fun cancelScheduledFrame() {
+        Choreographer.getInstance().removeFrameCallback(this)
+        queued = false
+        lastFrame = 0L
+    }
+
     private fun schedule() {
-        if (!queued && isAttachedToWindow && windowVisibility == VISIBLE) {
+        if (!paused && !queued && isAttachedToWindow && windowVisibility == VISIBLE && isShown) {
             queued = true
             Choreographer.getInstance().postFrameCallback(this)
         }
@@ -109,6 +156,10 @@ class AmbientGlowView(context: ThemedReactContext) : View(context), Choreographe
 
     override fun doFrame(time: Long) {
         queued = false
+        if (paused || !isAttachedToWindow || windowVisibility != VISIBLE || !isShown) {
+            lastFrame = 0L
+            return
+        }
         val elapsedMs = if (lastFrame == 0L) 16.7f else ((time - lastFrame) / 1_000_000f).coerceIn(0f, 64f)
         lastFrame = time
         // Time-based smoothing remains continuous across interruptions and scene cuts.
@@ -127,18 +178,16 @@ class AmbientGlowView(context: ThemedReactContext) : View(context), Choreographe
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); schedule() }
     override fun onDetachedFromWindow() {
-        Choreographer.getInstance().removeFrameCallback(this)
-        queued = false
-        lastFrame = 0L
+        cancelScheduledFrame()
         super.onDetachedFromWindow()
     }
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility == VISIBLE) schedule() else {
-            Choreographer.getInstance().removeFrameCallback(this)
-            queued = false
-            lastFrame = 0L
-        }
+        if (visibility == VISIBLE) schedule() else cancelScheduledFrame()
+    }
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (isShown) schedule() else cancelScheduledFrame()
     }
     override fun onSizeChanged(w: Int, h: Int, oldW: Int, oldH: Int) { geometry() }
 
@@ -154,8 +203,10 @@ class AmbientGlowView(context: ThemedReactContext) : View(context), Choreographe
         rectangles[1].set(0f, h - bottom, w, h - bottom + bottom * coverage)
         rectangles[2].set(left * (1f - coverage), 0f, left, h)
         rectangles[3].set(w - right, 0f, w - right + right * coverage, h)
-        fieldMatrix.setScale(w / 32f, h / 24f)
-        fieldShader.setLocalMatrix(fieldMatrix)
+        if (smoothField == null) {
+            fieldMatrix?.setScale(w / 32f, h / 24f)
+            fieldShader?.setLocalMatrix(fieldMatrix)
+        }
         shadersDirty = true
         invalidate()
     }
@@ -188,36 +239,48 @@ class AmbientGlowView(context: ThemedReactContext) : View(context), Choreographe
             val bottom = bounds[1].coerceAtMost(h / 2)
             val left = bounds[2].coerceAtMost(w / 2)
             val right = bounds[3].coerceAtMost(w / 2)
+            val videoW = (w - left - right).coerceAtLeast(1f)
+            val videoH = (h - top - bottom).coerceAtLeast(1f)
             for (y in 0 until 24) {
-                val fy = (y + 0.5f) / 24f
-                val py = fy * h
-                val vertical = when {
-                    py < top && top > 0f -> (top - py) / top
-                    py > h - bottom && bottom > 0f -> (py - h + bottom) / bottom
-                    else -> 0f
-                }
+                val py = ((y + 0.5f) / 24f) * h
+                val edgeV = ((py - top) / videoH).coerceIn(0f, 1f)
+                val vTop = if (top > 0.5f && py < top) (top - py) / top else 0f
+                val vBot = if (bottom > 0.5f && py > h - bottom) (py - (h - bottom)) / bottom else 0f
+                val vertical = maxOf(vTop, vBot)
                 for (x in 0 until 32) {
-                    val fx = (x + 0.5f) / 32f
-                    val px = fx * w
-                    val horizontal = when {
-                        px < left && left > 0f -> (left - px) / left
-                        px > w - right && right > 0f -> (px - w + right) / right
-                        else -> 0f
-                    }
-                    val brightness = (1f - maxOf(horizontal, vertical) / spread).coerceIn(0f, 1f)
+                    val px = ((x + 0.5f) / 32f) * w
+                    val edgeU = ((px - left) / videoW).coerceIn(0f, 1f)
+                    val hLeft = if (left > 0.5f && px < left) (left - px) / left else 0f
+                    val hRight = if (right > 0.5f && px > w - right) (px - (w - right)) / right else 0f
+                    val horizontal = maxOf(hLeft, hRight)
+                    val t = (1f - maxOf(horizontal, vertical) / spread).coerceIn(0f, 1f)
+                    val brightness = t * t * (3f - 2f * t)
                     var color = -0x1000000
                     for (channel in 0..2) {
                         val shift = (2 - channel) * 8
                         fun component(index: Int) = (drawnColors[index] shr shift) and 255
-                        val upper = component(0) * (1f - fx) + component(1) * fx
-                        val lower = component(2) * (1f - fx) + component(3) * fx
-                        val value = ((upper * (1f - fy) + lower * fy) * brightness).roundToInt().coerceIn(0, 255)
+                        val vComp = if (vTop >= vBot) {
+                            component(0) * (1f - edgeU) + component(1) * edgeU
+                        } else {
+                            component(2) * (1f - edgeU) + component(3) * edgeU
+                        }
+                        val hComp = if (hLeft >= hRight) {
+                            component(0) * (1f - edgeV) + component(2) * edgeV
+                        } else {
+                            component(1) * (1f - edgeV) + component(3) * edgeV
+                        }
+                        val blended = when {
+                            vertical > 0f && horizontal > 0f -> (vComp * vertical + hComp * horizontal) / (vertical + horizontal)
+                            vertical > 0f -> vComp
+                            else -> hComp
+                        }
+                        val value = (blended * brightness).roundToInt().coerceIn(0, 255)
                         color = color or (value shl shift)
                     }
                     pixels[y * 32 + x] = color
                 }
             }
-            field.setPixels(pixels, 0, 32, 0, 0, 32, 24)
+            fallbackField?.setPixels(pixels, 0, 32, 0, 0, 32, 24)
         }
         for (r in rectangles) {
             if (!r.isEmpty) canvas.drawRect(r, fieldPaint)
@@ -235,7 +298,9 @@ class AmbientGlowManager : SimpleViewManager<AmbientGlowView>() {
     @ReactProp(name = "intensity", defaultFloat = 0.35f) fun intensity(view: AmbientGlowView, intensity: Float) { view.strength = intensity }
     @ReactProp(name = "spread", defaultFloat = 1f) fun spread(view: AmbientGlowView, spread: Float) { view.spread = spread }
     @ReactProp(name = "responseMs", defaultFloat = 220f) fun responseMs(view: AmbientGlowView, responseMs: Float) { view.responseMs = responseMs }
+    @ReactProp(name = "paused", defaultBoolean = false) fun paused(view: AmbientGlowView, paused: Boolean) { view.paused = paused }
     override fun onDropViewInstance(view: AmbientGlowView) {
+        view.paused = true
         view.visibility = View.GONE
         super.onDropViewInstance(view)
     }

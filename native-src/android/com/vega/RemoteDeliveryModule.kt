@@ -29,6 +29,8 @@ import java.net.NetworkInterface
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import com.facebook.react.modules.network.OkHttpClientProvider
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
 class RemoteDeliveryModule(
@@ -77,10 +79,16 @@ class RemoteDeliveryModule(
     @Volatile private var server: RemoteHttpServer? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .build()
+    // Share the React Native / DohOkHttpFactory connection pool, DoH, ByeDPI, and WARP routing
+    // while leaving httpCache unused so streamed video bytes do not evict image posters.
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClientProvider.getOkHttpClient()
+            .newBuilder()
+            .cache(null)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
 
     data class MediaSession(
         val sessionId: String,
@@ -88,18 +96,32 @@ class RemoteDeliveryModule(
         val isLocal: Boolean,
         val headers: Map<String, String>,
         val audioTrackIndex: Int,
-        val mode: String, // "ffmpeg", "hls", "progressive" or "proxy"
+        val mode: String, // "ffmpeg", "hls", "progressive", "proxy", "local-buffer", or "hls-buffer"
         val mimeType: String,
         val timelineOffsetUs: Long = 0L,
         @Volatile var activeStreamOffsetUs: Long? = null,
+        val preBufferLimitBytes: Long = 0L,
         val ffmpegPackager: FFmpegMp4Packager? = null,
         val hlsPackager: HlsSegmentPackager? = null,
+        val bufferCache: MediaBufferCache? = null,
+        val hlsPrefetcher: HlsVodPrefetcher? = null,
         val hlsSegmentPrefixes: ConcurrentHashMap<String, Int> = ConcurrentHashMap()
     )
 
     private val sessions = ConcurrentHashMap<String, MediaSession>()
     private val sessionErrors = ConcurrentHashMap<String, String>()
     private val retireAfterReady = ConcurrentHashMap<String, MutableSet<String>>()
+    @Volatile private var defaultPreBufferLimitBytes: Long = 0L
+
+    @ReactMethod
+    fun setPreBufferPolicy(limitBytes: Double) {
+        val nextLimit = limitBytes.toLong()
+        defaultPreBufferLimitBytes = nextLimit
+        sessions.values.forEach { s ->
+            s.bufferCache?.updateLimitBytes(nextLimit)
+            s.hlsPrefetcher?.let { it.limitBytes = nextLimit }
+        }
+    }
 
     private fun retireReadySessions(nextId: String) {
         if (sessions[nextId]?.ffmpegPackager?.hasMedia != true) return
@@ -126,8 +148,23 @@ class RemoteDeliveryModule(
     private val vodHlsSources = ConcurrentHashMap.newKeySet<String>()
     private fun metadataKey(source: String, headers: Map<String, String>) =
         source + "\n" + headers.entries.sortedBy { it.key.lowercase() }.joinToString("\n") { "${it.key.lowercase()}:${it.value}" }
-    // Video keyframe times per source (empty when the source has no usable Cues).
-    private val keyframeCache = ConcurrentHashMap<String, LongArray>()
+    // Video keyframe times per source (bounded to avoid retaining arrays across long sessions).
+    private val keyframeCache = object : LinkedHashMap<String, LongArray>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LongArray>?): Boolean = size > 12
+    }
+
+    @Synchronized
+    private fun getCachedKeyframes(key: String): LongArray? = keyframeCache[key]
+
+    @Synchronized
+    private fun putCachedKeyframes(key: String, keyframes: LongArray) {
+        keyframeCache[key] = keyframes
+    }
+
+    @Synchronized
+    private fun clearKeyframeCache() {
+        keyframeCache.clear()
+    }
 
     /**
      * FFmpeg's input -ss with stream copy starts at the keyframe at or before the
@@ -144,13 +181,13 @@ class RemoteDeliveryModule(
         // Successful arrays are reused; failed MKV metadata reads expire quickly.
         val isRemoteHls = !isLocal && sourceUrl.contains(".m3u8", ignoreCase = true)
         val cacheKey = metadataKey(sourceUrl, headers)
-        val keyframes = keyframeCache[cacheKey]?.takeIf { !isRemoteHls || vodHlsSources.contains(sourceUrl) } ?: try {
+        val keyframes = getCachedKeyframes(cacheKey)?.takeIf { !isRemoteHls || vodHlsSources.contains(sourceUrl) } ?: try {
             // HLS segments start on keyframes, so segment starts serve as the index.
             // Without a snap, the copied video starts at an earlier keyframe than the
             // trimmed audio: silence at the start and subtitles offset by the gap.
             (if (isRemoteHls) hlsSegmentStartsUs(sourceUrl, headers)
             else MkvCueIndex.videoKeyframesUs(reactContext, sourceUrl, isLocal, headers))
-                ?.also { if (!isRemoteHls || vodHlsSources.contains(sourceUrl)) keyframeCache[cacheKey] = it }
+                ?.also { if (!isRemoteHls || vodHlsSources.contains(sourceUrl)) putCachedKeyframes(cacheKey, it) }
         } catch (e: Exception) {
             VegaLog.w(TAG, "Keyframe index unavailable: ${e.message}")
             null
@@ -173,6 +210,7 @@ class RemoteDeliveryModule(
                 val newServer = RemoteHttpServer(0)
                 newServer.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
                 server = newServer
+                MediaBufferCache.cleanupOrphaned(File(reactContext.cacheDir, "media-prebuffer"), sessions.keys)
             }
             RemoteDeliveryService.retainDelivery(this)
 
@@ -198,6 +236,7 @@ class RemoteDeliveryModule(
             val port = server!!.listeningPort
             val lanIp = getLocalIpAddress()
             if (lanIp == "127.0.0.1") {
+                closeDelivery()
                 throw IllegalStateException("Connect the phone and receiver to the same Wi-Fi network")
             }
             val baseUrl = "http://$lanIp:$port"
@@ -206,7 +245,7 @@ class RemoteDeliveryModule(
             try {
                 RemoteDeliveryService.start(
                     context = reactContext.applicationContext,
-                    title = "Vega Cast Server",
+                    title = "AAK Cast Server",
                     subtitle = "Server active at $baseUrl",
                     isPlaying = true
                 )
@@ -243,13 +282,15 @@ class RemoteDeliveryModule(
             sessions.values.forEach {
                 it.ffmpegPackager?.close()
                 it.hlsPackager?.close()
+                it.bufferCache?.close()
+                it.hlsPrefetcher?.close()
             }
             sessions.clear()
             retireAfterReady.clear()
             RemoteDeliveryService.releaseDelivery(this)
             sessionErrors.clear()
             subtitleCache.clear()
-            keyframeCache.clear()
+            clearKeyframeCache()
             hlsDurations.clear()
             vodHlsSources.clear()
             MkvCueIndex.clearCache()
@@ -450,6 +491,11 @@ class RemoteDeliveryModule(
             } catch (_: Exception) { null }
         } ?: return addCors(NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.BAD_REQUEST, NanoHTTPD.MIME_PLAINTEXT, "Bad URL"), corsHeaders)
 
+        val cachedResp = session.hlsPrefetcher?.recordServedAndOpenCached(target, rangeHeader, method, corsHeaders)
+        if (cachedResp != null) {
+            return cachedResp
+        }
+
         RemoteSourceFailures.check(target)
         val builder = Request.Builder().url(target)
         session.headers.forEach { (k, v) -> builder.header(k, v) }
@@ -478,6 +524,33 @@ class RemoteDeliveryModule(
         if (looksPlaylist || disguisedPlaylist) {
             val text = body.string()
             if (text.trimStart().startsWith("#EXTM3U")) {
+                if (text.contains("#EXT-X-ENDLIST") && session.hlsPrefetcher != null && !text.contains("#EXT-X-KEY")) {
+                    val segList = ArrayList<Pair<String, Double>>()
+                    var pendingDur = 4.0
+                    var nextIsMaster = false
+                    for (raw in text.lines()) {
+                        val l = raw.trim()
+                        when {
+                            l.startsWith("#EXTINF:") -> {
+                                pendingDur = l.removePrefix("#EXTINF:").substringBefore(',').trim().toDoubleOrNull() ?: 4.0
+                            }
+                            l.startsWith("#EXT-X-STREAM-INF") -> nextIsMaster = true
+                            l.isNotEmpty() && !l.startsWith("#") -> {
+                                if (!nextIsMaster) {
+                                    val abs = upstream.request.url.resolve(l)?.toString() ?: l
+                                    if (!abs.substringBefore('?').endsWith(".m3u8", ignoreCase = true)) {
+                                        segList.add(abs to pendingDur)
+                                    }
+                                    pendingDur = 4.0
+                                }
+                                nextIsMaster = false
+                            }
+                        }
+                    }
+                    if (segList.isNotEmpty()) {
+                        session.hlsPrefetcher.setPlaylist(segList)
+                    }
+                }
                 val rewritten = rewritePlaylist(session.sessionId, text, upstream.request.url)
                 return addCors(NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.OK, "application/vnd.apple.mpegurl", rewritten), corsHeaders)
             }
@@ -527,6 +600,8 @@ class RemoteDeliveryModule(
         totalSizeBytes: Double,
         audioUrl: String?,
         audioDelayMs: Int,
+        volumeBoost: Double,
+        decryptionKey: String?,
         promise: Promise
     ) {
         Thread {
@@ -549,25 +624,30 @@ class RemoteDeliveryModule(
             VegaLog.i(TAG, "Registered session $sessionId with headers: ${headers.keys}")
             RemoteSourceFailures.check(sourceUrl)
 
-            val ffmpegStart = if (mode == "ffmpeg") {
-                snapToKeyframe(sourceUrl, isLocal, headers, startPositionSeconds)
-            } else startPositionSeconds
-
             val isRemoteHls = !isLocal && sourceUrl.contains(".m3u8", ignoreCase = true)
-            // HLS has no container duration; sum the media playlist's #EXTINF values.
-            // Probe even when JS passed a duration: it may be a stale store value.
+            // HLS has no container duration; sum the media playlist's #EXTINF values ONLY
+            // when #EXT-X-ENDLIST proves it is VOD. Live channels/sports omit ENDLIST,
+            // so their duration must remain 0.0 (live stream) instead of ~24s!
             val resolvedDuration = if (isRemoteHls && mode != "proxy") {
                 val durationKey = metadataKey(sourceUrl, headers)
-                val probed = if (vodHlsSources.contains(sourceUrl)) {
+                val isKnownVod = vodHlsSources.contains(sourceUrl)
+                val probed = if (isKnownVod) {
                     hlsDurations.get(durationKey) { hlsPlaylistDuration(sourceUrl, headers) }
                 } else {
                     val fresh = hlsPlaylistDuration(sourceUrl, headers)
                     if (vodHlsSources.contains(sourceUrl)) hlsDurations.get(durationKey) { fresh }
                     fresh
                 }
-                VegaLog.i(TAG, "HLS duration: probed=$probed passed=$durationSeconds")
-                if (probed > 0.0) probed else durationSeconds
+                val confirmedVod = vodHlsSources.contains(sourceUrl)
+                VegaLog.i(TAG, "HLS duration: probed=$probed confirmedVod=$confirmedVod passed=$durationSeconds")
+                if (confirmedVod && probed > 0.0) probed else if (confirmedVod) durationSeconds else 0.0
             } else durationSeconds
+            val isLiveHls = isRemoteHls && !vodHlsSources.contains(sourceUrl) && resolvedDuration <= 0.0
+            val effectiveBufferLimit = if (isLiveHls) -1L else defaultPreBufferLimitBytes
+
+            val ffmpegStart = if (mode == "ffmpeg" && !isLiveHls && startPositionSeconds > 0.1) {
+                snapToKeyframe(sourceUrl, isLocal, headers, startPositionSeconds)
+            } else if (isLiveHls) 0.0 else startPositionSeconds
 
             val ffmpegPackager: FFmpegMp4Packager? = if (mode == "ffmpeg") {
                 FFmpegMp4Packager(
@@ -587,6 +667,9 @@ class RemoteDeliveryModule(
                         if (isRemoteHls && server != null) hlsProxyUrl(sessionId, it, playlist = true) else it
                     },
                     audioDelayMs = audioDelayMs,
+                    volumeBoost = volumeBoost.coerceIn(1.0, 2.0),
+                    decryptionKey = decryptionKey?.takeIf { it.isNotBlank() },
+                    preBufferLimitBytes = effectiveBufferLimit,
                     onError = { message -> sessionErrors[sessionId] = message },
                     onMediaReady = { sessionErrors.remove(sessionId); retireReadySessions(sessionId) }
                 )
@@ -605,7 +688,27 @@ class RemoteDeliveryModule(
                     VegaLog.w(TAG, "Keyframe index unavailable for HLS output: ${e.message}")
                     null
                 } ?: throw IllegalStateException("No keyframe index for HLS output")
-                HlsSegmentPackager(reactContext, sourceUrl, isLocal, headers, audioTrackIndex, resolvedDuration, keyframes, audioDelayMs)
+                HlsSegmentPackager(reactContext, sourceUrl, isLocal, headers, audioTrackIndex, resolvedDuration, keyframes, audioDelayMs, volumeBoost.coerceIn(1.0, 2.0))
+            } else null
+
+            val isLocalSourceUrl = isLocal || sourceUrl.startsWith("file://") || sourceUrl.startsWith("content://") || sourceUrl.startsWith("/")
+            val cacheRoot = File(reactContext.cacheDir, "media-prebuffer")
+            val castBufferCache: MediaBufferCache? = if (
+                (mode == "proxy" || mode == "progressive") &&
+                !isLocalSourceUrl &&
+                !isRemoteHls &&
+                !isLiveHls &&
+                effectiveBufferLimit >= 0L
+            ) {
+                MediaBufferCache(cacheRoot, sessionId, sourceUrl, headers, mimeType, httpClient, effectiveBufferLimit)
+            } else null
+            val castHlsPrefetcher: HlsVodPrefetcher? = if (
+                mode == "proxy" &&
+                isRemoteHls &&
+                !isLiveHls &&
+                effectiveBufferLimit >= 0L
+            ) {
+                HlsVodPrefetcher(cacheRoot, sessionId, headers, hlsClient, effectiveBufferLimit)
             } else null
 
             val timelineOffsetUs = if (mode == "ffmpeg") (ffmpegStart * 1_000_000.0).toLong() else 0L
@@ -624,14 +727,19 @@ class RemoteDeliveryModule(
                     else -> "video/mp4"
                 },
                 timelineOffsetUs = timelineOffsetUs,
+                preBufferLimitBytes = effectiveBufferLimit,
                 ffmpegPackager = ffmpegPackager,
-                hlsPackager = hlsPackager
+                hlsPackager = hlsPackager,
+                bufferCache = castBufferCache,
+                hlsPrefetcher = castHlsPrefetcher
             )
             val lanIp = getLocalIpAddress()
             val port = server?.listeningPort ?: 0
             if (port <= 0 || lanIp == "127.0.0.1" || server == null) {
                 ffmpegPackager?.close()
                 hlsPackager?.close()
+                castBufferCache?.close()
+                castHlsPrefetcher?.close()
                 throw IllegalStateException("Cast delivery server stopped while preparing media")
             }
             sessions[sessionId] = session
@@ -665,6 +773,7 @@ class RemoteDeliveryModule(
             result.putDouble("timelineOffsetSeconds", timelineOffset)
             result.putDouble("durationSeconds", dur)
             result.putBoolean("byteRangeSeek", mode == "hls")
+            result.putBoolean("isLive", isLiveHls)
             reactContext.runOnUiQueueThread { promise.resolve(result) }
         } catch (e: Exception) {
             reactContext.runOnUiQueueThread { promise.reject("SESSION_REG_ERROR", e.message, e) }
@@ -712,17 +821,165 @@ class RemoteDeliveryModule(
     }
 
     @ReactMethod
-    fun unregisterSession(sessionId: String, promise: Promise) {
-        VegaLog.i(TAG, "Delivery unregister requested session=$sessionId graceMs=8000")
+    fun prepareLocalBuffer(
+        sessionId: String,
+        sourceUrl: String,
+        headersMap: ReadableMap?,
+        mimeType: String,
+        preBufferLimitBytes: Double,
+        promise: Promise
+    ) {
         Thread {
             try {
-                Thread.sleep(8_000)
-            } catch (_: Exception) {}
+                if (server == null) {
+                    val newServer = RemoteHttpServer(0)
+                    newServer.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
+                    server = newServer
+                    MediaBufferCache.cleanupOrphaned(File(reactContext.cacheDir, "media-prebuffer"), sessions.keys)
+                }
+                val port = server?.listeningPort ?: 0
+                if (port <= 0) throw IllegalStateException("Local buffer server failed to start")
+
+                val headers = mutableMapOf<String, String>()
+                headersMap?.toHashMap()?.forEach { (k, v) ->
+                    if (v != null) headers[k] = v.toString()
+                }
+                if (!sourceUrl.startsWith("file://") && !sourceUrl.startsWith("content://")) {
+                    try {
+                        val cookie = android.webkit.CookieManager.getInstance().getCookie(sourceUrl)
+                        if (!cookie.isNullOrBlank() && !headers.keys.any { it.equals("cookie", ignoreCase = true) }) {
+                            headers["Cookie"] = cookie
+                        }
+                    } catch (_: Exception) {}
+                }
+
+                val limit = preBufferLimitBytes.toLong()
+                defaultPreBufferLimitBytes = limit
+                val isHls = sourceUrl.contains(".m3u8", ignoreCase = true) ||
+                    mimeType.contains("mpegurl", ignoreCase = true) ||
+                    mimeType.equals("hls", ignoreCase = true)
+                val cacheRoot = File(reactContext.cacheDir, "media-prebuffer")
+
+                val bufferCache: MediaBufferCache? = if (!isHls) {
+                    MediaBufferCache(cacheRoot, sessionId, sourceUrl, headers, mimeType.ifBlank { "video/mp4" }, httpClient, limit).apply {
+                        start()
+                    }
+                } else null
+                val hlsPrefetcher: HlsVodPrefetcher? = if (isHls) {
+                    HlsVodPrefetcher(cacheRoot, sessionId, headers, hlsClient, limit)
+                } else null
+
+                val mode = if (isHls) "hls-buffer" else "local-buffer"
+                val session = MediaSession(
+                    sessionId = sessionId,
+                    sourceUrl = sourceUrl,
+                    isLocal = false,
+                    headers = headers,
+                    audioTrackIndex = 0,
+                    mode = mode,
+                    mimeType = if (isHls) "application/x-mpegurl" else mimeType.ifBlank { "video/mp4" },
+                    preBufferLimitBytes = limit,
+                    bufferCache = bufferCache,
+                    hlsPrefetcher = hlsPrefetcher
+                )
+                sessions[sessionId] = session
+
+                val streamUrl = if (isHls) {
+                    hlsProxyUrl(sessionId, sourceUrl, playlist = true)
+                } else {
+                    "http://127.0.0.1:$port/buffer/$sessionId/stream"
+                }
+
+                val result = Arguments.createMap()
+                result.putString("sessionId", sessionId)
+                result.putString("streamUrl", streamUrl)
+                result.putString("mimeType", session.mimeType)
+                reactContext.runOnUiQueueThread { promise.resolve(result) }
+            } catch (e: Exception) {
+                reactContext.runOnUiQueueThread { promise.reject("LOCAL_BUFFER_ERROR", e.message, e) }
+            }
+        }.start()
+    }
+
+    @ReactMethod
+    fun getBufferProgress(sessionId: String, promise: Promise) {
+        val s = sessions[sessionId]
+        val map = Arguments.createMap()
+        if (s == null) {
+            map.putDouble("bufferedEndBytes", 0.0)
+            map.putDouble("totalBytes", 0.0)
+            map.putDouble("bufferedFraction", 0.0)
+            map.putDouble("bufferedSeconds", 0.0)
+            map.putDouble("totalSeconds", 0.0)
+            map.putDouble("activeAheadBytes", 0.0)
+            promise.resolve(map)
+            return
+        }
+        val bc = s.bufferCache
+        val hls = s.hlsPrefetcher
+        val ff = s.ffmpegPackager
+        when {
+            bc != null -> {
+                val p = bc.getProgress()
+                val frac = if (p.totalBytes > 0L) (p.bufferedEndBytes.toDouble() / p.totalBytes.toDouble()).coerceIn(0.0, 1.0) else 0.0
+                map.putDouble("bufferedEndBytes", p.bufferedEndBytes.toDouble())
+                map.putDouble("totalBytes", p.totalBytes.toDouble())
+                map.putDouble("bufferedFraction", frac)
+                map.putDouble("bufferedSeconds", 0.0)
+                map.putDouble("totalSeconds", 0.0)
+                map.putDouble("activeAheadBytes", p.activeAheadBytes.toDouble())
+            }
+            hls != null -> {
+                val p = hls.getProgress()
+                val frac = if (p.totalSeconds > 0.0) (p.bufferedSeconds / p.totalSeconds).coerceIn(0.0, 1.0) else 0.0
+                map.putDouble("bufferedEndBytes", p.bufferedBytes.toDouble())
+                map.putDouble("totalBytes", 0.0)
+                map.putDouble("bufferedFraction", frac)
+                map.putDouble("bufferedSeconds", p.bufferedSeconds)
+                map.putDouble("totalSeconds", p.totalSeconds)
+                map.putDouble("activeAheadBytes", p.bufferedBytes.toDouble())
+            }
+            ff != null -> {
+                val produced = ff.getProducedBytes()
+                val total = ff.totalSizeBytes
+                val frac = if (total > 0L) (produced.toDouble() / total.toDouble()).coerceIn(0.0, 1.0) else 0.0
+                map.putDouble("bufferedEndBytes", produced.toDouble())
+                map.putDouble("totalBytes", total.toDouble())
+                map.putDouble("bufferedFraction", frac)
+                map.putDouble("bufferedSeconds", 0.0)
+                map.putDouble("totalSeconds", ff.durationSeconds)
+                map.putDouble("activeAheadBytes", produced.toDouble())
+            }
+            else -> {
+                map.putDouble("bufferedEndBytes", 0.0)
+                map.putDouble("totalBytes", 0.0)
+                map.putDouble("bufferedFraction", 0.0)
+                map.putDouble("bufferedSeconds", 0.0)
+                map.putDouble("totalSeconds", 0.0)
+                map.putDouble("activeAheadBytes", 0.0)
+            }
+        }
+        promise.resolve(map)
+    }
+
+    @ReactMethod
+    fun unregisterSession(sessionId: String, promise: Promise) {
+        val current = sessions[sessionId]
+        val immediate = current?.mode == "local-buffer" || current?.mode == "hls-buffer"
+        VegaLog.i(TAG, "Delivery unregister requested session=$sessionId immediate=$immediate")
+        Thread {
+            if (!immediate) {
+                try {
+                    Thread.sleep(8_000)
+                } catch (_: Exception) {}
+            }
             val s = sessions.remove(sessionId)
             retireAfterReady.remove(sessionId)
             retireAfterReady.values.forEach { it.remove(sessionId) }
             s?.ffmpegPackager?.close()
             s?.hlsPackager?.close()
+            s?.bufferCache?.close()
+            s?.hlsPrefetcher?.close()
             sessionErrors.remove(sessionId)
         }.start()
         promise.resolve(true)
@@ -1484,6 +1741,11 @@ class RemoteDeliveryModule(
 
             return try {
                 when (endpoint) {
+                    "buffer" -> {
+                        val cache = mediaSession.bufferCache
+                            ?: return addCors(newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Buffer unavailable"), corsHeaders)
+                        cache.serve(rangeHeader, method, corsHeaders)
+                    }
                     "proxy" -> handleProxy(mediaSession, rangeHeader, method, corsHeaders)
                     "dlna" -> handleDlnaProgressive(mediaSession, rangeHeader, method, corsHeaders)
                     "hlsout" -> handleHlsOutput(mediaSession, parts.getOrNull(2), method, corsHeaders)
@@ -1785,6 +2047,9 @@ class RemoteDeliveryModule(
             if (session.isLocal || source.startsWith("content://") || source.startsWith("file://") || source.startsWith("/")) {
                 return serveLocalSource(source, session.mimeType, rangeHeader, corsHeaders)
             }
+            session.bufferCache?.let { cache ->
+                return cache.serve(rangeHeader, method, corsHeaders)
+            }
 
             val requestBuilder = Request.Builder().url(session.sourceUrl)
             session.headers.forEach { (k, v) -> requestBuilder.header(k, v) }
@@ -1800,6 +2065,9 @@ class RemoteDeliveryModule(
             val okResponse = executeMediaRequest(httpClient, requestBuilder.build())
             val responseStatus = Response.Status.lookup(okResponse.code) ?: Response.Status.INTERNAL_ERROR
             val body = okResponse.body
+            if (body == null) {
+                okResponse.close()
+            }
             val inputStream = body?.byteStream() ?: ByteArrayInputStream(ByteArray(0))
             val contentLength = body?.contentLength() ?: -1L
             val contentType = okResponse.header("Content-Type") ?: session.mimeType
@@ -1822,6 +2090,8 @@ class RemoteDeliveryModule(
             val source = session.sourceUrl.trim()
             val response = if (session.isLocal || source.startsWith("content://") || source.startsWith("file://") || source.startsWith("/")) {
                 serveLocalSource(source, session.mimeType, rangeHeader, corsHeaders)
+            } else if (session.bufferCache != null) {
+                session.bufferCache.serve(rangeHeader, method, corsHeaders)
             } else {
                 handleProxy(session, rangeHeader, method, corsHeaders)
             }
@@ -1832,6 +2102,19 @@ class RemoteDeliveryModule(
             response.addHeader("transferMode.dlna.org", "Streaming")
             response.addHeader("realTimeInfo.dlna.org", "DLNA.ORG_TLAG=*")
             return response
+        }
+
+        private fun skipFully(stream: InputStream, bytesToSkip: Long) {
+            var remaining = bytesToSkip
+            while (remaining > 0L) {
+                val skipped = stream.skip(remaining)
+                if (skipped > 0L) {
+                    remaining -= skipped
+                } else {
+                    if (stream.read() == -1) break
+                    remaining -= 1L
+                }
+            }
         }
 
         private fun serveLocalSource(
@@ -1881,7 +2164,7 @@ class RemoteDeliveryModule(
                 val stream = reactContext.contentResolver.openInputStream(uri)
                     ?: return addCors(newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Cannot open stream"), corsHeaders)
                 try {
-                    stream.skip(start)
+                    skipFully(stream, start)
                 } catch (_: Exception) {}
 
                 val resp = newFixedLengthResponse(Response.Status.PARTIAL_CONTENT, mimeType, stream, contentLength)
@@ -1932,7 +2215,13 @@ class RemoteDeliveryModule(
 
             val contentLength = end - start + 1
             val fis = FileInputStream(file)
-            fis.skip(start)
+            if (start > 0L) {
+                try {
+                    fis.channel.position(start)
+                } catch (_: Exception) {
+                    skipFully(fis, start)
+                }
+            }
 
             val resp = newFixedLengthResponse(Response.Status.PARTIAL_CONTENT, mimeType, fis, contentLength)
             resp.addHeader("Accept-Ranges", "bytes")

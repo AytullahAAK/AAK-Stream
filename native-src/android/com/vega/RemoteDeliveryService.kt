@@ -21,10 +21,12 @@ import android.os.Looper
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
+import com.facebook.react.modules.network.OkHttpClientProvider
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class RemoteDeliveryService : Service() {
 
@@ -127,7 +129,7 @@ class RemoteDeliveryService : Service() {
     private var mediaSession: MediaSession? = null
     private var notificationManager: NotificationManager? = null
 
-    private var currentTitle = "Vega Cast"
+    private var currentTitle = "AAK Cast"
     private var currentSubtitle = "Casting media"
     private var currentArtworkUrl: String? = null
     private var currentArtworkBitmap: Bitmap? = null
@@ -155,10 +157,15 @@ class RemoteDeliveryService : Service() {
         mainHandler.postDelayed(flushSkip, SKIP_DEBOUNCE_MS)
     }
 
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
-        .build()
+    private val artworkGeneration = AtomicInteger(0)
+
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClientProvider.getOkHttpClient()
+            .newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .build()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -461,7 +468,22 @@ class RemoteDeliveryService : Service() {
         }
     }
 
+    private fun decodeSampledArtwork(bytes: ByteArray, maxDim: Int = 512): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sampleSize = 1
+        while (bounds.outWidth / sampleSize > maxDim || bounds.outHeight / sampleSize > maxDim) {
+            sampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }
+
     private fun loadArtworkAsync(url: String?) {
+        val gen = artworkGeneration.incrementAndGet()
         if (url.isNullOrBlank()) {
             currentArtworkBitmap = null
             updateMediaSessionMetadata()
@@ -475,23 +497,27 @@ class RemoteDeliveryService : Service() {
                         val req = Request.Builder().url(url).build()
                         httpClient.newCall(req).execute().use { resp ->
                             if (resp.isSuccessful) {
-                                resp.body?.byteStream()?.let { BitmapFactory.decodeStream(it) }
+                                resp.body?.bytes()?.let { decodeSampledArtwork(it) }
                             } else null
                         }
                     }
                     url.startsWith("file://") -> {
-                        BitmapFactory.decodeFile(Uri.parse(url).path)
+                        val f = Uri.parse(url).path?.let { File(it) }
+                        if (f != null && f.exists()) decodeSampledArtwork(f.readBytes()) else null
                     }
                     url.startsWith("/") -> {
-                        BitmapFactory.decodeFile(url)
+                        val f = File(url)
+                        if (f.exists()) decodeSampledArtwork(f.readBytes()) else null
                     }
                     else -> null
                 }
 
-                if (bitmap != null) {
+                if (bitmap != null && artworkGeneration.get() == gen && running) {
                     currentArtworkBitmap = bitmap
                     updateMediaSessionMetadata()
                     updateNotification()
+                } else {
+                    bitmap?.recycle()
                 }
             } catch (e: Exception) {
                 VegaLog.w(TAG, "Artwork load failed: ${e.message}")
@@ -575,7 +601,7 @@ class RemoteDeliveryService : Service() {
 
         builder.setStyle(mediaStyle)
             .setSmallIcon(iconRes)
-            .setContentTitle(if (currentTitle.isNotBlank()) currentTitle else "Vega Media")
+            .setContentTitle(if (currentTitle.isNotBlank()) currentTitle else "AAK Media")
             .setContentText(if (currentSubtitle.isNotBlank()) currentSubtitle else "Casting")
             .setContentIntent(contentPendingIntent)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -609,10 +635,12 @@ class RemoteDeliveryService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        artworkGeneration.incrementAndGet()
         mainHandler.removeCallbacksAndMessages(null)
         running = false
         deliveryRuntime?.closeDelivery()
         releaseLocks()
+        currentArtworkBitmap = null
 
         try {
             mediaSession?.isActive = false

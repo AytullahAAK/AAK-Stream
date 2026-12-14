@@ -1,6 +1,7 @@
 // One cancellable job per lane: background and user-visible checks. Native transitions and gestures
 // explicitly hold the queue; requestIdleCallback alone cannot see those.
-const interactions = new Set<string>();
+const interactions = new Map<string, number>();
+const STALE_INTERACTION_MS = 1800;
 type Job = {
   run: (signal: AbortSignal) => void | Promise<void>;
   controller: AbortController;
@@ -11,13 +12,25 @@ let scheduled = false;
 let running = false;
 let foregroundRunning = false;
 
+const pruneStaleInteractions = () => {
+  if (!interactions.size) return;
+  const now = Date.now();
+  for (const [key, startedAt] of interactions) {
+    if (now - startedAt >= STALE_INTERACTION_MS) {
+      interactions.delete(key);
+    }
+  }
+};
+
 const pump = () => {
+  pruneStaleInteractions();
   if (scheduled || interactions.size || !jobs.length) return;
   const canRun = (job: Job) => job.foreground ? !foregroundRunning : !running;
   if (!jobs.some(canRun)) return;
   scheduled = true;
   const start = () => {
     scheduled = false;
+    pruneStaleInteractions();
     if (interactions.size) return;
     let index = jobs.findIndex(job => job.foreground && canRun(job));
     if (index < 0) index = jobs.findIndex(canRun);
@@ -56,11 +69,15 @@ const pump = () => {
 };
 
 export const beginUIInteraction = (key: string): void => {
-  interactions.add(key);
+  interactions.set(key, Date.now());
 };
 export const endUIInteraction = (key: string): void => {
   interactions.delete(key);
   pump();
+};
+export const isUIInteracting = (): boolean => {
+  pruneStaleInteractions();
+  return interactions.size > 0;
 };
 
 export const scheduleWhenIdle = (

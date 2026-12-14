@@ -8,21 +8,30 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import {BlurView} from 'expo-blur';
-import LinearGradient from 'react-native-linear-gradient';
+import {useBlurTarget} from './BlurTargetContext';
+import {
+  LiquidGlassBackdrop,
+  getLiquidGlassBorderColor,
+} from './ui/LiquidGlassBackdrop';
 import Animated, {
   Extrapolation,
   interpolate,
   runOnJS,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withTiming,
   Easing,
 } from 'react-native-reanimated';
+import {
+  getPopupTimingDuration,
+  MOTION_EASING_CURVES,
+} from '../lib/motion/motionSystem';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import AppText from './ui/Text';
 import {TVFocusable} from './tv';
+import {getAdaptiveModalSize} from '../lib/layout/responsive';
 import {isTV} from '../lib/tv';
 import {useAAKTheme, useM3Colors} from '../theme/M3PaletteContext';
 import {
@@ -47,31 +56,18 @@ export type AccountPopupRoute =
 
 interface AccountPopupProps {
   visible: boolean;
-  blurTarget?: React.RefObject<View | null>;
+  blurTarget?: View | React.RefObject<View | null> | null;
   onClose: () => void;
-  onOpenSources: () => void;
+  onOpenSources?: () => void;
   onNavigate: (route: AccountPopupRoute) => void;
 }
 
-const DARK_POPUP_GRADIENT = [
-  'rgba(24, 30, 44, 0.72)',
-  'rgba(15, 19, 28, 0.86)',
-];
-const LIGHT_POPUP_GRADIENT = [
-  'rgba(255, 252, 247, 0.78)',
-  'rgba(239, 232, 221, 0.88)',
-];
-
-const POPUP_TIMING = {
-  duration: 210,
-  easing: Easing.bezier(0.22, 1, 0.36, 1),
-};
+const POPUP_EASING = Easing.bezier(...MOTION_EASING_CURVES.standard);
 
 export default function AccountPopup({
   visible,
-  blurTarget,
+  blurTarget: _blurTarget,
   onClose,
-  onOpenSources,
   onNavigate,
 }: AccountPopupProps) {
   const colors = useM3Colors();
@@ -80,6 +76,11 @@ export default function AccountPopup({
   const insets = useSafeAreaInsets();
   const floatingTabBarInset = useFloatingTabBarInset();
   const {width: windowWidth, height: windowHeight} = useWindowDimensions();
+  const contextBlurTarget = useBlurTarget();
+  const effectiveBlurTarget =
+    _blurTarget && 'current' in _blurTarget
+      ? _blurTarget.current ?? contextBlurTarget
+      : _blurTarget ?? contextBlurTarget;
 
   const profile = useAccountStore(state => state.profile);
   const membership = useAccountStore(state => state.membership);
@@ -87,6 +88,7 @@ export default function AccountPopup({
   const activated = useActivationStore(state => state.activated);
   const shortDeviceId = useActivationStore(state => state.shortDeviceId);
 
+  const reducedMotion = Boolean(useReducedMotion());
   const [mounted, setMounted] = useState(visible);
   const mountedRef = useRef(visible);
   const transitionIdRef = useRef(0);
@@ -99,6 +101,10 @@ export default function AccountPopup({
   }, []);
 
   useEffect(() => {
+    const timing = {
+      duration: getPopupTimingDuration(reducedMotion),
+      easing: POPUP_EASING,
+    };
     if (visible) {
       transitionIdRef.current += 1;
       if (!mountedRef.current) {
@@ -106,23 +112,23 @@ export default function AccountPopup({
         mountedRef.current = true;
         setMounted(true);
         const rafId = requestAnimationFrame(() => {
-          progress.value = withTiming(1, POPUP_TIMING);
+          progress.value = withTiming(1, timing);
         });
         return () => cancelAnimationFrame(rafId);
       }
-      progress.value = withTiming(1, POPUP_TIMING);
+      progress.value = withTiming(1, timing);
       return;
     }
 
     if (!mountedRef.current) return;
     transitionIdRef.current += 1;
     const id = transitionIdRef.current;
-    progress.value = withTiming(0, POPUP_TIMING, finished => {
+    progress.value = withTiming(0, timing, finished => {
       if (finished) {
         runOnJS(finishClose)(id);
       }
     });
-  }, [finishClose, progress, visible]);
+  }, [finishClose, progress, reducedMotion, visible]);
 
   useEffect(() => {
     if (!visible) return;
@@ -133,14 +139,17 @@ export default function AccountPopup({
     return () => sub.remove();
   }, [onClose, visible]);
 
-  const cardWidth = isTV ? 372 : Math.min(windowWidth - 32, 344);
   const topOffset = isTV ? 76 : insets.top + 58;
   const leftOffset = isTV ? 24 : 16;
-  const maxCardHeight = Math.min(
-    windowHeight - topOffset - (isTV ? 36 : floatingTabBarInset + 20),
-    540,
+  const {width: cardWidth, maxHeight: maxCardHeight} = getAdaptiveModalSize(
+    windowWidth,
+    windowHeight,
+    isTV ? 372 : 360,
+    640,
+    32,
+    topOffset + (isTV ? 36 : floatingTabBarInset + 20),
   );
-  const useAndroidBlur = Boolean(blurTarget?.current);
+  // Keep live BlurView on iOS only; Android uses lightweight translucent Liquid Glass.
 
   const backdropStyle = useAnimatedStyle(() => ({
     opacity: interpolate(progress.value, [0, 1], [0, 1], Extrapolation.CLAMP),
@@ -182,16 +191,6 @@ export default function AccountPopup({
       pointerEvents={visible ? 'auto' : 'none'}
       style={[StyleSheet.absoluteFill, {zIndex: 65}]}>
       <Animated.View style={[StyleSheet.absoluteFill, backdropStyle]}>
-        {(Platform.OS === 'ios' || useAndroidBlur) && (
-          <BlurView
-            style={StyleSheet.absoluteFill}
-            tint={isDark ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'}
-            intensity={isDark ? 36 : 42}
-            blurReductionFactor={3.2}
-            blurMethod={useAndroidBlur ? 'dimezisBlurView' : undefined}
-            blurTarget={blurTarget}
-          />
-        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Close account popup"
@@ -200,9 +199,7 @@ export default function AccountPopup({
           style={[
             StyleSheet.absoluteFill,
             {
-              backgroundColor: isDark
-                ? 'rgba(7, 10, 16, 0.38)'
-                : 'rgba(29, 27, 24, 0.16)',
+              backgroundColor: glass.backdrop,
             },
           ]}
         />
@@ -213,34 +210,23 @@ export default function AccountPopup({
           styles.popupCard,
           cardStyle,
           {
+            backgroundColor: 'transparent',
             top: topOffset,
             left: leftOffset,
             width: cardWidth,
             maxHeight: maxCardHeight,
-            borderColor: glass.borderStrong,
+            borderColor: getLiquidGlassBorderColor(isDark),
           },
         ]}>
-        {(Platform.OS === 'ios' || useAndroidBlur) && (
-          <BlurView
-            style={StyleSheet.absoluteFill}
-            tint={
-              isDark
-                ? 'systemUltraThinMaterialDark'
-                : 'systemUltraThinMaterialLight'
-            }
-            intensity={isDark ? 72 : 78}
-            blurReductionFactor={2.6}
-            blurMethod={useAndroidBlur ? 'dimezisBlurView' : undefined}
-            blurTarget={blurTarget}
-          />
-        )}
-        <LinearGradient
-          colors={isDark ? DARK_POPUP_GRADIENT : LIGHT_POPUP_GRADIENT}
-          start={{x: 0, y: 0}}
-          end={{x: 1, y: 1}}
-          style={StyleSheet.absoluteFill}
+        <LiquidGlassBackdrop
+          variant="popup"
+          blurActive={
+            visible && (Platform.OS === 'ios' || Boolean(effectiveBlurTarget))
+          }
+          blurTarget={effectiveBlurTarget}
+          isDark={isDark}
+          topRimInset={18}
         />
-
         <ScrollView
           bounces={false}
           showsVerticalScrollIndicator={false}
@@ -303,13 +289,31 @@ export default function AccountPopup({
                 style={{color: colors.onSurfaceVariant}}>
                 {isGuest
                   ? 'Guest Mode · Local library & history active'
-                  : `${profile.email} · Demo Preview`}
+                  : profile.accountId
+                    ? `@${profile.username} · ${profile.accountId}`
+                    : `@${profile.username}`}
               </AppText>
             </View>
           </View>
 
           {/* Status chips */}
           <View style={styles.chipRow}>
+            {!isGuest ? (
+              <View
+                style={[
+                  styles.chip,
+                  {backgroundColor: glass.pillFill, borderColor: glass.border},
+                ]}>
+                <MaterialCommunityIcons
+                  name={profile.isCloudBacked ? 'cloud-check-outline' : 'database-lock-outline'}
+                  size={13}
+                  color={profile.isCloudBacked ? colors.primary : '#34D399'}
+                />
+                <AppText role="labelSmall" style={{color: colors.onSurface}}>
+                  {profile.isCloudBacked ? 'Cloud Account' : 'Offline Account'}
+                </AppText>
+              </View>
+            ) : null}
             <View
               style={[
                 styles.chip,
@@ -349,8 +353,8 @@ export default function AccountPopup({
             <PopupMenuRow
               hasTVPreferredFocus={isTV}
               icon="login"
-              title="Sign In or Create Account"
-              subtitle="Account UI preview · Cloud sync coming soon"
+              title="Sign In or Offline Account"
+              subtitle="Create local Account ID or sign in · Cloud sync soon"
               highlight={true}
               colors={colors}
               glass={glass}
@@ -362,7 +366,7 @@ export default function AccountPopup({
                 hasTVPreferredFocus={isTV}
                 icon="account-circle-outline"
                 title="Profile Dashboard"
-                subtitle={`@${profile.username} · Edit avatar & info`}
+                subtitle={`${profile.accountId ?? `@${profile.username}`} · Edit avatar & info`}
                 highlight={true}
                 colors={colors}
                 glass={glass}
@@ -371,7 +375,7 @@ export default function AccountPopup({
               <PopupMenuRow
                 icon="account-cog-outline"
                 title="Manage Account"
-                subtitle="Account identity & demo session details"
+                subtitle="Account ID, local password & cloud readiness"
                 colors={colors}
                 glass={glass}
                 onPress={() => handleAction('AccountManage')}
@@ -379,7 +383,7 @@ export default function AccountPopup({
             </>
           )}
 
-          {/* Premium + Sources + Device + Security */}
+          {/* Premium + Device + Security + Settings */}
           <PopupMenuRow
             icon="crown-outline"
             iconAccent={AAK_BRAND.accentGold}
@@ -388,15 +392,6 @@ export default function AccountPopup({
             colors={colors}
             glass={glass}
             onPress={() => handleAction('AAKPremium')}
-          />
-
-          <PopupMenuRow
-            icon="layers-triple-outline"
-            title="Content Sources"
-            subtitle="Switch active catalog provider"
-            colors={colors}
-            glass={glass}
-            onPress={onOpenSources}
           />
 
           <PopupMenuRow
@@ -432,8 +427,8 @@ export default function AccountPopup({
               <PopupMenuRow
                 icon="logout"
                 iconAccent="#F87171"
-                title="Sign Out to Guest Mode"
-                subtitle="Keeps watch history, downloads & activation"
+                title="Log Out to Guest Mode"
+                subtitle="Keeps watch history, offline account & activation"
                 colors={colors}
                 glass={glass}
                 onPress={async () => {
@@ -522,17 +517,14 @@ function PopupMenuRow({
 const styles = StyleSheet.create({
   popupCard: {
     position: 'absolute',
-    borderRadius: 26,
-    borderWidth: 1,
+    borderRadius: 28,
+    borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
-    elevation: 18,
-    shadowColor: '#000',
-    shadowOffset: {width: 0, height: 14},
-    shadowOpacity: 0.34,
-    shadowRadius: 24,
+    elevation: 6,
   },
   scrollContent: {
     padding: 14,
+    paddingBottom: 16,
     gap: 6,
   },
   profileHeader: {

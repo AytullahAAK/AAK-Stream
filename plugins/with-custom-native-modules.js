@@ -171,6 +171,7 @@ allprojects {
       'AppRestartPackage()',
       'DeviceActivationPackage()',
       'ApkVerificationPackage()',
+      'AccountVaultPackage()',
     ];
 
     for (const pkg of packagesToAdd) {

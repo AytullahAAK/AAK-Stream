@@ -163,6 +163,18 @@ class HttpDownloadModule(
 
     override fun invalidate() {
         runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
+        fileCalls.values.forEach { calls ->
+            calls.forEach { call -> runCatching { call.cancel() } }
+        }
+        fileCalls.clear()
+        jobs.values.forEach { job ->
+            job.cancelled = true
+            job.cancelCalls()
+            synchronized(job.monitor) {
+                job.userPaused = false
+                job.monitor.notifyAll()
+            }
+        }
         super.invalidate()
     }
 
@@ -337,7 +349,7 @@ class HttpDownloadModule(
                 if (error is VirtualMachineError || error is ThreadDeath) throw error
                 File(outputPath).delete()
                 promise.reject("MUX_NATIVE_UNAVAILABLE",
-                    "Video finalization is unavailable on this device. Update Vega to a build with matching FFmpeg libraries.", error)
+                    "Video finalization is unavailable on this device. Update AAK Stream to a build with matching FFmpeg libraries.", error)
             }
         }.apply { isDaemon = true }.start()
     }
@@ -379,7 +391,7 @@ class HttpDownloadModule(
                 if (error is VirtualMachineError || error is ThreadDeath) throw error
                 output.delete()
                 promise.reject("HLS_NATIVE_UNAVAILABLE",
-                    "Video finalization is unavailable on this device. Update Vega to a build with matching FFmpeg libraries.", error)
+                    "Video finalization is unavailable on this device. Update AAK Stream to a build with matching FFmpeg libraries.", error)
             }
         }.apply { isDaemon = true }.start()
     }

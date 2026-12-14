@@ -62,6 +62,8 @@ export enum SettingsKeys {
   ENABLE_VOLUME_BOOST = 'enableVolumeBoost',
   FORWARD_BUFFER_MB = 'forwardBufferMB',
   BACK_BUFFER_MB = 'backBufferMB',
+  FULL_MOVIE_BUFFER = 'fullMovieBuffer',
+  PRE_BUFFER_LIMIT_MB = 'preBufferLimitMB',
   SEEK_INTERVAL = 'seekInterval',
   PLAYBACK_SPEED = 'playbackSpeed',
   DEFAULT_RESIZE_MODE = 'defaultResizeMode',
@@ -139,9 +141,17 @@ export enum SettingsKeys {
  */
 export const BUFFER_LIMITS = {
   forwardMin: 16,
-  forwardMax: 256,
-  backMax: 128,
+  forwardMax: 512,
+  backMax: 256,
   step: 16,
+} as const;
+
+export const PRE_BUFFER_LIMIT_BOUNDS = {
+  min: 0,
+  max: 4096,
+  step: 128,
+  unlimitedSliderValue: 4224,
+  defaultCustomMB: 512,
 } as const;
 /** Connections one download may open; servers that refuse extra ones lower it. */
 export const MIN_DOWNLOAD_CONNECTIONS = 1;
@@ -189,8 +199,8 @@ const isAllowedPlaybackSpeed = (value: unknown): value is number =>
   value >= PLAYBACK_SPEED_MIN && value <= PLAYBACK_SPEED_MAX &&
   Math.abs(value / PLAYBACK_SPEED_STEP - Math.round(value / PLAYBACK_SPEED_STEP)) < 1e-6;
 
-const DEFAULT_FORWARD_BUFFER_MB = 96;
-const DEFAULT_BACK_BUFFER_MB = 16;
+const DEFAULT_FORWARD_BUFFER_MB = 512;
+const DEFAULT_BACK_BUFFER_MB = 64;
 
 /** Rounds to the slider step and clamps; falls back for missing values. */
 const clampBufferMB = (
@@ -202,6 +212,19 @@ const clampBufferMB = (
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
   const stepped = Math.round(value / BUFFER_LIMITS.step) * BUFFER_LIMITS.step;
   return Math.min(Math.max(stepped, min), max);
+};
+
+const clampPreBufferLimitMB = (value: number | undefined): number => {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return PRE_BUFFER_LIMIT_BOUNDS.defaultCustomMB;
+  }
+  const stepped =
+    Math.round(value / PRE_BUFFER_LIMIT_BOUNDS.step) *
+    PRE_BUFFER_LIMIT_BOUNDS.step;
+  return Math.min(
+    Math.max(stepped, PRE_BUFFER_LIMIT_BOUNDS.min),
+    PRE_BUFFER_LIMIT_BOUNDS.max,
+  );
 };
 
 export class SettingsStorage {
@@ -273,7 +296,11 @@ export class SettingsStorage {
   }
 
   getPrimaryColor(): string {
-    return mainStorage.getString(SettingsKeys.PRIMARY_COLOR) || '#FFFFFF';
+    const saved = mainStorage.getString(SettingsKeys.PRIMARY_COLOR);
+    if (!saved || saved.toUpperCase() === '#FFFFFF') {
+      return '#1F7A4C';
+    }
+    return saved;
   }
 
   setPrimaryColor(color: string): void {
@@ -289,7 +316,11 @@ export class SettingsStorage {
   }
 
   getCustomColor(): string {
-    return mainStorage.getString(SettingsKeys.CUSTOM_COLOR) || '#FFFFFF';
+    const saved = mainStorage.getString(SettingsKeys.CUSTOM_COLOR);
+    if (!saved || saved.toUpperCase() === '#FFFFFF') {
+      return '#1F7A4C';
+    }
+    return saved;
   }
 
   setCustomColor(color: string): void {
@@ -671,6 +702,43 @@ export class SettingsStorage {
       SettingsKeys.BACK_BUFFER_MB,
       clampBufferMB(mb, 0, BUFFER_LIMITS.backMax, DEFAULT_BACK_BUFFER_MB),
     );
+  }
+
+  /** On by default: buffers the entire movie ahead (disk cache + safe RAM ceiling) like Stremio. */
+  isFullMovieBufferEnabled(): boolean {
+    return mainStorage.getBool(SettingsKeys.FULL_MOVIE_BUFFER, true);
+  }
+
+  setFullMovieBufferEnabled(enabled: boolean): void {
+    mainStorage.setBool(SettingsKeys.FULL_MOVIE_BUFFER, enabled);
+  }
+
+  /** Custom pre-buffer limit in MB when full-movie mode is off (0 = Off). */
+  getPreBufferLimitMB(): number {
+    return clampPreBufferLimitMB(
+      mainStorage.getNumber(SettingsKeys.PRE_BUFFER_LIMIT_MB),
+    );
+  }
+
+  setPreBufferLimitMB(mb: number): void {
+    mainStorage.setNumber(
+      SettingsKeys.PRE_BUFFER_LIMIT_MB,
+      clampPreBufferLimitMB(mb),
+    );
+  }
+
+  /**
+   * Byte cap passed to native disk pre-buffering (Main Player, Cast, Torrent):
+   * - `0` => unlimited full-movie pre-buffering ahead on disk
+   * - `> 0` => exact byte ceiling ahead of active playback
+   * - `-1` => disk pre-buffering disabled
+   */
+  getEffectiveBufferLimitBytes(): number {
+    if (this.isFullMovieBufferEnabled()) {
+      return 0;
+    }
+    const mb = this.getPreBufferLimitMB();
+    return mb <= 0 ? -1 : mb * 1024 * 1024;
   }
 
   getPlaybackSpeed(): number {

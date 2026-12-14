@@ -108,6 +108,8 @@ export interface VideoPlayerProps extends ReactVideoProps {
   seekbarScale?: number;
   /** Temporarily freeze playback without changing the user's pause state. */
   playbackSuspended?: boolean;
+  /** Optional 0..1 fraction from native disk pre-buffering (shown on seekbar). */
+  externalBufferedFraction?: number;
 
   /**
    * If true, show the time remaing, else show the current time in the Player.
@@ -320,4 +322,9 @@ export interface VideoPlayerProps extends ReactVideoProps {
 
   /** Skip intervals (intro/outro/recap) to display as gaps in the seekbar */
   skips?: SkipInterval[];
+
+  /** Optional IMDb logo / title and backdrop for pre-playback Stremio-style loading */
+  imdbLogo?: string;
+  imdbTitle?: string;
+  loadingBackdrop?: string;
 }

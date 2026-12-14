@@ -40,21 +40,32 @@ class AmbientVideoModule(context: ReactApplicationContext) : ReactContextBaseJav
     private var lastHdrDiagnostic = ""
     private var lastDolbyDiagnostic = ""
     private val hdrObservers = java.util.WeakHashMap<ExoPlayer, HdrOutputObserver>()
-    // Codec capabilities are static for this process. Avoid enumeration on every badge poll.
-    private val dolbyProfilesByDecoder by lazy {
-        val profiles = mutableMapOf<String, Set<Int>>()
-        try {
-            for (codec in MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos) {
+    // Codec capabilities are static for this process. Warm asynchronously so hdrStatus never
+    // blocks the Android UI thread with MediaCodecList Binder IPC.
+    @Volatile
+    private var dolbyProfilesByDecoder: Map<String, Set<Int>>? = null
+    private val dolbyProfilesLoading = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun ensureDolbyProfilesLoaded(): Map<String, Set<Int>>? {
+        dolbyProfilesByDecoder?.let { return it }
+        if (dolbyProfilesLoading.compareAndSet(false, true)) {
+            Thread({
+                val profiles = mutableMapOf<String, Set<Int>>()
                 try {
-                    if (codec.isEncoder) continue
-                    val type = codec.supportedTypes.firstOrNull { it.equals("video/dolby-vision", true) } ?: continue
-                    val supportedProfiles = codec.getCapabilitiesForType(type).profileLevels.map { it.profile }.toSet()
-                    profiles[codec.name] = supportedProfiles
-                    if (Build.VERSION.SDK_INT >= 29) profiles[codec.canonicalName] = supportedProfiles
-                } catch (_: Exception) { /* Broken vendor entry must not hide other codecs. */ }
-            }
-        } catch (_: Exception) { /* Unknown capability fails closed. */ }
-        profiles.toMap()
+                    for (codec in MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos) {
+                        try {
+                            if (codec.isEncoder) continue
+                            val type = codec.supportedTypes.firstOrNull { it.equals("video/dolby-vision", true) } ?: continue
+                            val supportedProfiles = codec.getCapabilitiesForType(type).profileLevels.map { it.profile }.toSet()
+                            profiles[codec.name] = supportedProfiles
+                            if (Build.VERSION.SDK_INT >= 29) profiles[codec.canonicalName] = supportedProfiles
+                        } catch (_: Exception) { /* Broken vendor entry must not hide other codecs. */ }
+                    }
+                } catch (_: Exception) { /* Unknown capability fails closed. */ }
+                dolbyProfilesByDecoder = profiles.toMap()
+            }, "VegaDolbyProbe").apply { isDaemon = true }.start()
+        }
+        return dolbyProfilesByDecoder
     }
 
     private data class OutputColor(val format: Format, val transfer: Int?, val space: Int?, val maxCllNits: Int?)
@@ -175,7 +186,7 @@ class AmbientVideoModule(context: ReactApplicationContext) : ReactContextBaseJav
                 val decoderName = decoder?.getString("name").orEmpty()
                 val dolbyProfile = if (dolby) CodecSpecificDataUtil.getCodecProfileAndLevel(format)?.first else null
                 val decoderSupportsDolby = HdrPlaybackPolicy.supportsDolbyProfile(
-                    dolbyProfile, if (dolby) dolbyProfilesByDecoder[decoderName] else null)
+                    dolbyProfile, if (dolby) ensureDolbyProfilesLoaded()?.get(decoderName) else null)
                 val dolbyDecoderActive = HdrPlaybackPolicy.dolbyDecoderActive(
                     dolby, supported.contains(1), decoderSupportsDolby,
                     decoder?.getString("mode") == "hardware",
@@ -263,22 +274,96 @@ class AmbientVideoModule(context: ReactApplicationContext) : ReactContextBaseJav
                     promise.resolve(Arguments.createMap().apply { putMap("bars", bars) })
                     return@runOnUiThread
                 }
-                val sample = Bitmap.createBitmap(16, 12, Bitmap.Config.ARGB_8888)
+                val w = 24
+                val h = 18
+                val sample = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 bitmap = sample
+                fun avgStrip(xs: IntRange, ys: IntRange): IntArray {
+                    var r = 0; var g = 0; var b = 0; var n = 0
+                    for (y in ys) for (x in xs) {
+                        val px = sample.getPixel(x, y)
+                        r += Color.red(px); g += Color.green(px); b += Color.blue(px)
+                        n++
+                    }
+                    val count = n.coerceAtLeast(1)
+                    return intArrayOf(r / count, g / count, b / count)
+                }
+                fun rowLuma(y: Int): Int {
+                    var sum = 0
+                    for (x in 2 until w - 2) {
+                        val px = sample.getPixel(x, y)
+                        sum += (Color.red(px) * 3 + Color.green(px) * 6 + Color.blue(px)) / 10
+                    }
+                    return sum / (w - 4)
+                }
+                fun colLuma(x: Int): Int {
+                    var sum = 0
+                    for (y in 2 until h - 2) {
+                        val px = sample.getPixel(x, y)
+                        sum += (Color.red(px) * 3 + Color.green(px) * 6 + Color.blue(px)) / 10
+                    }
+                    return sum / (h - 4)
+                }
                 fun finish(result: Int, blockingMs: Double) {
                     try {
                         if (result != PixelCopy.SUCCESS) {
                             promise.resolve(null)
                             return
                         }
-                        val colors = Arguments.createArray()
-                        for (row in 0..1) for (column in 0..1) {
-                            var red = 0; var green = 0; var blue = 0
-                            for (y in row * 6 until row * 6 + 6) for (x in column * 8 until column * 8 + 8) {
-                                val pixel = sample.getPixel(x, y)
-                                red += Color.red(pixel); green += Color.green(pixel); blue += Color.blue(pixel)
+                        // Skip tiny baked letterbox lines (up to 2 rows/cols) so true video edges bleed out.
+                        val topRow = (0..2).firstOrNull { rowLuma(it) >= 14 } ?: 0
+                        val botRow = (h - 1 downTo h - 3).firstOrNull { rowLuma(it) >= 14 } ?: (h - 1)
+                        val leftCol = (0..3).firstOrNull { colLuma(it) >= 14 } ?: 0
+                        val rightCol = (w - 1 downTo w - 4).firstOrNull { colLuma(it) >= 14 } ?: (w - 1)
+
+                        val hasVerticalBars = top > 2 || bottom > 2
+                        val hasHorizontalBars = left > 2 || right > 2
+
+                        val tlRgb: IntArray
+                        val trRgb: IntArray
+                        val blRgb: IntArray
+                        val brRgb: IntArray
+
+                        when {
+                            hasVerticalBars && !hasHorizontalBars -> {
+                                // Pure top/bottom bars (portrait 16:9 or ultrawide): sample ONLY top & bottom edges.
+                                val topYs = topRow..(topRow + 1).coerceAtMost(h - 1)
+                                val botYs = (botRow - 1).coerceAtLeast(0)..botRow
+                                tlRgb = avgStrip(leftCol until w / 2, topYs)
+                                trRgb = avgStrip(w / 2..rightCol, topYs)
+                                blRgb = avgStrip(leftCol until w / 2, botYs)
+                                brRgb = avgStrip(w / 2..rightCol, botYs)
                             }
-                            colors.pushString(String.format(java.util.Locale.US, "#%02x%02x%02x", red / 48, green / 48, blue / 48))
+                            hasHorizontalBars && !hasVerticalBars -> {
+                                // Pure left/right pillarboxes: sample ONLY left & right vertical edges.
+                                val leftXs = leftCol..(leftCol + 1).coerceAtMost(w - 1)
+                                val rightXs = (rightCol - 1).coerceAtLeast(0)..rightCol
+                                tlRgb = avgStrip(leftXs, topRow until h / 2)
+                                blRgb = avgStrip(leftXs, h / 2..botRow)
+                                trRgb = avgStrip(rightXs, topRow until h / 2)
+                                brRgb = avgStrip(rightXs, h / 2..botRow)
+                            }
+                            else -> {
+                                // Outer perimeter ring only (outer 2-row/2-col strips), excluding center interior.
+                                val topYs = topRow..(topRow + 1).coerceAtMost(h - 1)
+                                val botYs = (botRow - 1).coerceAtLeast(0)..botRow
+                                val leftXs = leftCol..(leftCol + 1).coerceAtMost(w - 1)
+                                val rightXs = (rightCol - 1).coerceAtLeast(0)..rightCol
+                                fun combineOuter(hXs: IntRange, hYs: IntRange, vXs: IntRange, vYs: IntRange): IntArray {
+                                    val a = avgStrip(hXs, hYs)
+                                    val b = avgStrip(vXs, vYs)
+                                    return intArrayOf((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2)
+                                }
+                                tlRgb = combineOuter(leftCol until w / 2, topYs, leftXs, topRow until h / 2)
+                                trRgb = combineOuter(w / 2..rightCol, topYs, rightXs, topRow until h / 2)
+                                blRgb = combineOuter(leftCol until w / 2, botYs, leftXs, h / 2..botRow)
+                                brRgb = combineOuter(w / 2..rightCol, botYs, rightXs, h / 2..botRow)
+                            }
+                        }
+
+                        val colors = Arguments.createArray()
+                        for (c in arrayOf(tlRgb, trRgb, blRgb, brRgb)) {
+                            colors.pushString(String.format(java.util.Locale.US, "#%02x%02x%02x", c[0], c[1], c[2]))
                         }
                         promise.resolve(Arguments.createMap().apply {
                             putArray("colors", colors)

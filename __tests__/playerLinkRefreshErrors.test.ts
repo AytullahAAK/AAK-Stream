@@ -51,6 +51,11 @@ const setup = () => {
     switchToNextStreamRef: {current: switchServer},
     navigation: {isFocused: jest.fn(() => true), goBack: jest.fn()},
     setShowControls: jest.fn(),
+    localBufferSessionRef: {current: null as string | null},
+    setLocalBufferSessionId: jest.fn(),
+    setLocalPlayableUri: jest.fn(),
+    setLocalBufferedFraction: jest.fn(),
+    remoteDeliveryService: {cleanupSession: jest.fn(async () => {})},
   };
   const onError = new Function(...Object.keys(context), compiled)(...Object.values(context));
   const error = {error: {errorCode: '22004'}};

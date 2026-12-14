@@ -1,19 +1,51 @@
 import React, {useMemo, useState} from 'react';
+import {NativeModules} from 'react-native';
 import SettingsSection from '../../../components/ui/SettingsSection';
 import SettingsSliderRow from '../../../components/ui/SettingsSliderRow';
 import SettingsSwitchRow from '../../../components/ui/SettingsSwitchRow';
 import {syncParallelStreaming} from '../../../lib/parallelStreaming';
 import {getSafeBufferTotalMB} from '../../../lib/deviceMemory';
-import {BUFFER_LIMITS, settingsStorage} from '../../../lib/storage';
+import {
+  BUFFER_LIMITS,
+  PRE_BUFFER_LIMIT_BOUNDS,
+  settingsStorage,
+} from '../../../lib/storage';
 
 const formatSize = (mb: number) => (mb === 0 ? 'Off' : `${mb} MB`);
 
+const formatPreBufferLimit = (sliderValue: number) => {
+  if (sliderValue >= PRE_BUFFER_LIMIT_BOUNDS.unlimitedSliderValue) {
+    return 'Full movie';
+  }
+  if (sliderValue <= 0) {
+    return 'Off';
+  }
+  return sliderValue >= 1024
+    ? `${(sliderValue / 1024).toFixed(sliderValue % 1024 === 0 ? 0 : 1)} GB`
+    : `${sliderValue} MB`;
+};
+
+const syncNativeBufferPolicy = () => {
+  NativeModules.VegaRemoteDelivery?.setPreBufferPolicy?.(
+    settingsStorage.getEffectiveBufferLimitBytes(),
+  );
+};
+
 /**
- * Player forward and back buffer sizes, capped together at what this device
- * can safely hold. Applies from the next video.
+ * Player pre-buffer, forward and back buffer sizes. Disk pre-buffering (full
+ * movie by default, or user limit) powers both Main VideoPlayer and Cast;
+ * RAM forward/back caps protect ExoPlayer heap memory.
  */
 const BufferPreference = () => {
   const safeTotal = useMemo(getSafeBufferTotalMB, []);
+  const [fullMovieBuffer, setFullMovieBuffer] = useState(() =>
+    settingsStorage.isFullMovieBufferEnabled(),
+  );
+  const [preBufferSlider, setPreBufferSlider] = useState(() =>
+    settingsStorage.isFullMovieBufferEnabled()
+      ? PRE_BUFFER_LIMIT_BOUNDS.unlimitedSliderValue
+      : settingsStorage.getPreBufferLimitMB(),
+  );
   const [parallelStreaming, setParallelStreaming] = useState(() =>
     settingsStorage.getParallelStreaming(),
   );
@@ -39,9 +71,53 @@ const BufferPreference = () => {
 
   return (
     <SettingsSection title="Buffering">
+      <SettingsSwitchRow
+        title="Full movie pre-buffering"
+        description="Buffers the entire movie ahead onto disk (like Stremio) in both Main Player and Cast Player"
+        value={fullMovieBuffer}
+        onValueChange={enabled => {
+          setFullMovieBuffer(enabled);
+          settingsStorage.setFullMovieBufferEnabled(enabled);
+          setPreBufferSlider(
+            enabled
+              ? PRE_BUFFER_LIMIT_BOUNDS.unlimitedSliderValue
+              : settingsStorage.getPreBufferLimitMB(),
+          );
+          syncNativeBufferPolicy();
+        }}
+      />
+      <SettingsSliderRow
+        title="Movie pre-buffer limit"
+        description={
+          fullMovieBuffer
+            ? 'Unlimited ahead of playback (slide left to set a custom cap in MB / GB)'
+            : `Disk cache limit ahead of playback for Main Player & Cast (${formatPreBufferLimit(preBufferSlider)})`
+        }
+        icon="database-arrow-down-outline"
+        value={preBufferSlider}
+        min={PRE_BUFFER_LIMIT_BOUNDS.min}
+        max={PRE_BUFFER_LIMIT_BOUNDS.unlimitedSliderValue}
+        step={PRE_BUFFER_LIMIT_BOUNDS.step}
+        valueDisplay={formatPreBufferLimit(preBufferSlider)}
+        widestValue="Full movie"
+        onValueChange={next => {
+          setPreBufferSlider(next);
+        }}
+        onValueChangeFinished={next => {
+          if (next >= PRE_BUFFER_LIMIT_BOUNDS.unlimitedSliderValue) {
+            setFullMovieBuffer(true);
+            settingsStorage.setFullMovieBufferEnabled(true);
+          } else {
+            setFullMovieBuffer(false);
+            settingsStorage.setFullMovieBufferEnabled(false);
+            settingsStorage.setPreBufferLimitMB(next);
+          }
+          syncNativeBufferPolicy();
+        }}
+      />
       <SettingsSliderRow
         title="Forward buffer"
-        description={`Memory for video loaded ahead of playback. This device: up to ${safeTotal} MB for both buffers`}
+        description={`RAM memory for video loaded ahead of playback. This device: up to ${safeTotal} MB for both buffers`}
         icon="fast-forward"
         value={forward}
         min={BUFFER_LIMITS.forwardMin}

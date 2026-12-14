@@ -6,8 +6,9 @@ import {dlnaService as dlna} from '../src/lib/remote/dlnaService';
 import {useRemoteStore} from '../src/lib/remote/remoteStore';
 import {RemotePlaybackCanceledError, isRemotePlaybackCanceled} from '../src/lib/remote/remotePlaybackErrors';
 import GoogleCast from 'react-native-google-cast';
+import {mainStorage} from '../src/lib/storage/StorageService';
 jest.mock('../src/lib/storage/StorageService', () => ({
-  mainStorage: {getBool: (_key: string, fallback?: boolean) => fallback ?? false, setBool: () => {}},
+  mainStorage: {getBool: (_key: string, fallback?: boolean) => fallback ?? false, setBool: () => {}, getNumber: () => 0},
 }));
 jest.mock('../src/lib/tv', () => ({isTV: false}));
 jest.mock('../src/lib/services/cookieManager', () => ({
@@ -187,7 +188,10 @@ it('keeps the old source alive when a remux seek fails and restores its URL', as
   }
 });
 
-it('proxies every external Cast subtitle while keeping a direct video URL', async () => {
+it('proxies every external Cast subtitle while keeping a direct video URL when pre-buffer is off', async () => {
+  const boolSpy = jest.spyOn(mainStorage, 'getBool').mockImplementation((key, fallback) =>
+    key === 'fullMovieBuffer' ? false : fallback ?? false,
+  );
   const client = {loadMedia: jest.fn(async () => {}), setActiveTrackIds: jest.fn(async () => {})};
   (GoogleCast.getSessionManager().getCurrentCastSession as jest.Mock).mockResolvedValue({
     client, getCastDevice: async () => ({ipAddress: 'tv'}),
@@ -200,9 +204,13 @@ it('proxies every external Cast subtitle while keeping a direct video URL', asyn
     id: ext, language: 'en', uri: `https://subtitles/${index}.${ext}?token=abc&lang=en`,
   }));
   subtitles.push({id: 'opaque', language: 'en', uri: 'https://subtitles/download?id=5'});
-  await manager.startRemotePlayback({...device, type: 'cast'}, {
-    sourceUrl: 'https://video/movie.mp4', title: 'Movie', subtitles,
-  });
+  try {
+    await manager.startRemotePlayback({...device, type: 'cast'}, {
+      sourceUrl: 'https://video/movie.mp4', title: 'Movie', subtitles,
+    });
+  } finally {
+    boolSpy.mockRestore();
+  }
   expect(delivery.prepareStream).toHaveBeenCalledWith(expect.objectContaining({mode: 'proxy'}));
   const request = client.loadMedia.mock.calls[0] as any;
   expect(request[0].mediaInfo.contentUrl).toBe('https://video/movie.mp4');
@@ -461,4 +469,29 @@ it('clears subtitle preparation when a different video supersedes it', async () 
   expect((dlna.loadMedia as jest.Mock).mock.calls.at(-1)[2]).toBe('Next');
   ready.resolve({ok: true});
   await tick();
+});
+
+it('reloads a direct stream in remux mode when Cast volume boost exceeds 100% and rolls back on error', async () => {
+  await manager.startRemotePlayback(device, {sourceUrl: 'https://source/direct.mp4', title: 'Movie'});
+  expect(delivery.prepareStream).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      mode: 'progressive',
+      volumeBoost: 1,
+    }),
+  );
+
+  useRemoteStore.getState().setTimeline(120, 900);
+  await manager.applyVolumeBoost(1.5);
+  expect(useRemoteStore.getState().volumeBoost).toBe(1.5);
+  expect(delivery.prepareStream).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      mode: 'ffmpeg',
+      startPositionSeconds: 120,
+      volumeBoost: 1.5,
+    }),
+  );
+
+  (dlna.loadMedia as jest.Mock).mockRejectedValueOnce(new Error('TV unavailable'));
+  await expect(manager.applyVolumeBoost(2)).rejects.toThrow('TV unavailable');
+  expect(useRemoteStore.getState().volumeBoost).toBe(1.5);
 });

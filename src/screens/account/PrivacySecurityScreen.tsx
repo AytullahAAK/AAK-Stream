@@ -1,5 +1,5 @@
 import React from 'react';
-import {StyleSheet, View} from 'react-native';
+import {Platform, StyleSheet, Text as SystemText, View} from 'react-native';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import type {SettingsStackParamList} from '../../App';
@@ -58,8 +58,8 @@ export default function PrivacySecurityScreen({navigation}: Props) {
         />
         <SecurityPoint
           icon="database-lock-outline"
-          title="Preserved Across Erase & Backups"
-          body="Erasing local app data clears Watch History, Settings, and Demo Sessions cleanly back to Guest Mode without losing your Device Activation."
+          title="Preserved Across MMKV Erase"
+          body="Erasing in-app MMKV data resets Guest UI state and history cleanly while keeping Android Keystore Device Activation intact."
           colors={colors}
         />
       </AccountGlassCard>
@@ -67,17 +67,36 @@ export default function PrivacySecurityScreen({navigation}: Props) {
       <AccountGlassCard>
         <View style={styles.titleRow}>
           <MaterialCommunityIcons
-            name="incognito"
+            name="account-lock-outline"
             size={22}
             color={AAK_BRAND.accentGold}
           />
           <AppText role="titleSmallEmphasized" style={{color: colors.onSurface}}>
-            Guest Mode & Local Privacy
+            Hybrid Account Vault & Boundaries
           </AppText>
         </View>
-        <AppText role="bodySmall" style={{color: colors.onSurfaceVariant, lineHeight: 19}}>
-          AAK Stream operates completely locally today ({profile.authMode === 'guest' ? 'Guest Mode active' : 'Demo Profile Preview'}). No account credentials or payment tokens are sent to external servers in this build.
-        </AppText>
+        <SecurityPoint
+          icon="key-chain-variant"
+          title="Offline Vault (PBKDF2 + Keystore)"
+          body={
+            profile.authMode === 'offline_local'
+              ? `Signed in offline (${profile.accountId}). Passwords are never stored in plaintext—derived natively with PBKDF2-HMAC-SHA256 (120,000 iterations) inside AES-256-GCM encrypted filesDir storage.`
+              : 'Offline Accounts derive credentials natively via PBKDF2-HMAC-SHA256 (120,000 iterations) in AES-256-GCM hardware-sealed filesDir storage. Plaintext passwords are never saved to MMKV, backups, or logs.'
+          }
+          colors={colors}
+        />
+        <SecurityPoint
+          icon="cellphone-remove"
+          title="Reinstall & Clear App Data Behavior"
+          body="Offline Accounts are device-local unless linked to the future Cloud Server. Uninstalling AAK Stream or clearing Android OS app storage permanently removes local vault keys and local Account IDs; Device Activation stays recoverable using the same device code."
+          colors={colors}
+        />
+        <SecurityPoint
+          icon="cloud-lock-outline"
+          title="Cloud Sync, bKash/Nagad & Admin Panel"
+          body="Remote authentication tokens, password reset emails, multi-device sync, bKash/Nagad checkout verification, and admin-panel enforcement require the trusted AAK Cloud Server and never run unverified on device."
+          colors={colors}
+        />
 
         <TVFocusable
           onPress={() => navigation.navigate('DataManagement', {})}
@@ -126,11 +145,15 @@ function SecurityPoint({
         <AppText role="labelLargeEmphasized" style={{color: colors.onSurface}}>
           {title}
         </AppText>
-        <AppText
-          role="bodySmall"
-          style={{color: colors.onSurfaceVariant, lineHeight: 18}}>
+        <SystemText
+          style={{
+            fontFamily: Platform.select({android: 'sans-serif', ios: 'System'}),
+            fontSize: 12.5,
+            lineHeight: 18,
+            color: colors.onSurfaceVariant,
+          }}>
           {body}
-        </AppText>
+        </SystemText>
       </View>
     </View>
   );

@@ -2,6 +2,7 @@ import {openExternalApp, usesExternalApp} from '../lib/externalApps';
 import {applyProviderEpisodeMetadata} from '../lib/providerEpisodeMetadata';
 import useMetadataOverrideStore, {metadataOverrideKey} from '../lib/zustand/metadataOverrideStore';
 import React, {
+  memo,
   useState,
   useMemo,
   useCallback,
@@ -10,7 +11,7 @@ import React, {
 } from 'react';
 import {
   View,
-  TouchableOpacity,
+  Pressable,
   ToastAndroid,
   FlatList,
   ScrollView,
@@ -60,6 +61,7 @@ import {episodesUpTo, markEpisodesWatched} from '../lib/utils/episodeProgress';
 import {TVFocusable, TVFocusGuide, TVTouchable} from './tv';
 import {useTVFocusBorderColor} from '../lib/tv/useTVFocusBorderColor';
 import useContinueWatchingStore from '../lib/zustand/continueWatchingStore';
+import {useShallow} from 'zustand/react/shallow';
 import {
   EpisodeRange,
   buildEpisodeRanges,
@@ -204,7 +206,7 @@ interface EpisodeCardRowProps {
   selected?: boolean;
 }
 
-export const EpisodeCardRow: React.FC<EpisodeCardRowProps> = ({
+export const EpisodeCardRow: React.FC<EpisodeCardRowProps> = memo(({
   item,
   index,
   isCompleted,
@@ -226,7 +228,7 @@ export const EpisodeCardRow: React.FC<EpisodeCardRowProps> = ({
   selected,
 }) => {
   const colors = useM3Colors();
-  const {glass} = getThemeFromColors(colors);
+  const {isDark} = getThemeFromColors(colors);
   const focusBorderColor = useTVFocusBorderColor();
   const selectionA11y =
     selected === undefined
@@ -249,7 +251,7 @@ export const EpisodeCardRow: React.FC<EpisodeCardRowProps> = ({
       ? colors.surfaceContainerHigh
       : colors.surfaceContainerLow;
   const cardBorder =
-    selected || isLastPlayed ? colors.primary : glass.border;
+    selected || isLastPlayed ? colors.primary : colors.outlineVariant;
   const titleInk = selected ? colors.onSecondaryContainer : colors.onSurface;
   const mutedInk = selected
     ? colors.onSecondaryContainer
@@ -276,17 +278,18 @@ export const EpisodeCardRow: React.FC<EpisodeCardRowProps> = ({
       <View
         key={item.link + index}
         style={{
-          marginVertical: 6,
+          marginVertical: 5,
           opacity: isSticky ? 0.72 : isCompleted && !selected && !isLastPlayed ? 0.88 : 1,
           width: '100%',
         }}>
         <View
-          className="min-h-[82px] flex-row w-full items-center px-3 py-2.5"
+          className="min-h-[82px] flex-row w-full items-center"
           style={{
             backgroundColor: cardBackground,
             borderColor: cardBorder,
             borderRadius: 18,
             borderWidth: selected || isLastPlayed ? 1.5 : 1,
+            overflow: 'hidden',
           }}>
           {isLastPlayed && !selected ? (
             <View
@@ -294,19 +297,25 @@ export const EpisodeCardRow: React.FC<EpisodeCardRowProps> = ({
                 backgroundColor: colors.primary,
                 borderRadius: 999,
                 height: '66%',
-                marginRight: 8,
+                marginLeft: 10,
                 width: 3,
               }}
             />
           ) : null}
-          <TouchableOpacity
+          <Pressable
             accessibilityRole="button"
+            android_ripple={{
+              color: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(0, 0, 0, 0.06)',
+              borderless: false,
+            }}
             style={{
               minWidth: 0,
               flex: 1,
               alignItems: 'center',
               flexDirection: 'row',
               gap: 12,
+              paddingHorizontal: 12,
+              paddingVertical: 10,
             }}
             onPress={onPress}
             onLongPress={onLongPress}
@@ -323,8 +332,10 @@ export const EpisodeCardRow: React.FC<EpisodeCardRowProps> = ({
               onShowDetailsPressIn={onShowDetailsPressIn}
               onShowDetails={onShowDetails}
             />
-          </TouchableOpacity>
-          {selectionMark ?? downloadComponent}
+          </Pressable>
+          <View style={{paddingRight: 10}}>
+            {selectionMark ?? downloadComponent}
+          </View>
         </View>
       </View>
     );
@@ -407,7 +418,7 @@ export const EpisodeCardRow: React.FC<EpisodeCardRowProps> = ({
               justifyContent: 'center',
               marginLeft: 8,
               borderWidth: 1,
-              borderColor: glass.border,
+              borderColor: colors.outlineVariant,
             }}>
             <MaterialCommunityIcons
               name="information-outline"
@@ -423,9 +434,11 @@ export const EpisodeCardRow: React.FC<EpisodeCardRowProps> = ({
       </View>
     </TVFocusGuide>
   );
-};
+});
 
-const ServerRowItem = ({
+EpisodeCardRow.displayName = 'EpisodeCardRow';
+
+const ServerRowItem = memo(({
   item,
   index,
   onPress,
@@ -435,7 +448,6 @@ const ServerRowItem = ({
   onPress: () => void;
 }) => {
   const colors = useM3Colors();
-  const {glass} = getThemeFromColors(colors);
   const [tvFocused, setTvFocused] = useState(false);
   const focusBorderColor = useTVFocusBorderColor();
   const {quality, tags} = splitStreamTags(item);
@@ -462,7 +474,7 @@ const ServerRowItem = ({
           : colors.surfaceContainerLow,
         borderRadius: 16,
         borderWidth: tvFocused ? 2.5 : 1,
-        borderColor: tvFocused ? focusBorderColor : glass.border,
+        borderColor: tvFocused ? focusBorderColor : colors.outlineVariant,
       }}
       onPress={onPress}>
       <View style={{flex: 1, minWidth: 0}}>
@@ -482,7 +494,7 @@ const ServerRowItem = ({
                 className="rounded-md px-2 py-0.5"
                 style={{
                   backgroundColor: colors.secondaryContainer,
-                  borderColor: glass.border,
+                  borderColor: colors.outlineVariant,
                   borderWidth: 1,
                 }}>
                 <Text
@@ -497,7 +509,9 @@ const ServerRowItem = ({
       </View>
     </TVFocusable>
   );
-};
+});
+
+ServerRowItem.displayName = 'ServerRowItem';
 
 const SeasonListContent: React.FC<SeasonListProps> = ({
   LinkList,
@@ -515,7 +529,6 @@ const SeasonListContent: React.FC<SeasonListProps> = ({
 }) => {
   const manualMetadata = useMetadataOverrideStore(state => state.overrides[metadataOverrideKey(providerValue, routeParams.link)]);
   const colors = useM3Colors();
-  const {glass} = getThemeFromColors(colors);
   const primary = colors.primary;
   const focusBorderColor = useTVFocusBorderColor();
   const navigation =
@@ -865,30 +878,46 @@ const SeasonListContent: React.FC<SeasonListProps> = ({
   // Watch progress lives in storage, not React state. Bumping this re-renders
   // every row after progress changes (mark watched, return from player).
   const [progressVersion, setProgressVersion] = useState(0);
-  const continueItems = useContinueWatchingStore(state => state.items);
+  const continueEntry = useContinueWatchingStore(
+    useShallow(state => {
+      const item = state.items.find(
+        entry =>
+          entry.infoUrl === routeParams.link &&
+          entry.providerValue === providerValue &&
+          entry.episode?.link,
+      );
+      return [
+        item?.seasonTitle || '',
+        item?.episode?.sourceLink || '',
+        item?.episode?.link || '',
+        item?.episode?.title || '',
+      ] as const;
+    }),
+  );
+  const [continueSeason, continueSourceLink, continueLink, continueEpisodeTitle] = continueEntry;
   const readLastPlayed = useCallback((): LastPlayed | null => {
     let stored: LastPlayed | null = null;
     try {
       const raw = cacheStorage.getString(lastPlayedKey);
       if (raw) stored = JSON.parse(raw);
     } catch {}
-    const item = continueItems.find(
-      entry =>
-        entry.infoUrl === routeParams.link &&
-        entry.providerValue === providerValue &&
-        entry.episode?.link,
-    );
-    if (!item) return stored;
-    const link = item.episode.sourceLink || item.episode.link;
-    if (stored && (stored.link === link || stored.link === item.episode.link)) {
+    if (!continueLink) return stored;
+    const link = continueSourceLink || continueLink;
+    if (stored && (stored.link === link || stored.link === continueLink)) {
       return stored;
     }
     return {
-      season: item.seasonTitle || '',
+      season: continueSeason,
       link,
-      title: item.episode.title,
+      title: continueEpisodeTitle,
     };
-  }, [lastPlayedKey, continueItems, routeParams.link, providerValue]);
+  }, [
+    lastPlayedKey,
+    continueSeason,
+    continueSourceLink,
+    continueLink,
+    continueEpisodeTitle,
+  ]);
   const [lastPlayed, setLastPlayed] = useState<LastPlayed | null>(readLastPlayed);
   useEffect(() => {
     setLastPlayed(readLastPlayed());
@@ -1193,6 +1222,8 @@ const SeasonListContent: React.FC<SeasonListProps> = ({
         poster: poster,
         providerValue: providerValue,
         infoUrl: routeParams.link,
+        imdbId,
+        imdbTitle: imdbId || poster?.logo ? primaryTitle : undefined,
         alwaysCast: !isTV && (cast || settingsStorage.isAlwaysCastMode()),
       });
     },
@@ -1201,6 +1232,7 @@ const SeasonListContent: React.FC<SeasonListProps> = ({
       poster,
       providerValue,
       metaTitle,
+      imdbId,
       handleExternalPlayer,
       navigation,
       lastPlayedKey,
@@ -1954,6 +1986,7 @@ const SeasonListContent: React.FC<SeasonListProps> = ({
             keyExtractor={(item, index) => `episode-${item.link}-${index}`}
             renderItem={renderEpisodeItem}
             extraData={progressVersion}
+            scrollEnabled={false}
             maxToRenderPerBatch={10}
             windowSize={10}
             removeClippedSubviews={!isTV}
@@ -1968,6 +2001,7 @@ const SeasonListContent: React.FC<SeasonListProps> = ({
               keyExtractor={(item, index) => `direct-${item.link}-${index}`}
               renderItem={renderDirectLinkItem}
               extraData={progressVersion}
+              scrollEnabled={false}
               maxToRenderPerBatch={10}
               windowSize={10}
               removeClippedSubviews={!isTV}
@@ -1991,13 +2025,13 @@ const SeasonListContent: React.FC<SeasonListProps> = ({
       {vlcLoading && (
         <View
           className="absolute top-0 left-0 w-full h-full justify-center items-center"
-          style={{backgroundColor: glass.backdrop}}>
+          style={{backgroundColor: 'rgba(0, 0, 0, 0.48)'}}>
           <View
             style={{
               alignItems: 'center',
               backgroundColor: colors.surfaceContainerHigh,
-              borderColor: glass.border,
-              borderRadius: 22,
+              borderColor: colors.outlineVariant,
+              borderRadius: 24,
               borderWidth: 1,
               paddingHorizontal: 24,
               paddingVertical: 20,

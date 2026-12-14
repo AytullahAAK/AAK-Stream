@@ -1,7 +1,8 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import React, {useState} from 'react';
-import {Image, Text, View} from 'react-native';
+import {Image, View} from 'react-native';
 import {TVFocusable} from '../../../components/tv';
+import AppText from '../../../components/ui/Text';
 import {useTVFocusBorderColor} from '../../../lib/tv/useTVFocusBorderColor';
 import {
   formatDownloadBytes,
@@ -119,27 +120,28 @@ const CurrentDownloadRow = ({
         <View className="ml-3 flex-1">
           <View className="flex-row items-start justify-between gap-2">
             <View className="flex-1">
-              <Text
-                className="text-base font-semibold"
+              <AppText
+                role="titleMediumEmphasized"
                 style={{color: colors.onSurface}}
                 numberOfLines={2}>
                 {item.title}
-              </Text>
-              <Text
-                className="mt-1 text-xs"
+              </AppText>
+              <AppText
+                role="bodySmall"
+                className="mt-1"
                 style={{color: colors.onSurfaceVariant}}
                 numberOfLines={1}>
                 {getSubtitle(item)}
-              </Text>
+              </AppText>
             </View>
             <View className="flex-row items-center">
-              <Text
-                className="text-xs font-medium"
+              <AppText
+                role="labelSmallEmphasized"
                 style={{
                   color: failed ? colors.error : colors.onSurfaceVariant,
                 }}>
                 {statusLabels[item.status]}
-              </Text>
+              </AppText>
               {details ? (
                 <MaterialCommunityIcons
                   name={expanded ? 'chevron-up' : 'chevron-down'}
@@ -156,8 +158,8 @@ const CurrentDownloadRow = ({
               color={failed ? colors.error : primary}
             />
             <View className="mt-2 flex-row justify-between">
-              <Text
-                className="text-xs"
+              <AppText
+                role="labelSmall"
                 style={{color: colors.onSurfaceVariant}}>
                 {item.sourceType === 'hls' || item.videoType === 'm3u8'
                   ? formatDownloadProgressLabel(item)
@@ -166,13 +168,13 @@ const CurrentDownloadRow = ({
                         ? ` / ${formatDownloadBytes(item.totalBytes)}`
                         : ''
                     }`}
-              </Text>
+              </AppText>
               {item.speed > 0 && (
-                <Text
-                  className="text-xs"
+                <AppText
+                  role="labelSmall"
                   style={{color: colors.onSurfaceVariant}}>
                   {formatDownloadSpeed(item.speed)}
-                </Text>
+                </AppText>
               )}
             </View>
           </View>
@@ -188,9 +190,9 @@ const CurrentDownloadRow = ({
       )}
 
       {failed && item.errorMessage && (
-        <Text className="mt-3 text-sm" style={{color: colors.error}}>
+        <AppText role="bodySmall" className="mt-3" style={{color: colors.error}}>
           {item.errorMessage}
-        </Text>
+        </AppText>
       )}
 
       <View className="mt-3 flex-row justify-end gap-2">
@@ -216,12 +218,13 @@ const CurrentDownloadRow = ({
               size={18}
               color={colors.onSecondaryContainer}
             />
-            <Text
-              className="ml-1 text-sm font-bold"
+            <AppText
+              role="labelLargeEmphasized"
+              className="ml-1"
               numberOfLines={1}
               style={{color: colors.onSecondaryContainer}}>
               Start now
-            </Text>
+            </AppText>
           </TVFocusable>
         )}
         {item.canPause && item.status === 'downloading' && (
@@ -242,12 +245,13 @@ const CurrentDownloadRow = ({
               paddingVertical: 8,
             }}>
             <MaterialCommunityIcons name="pause" size={18} color={primary} />
-            <Text
-              className="ml-1 text-sm font-medium"
+            <AppText
+              role="labelMediumEmphasized"
+              className="ml-1"
               numberOfLines={1}
               style={{color: colors.onSurface}}>
               Pause
-            </Text>
+            </AppText>
           </TVFocusable>
         )}
         {item.canResume && item.status === 'paused' && (
@@ -268,12 +272,13 @@ const CurrentDownloadRow = ({
               paddingVertical: 8,
             }}>
             <MaterialCommunityIcons name="play" size={18} color={primary} />
-            <Text
-              className="ml-1 text-sm font-medium"
+            <AppText
+              role="labelMediumEmphasized"
+              className="ml-1"
               numberOfLines={1}
               style={{color: colors.onSurface}}>
               Resume
-            </Text>
+            </AppText>
           </TVFocusable>
         )}
         {failed && item.retryable && (
@@ -293,12 +298,13 @@ const CurrentDownloadRow = ({
               paddingVertical: 8,
             }}>
             <MaterialCommunityIcons name="refresh" size={18} color={primary} />
-            <Text
-              className="ml-1 text-sm font-medium"
+            <AppText
+              role="labelMediumEmphasized"
+              className="ml-1"
               numberOfLines={1}
               style={{color: colors.onSurface}}>
               Retry
-            </Text>
+            </AppText>
           </TVFocusable>
         )}
         {canCancel && (
@@ -325,12 +331,13 @@ const CurrentDownloadRow = ({
               size={18}
               color={colors.onErrorContainer}
             />
-            <Text
-              className="ml-1 text-sm font-medium"
+            <AppText
+              role="labelMediumEmphasized"
+              className="ml-1"
               numberOfLines={1}
               style={{color: colors.onErrorContainer}}>
               Cancel
-            </Text>
+            </AppText>
           </TVFocusable>
         )}
       </View>

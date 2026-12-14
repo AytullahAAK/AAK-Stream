@@ -28,8 +28,32 @@ export const useStagedHomeRows = <T extends Row>(rows: T[], scope: string, enabl
     return () => clearTimeout(timer);
   }, [rows, scope, pending, firstKey, revealed, active]);
 
+  const rowCacheRef = useRef<
+    Map<string, {source: T; deferPosts: boolean; out: T & {deferPosts: boolean}}>
+  >(new Map());
+  const stagedRows = useMemo(() => {
+    const prevCache = rowCacheRef.current;
+    const nextCache = new Map<
+      string,
+      {source: T; deferPosts: boolean; out: T & {deferPosts: boolean}}
+    >();
+    const result = rows.map(row => {
+      const deferPosts = enabled && !row.isLoading && row.key !== firstKey && !keys.has(row.key);
+      const cached = prevCache.get(row.key);
+      if (cached && cached.source === row && cached.deferPosts === deferPosts) {
+        nextCache.set(row.key, cached);
+        return cached.out;
+      }
+      const out = {...row, deferPosts};
+      nextCache.set(row.key, {source: row, deferPosts, out});
+      return out;
+    });
+    rowCacheRef.current = nextCache;
+    return result;
+  }, [rows, enabled, firstKey, keys]);
+
   return {
-    rows: useMemo(() => rows.map(row => ({...row, deferPosts: enabled && !row.isLoading && row.key !== firstKey && !keys.has(row.key)})), [rows, enabled, firstKey, keys]),
+    rows: stagedRows,
     onViewableItemsChanged,
   };
 };

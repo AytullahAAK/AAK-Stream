@@ -221,7 +221,7 @@ class UpdateProvidersService {
   async checkForUpdatesAndAutoUpdate(): Promise<UpdateInfo[]> {
     if (!settingsStorage.isProviderAutoUpdateEnabled()) return [];
     try {
-      const updateInfos = await this.checkForUpdates();
+      const updateInfos = await this.checkForUpdates(false);
       const availableUpdates = updateInfos.filter(info => info.hasUpdate);
       if (availableUpdates.length > 0 && settingsStorage.isProviderAutoUpdateEnabled()) {
         const providersToUpdate = availableUpdates.map(update => update.provider);

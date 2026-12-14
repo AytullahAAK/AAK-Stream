@@ -311,7 +311,7 @@ export default function DataManagement({navigation}: Props) {
           />
           <SettingsRow
             title="Erase all local data"
-            description="Erase all local data"
+            description="Permanently delete downloads, library, history, and preferences"
             icon="delete-alert-outline"
             divider={false}
             onPress={confirmEraseAllLocalData}

@@ -28,6 +28,14 @@ jest.mock('../src/lib/zustand/contentStore', () => {
 jest.mock('../src/lib/tv', () => ({isTV: false}));
 jest.mock('../src/theme/M3PaletteContext', () => ({useM3Colors: () => ({})}));
 jest.mock('../src/components/Slider', () => 'Slider');
+jest.mock('../src/components/BackToTopButton', () => ({
+  __esModule: true,
+  default: () => null,
+  useBackToTopControl: () => ({
+    showBackToTop: false,
+    handleBackToTopScroll: jest.fn(),
+  }),
+}));
 jest.mock(
   '../src/components/ui/ScreenSafeArea',
   () => require('react-native').View,

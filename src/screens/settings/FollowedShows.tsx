@@ -115,6 +115,7 @@ const FollowedShowRow = ({
           <Image
             source={{uri: show.poster}}
             resizeMode="cover"
+            resizeMethod="resize"
             style={{
               width: 44,
               height: 64,

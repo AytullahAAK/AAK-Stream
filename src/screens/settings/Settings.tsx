@@ -1,204 +1,28 @@
 import ScreenSafeArea from '../../components/ui/ScreenSafeArea';
-import ProviderAdultBadge from '../../components/ProviderAdultBadge';
 import {useBrowsingProvider, useVisibleInstalledProviders} from '../../lib/hooks/useVisibleProviders';
 import {
-  View,
-  Image,
   ScrollView,
-  findNodeHandle,
+  View,
   Keyboard,
   TextInput,
   BackHandler,
 } from 'react-native';
-
-interface ProviderItemProps {
-  item: ProviderExtension;
-  isSelected: boolean;
-  isFirst: boolean;
-  isLast: boolean;
-  colors: any;
-  onSelect: (item: ProviderExtension) => void;
-}
-
-import useTVNavigationStore from '../../lib/zustand/tvNavigationStore';
-
-function ProviderItemContent({
-  item,
-  isSelected,
-  colors,
-}: {
-  item: ProviderExtension;
-  isSelected: boolean;
-  colors: any;
-}) {
-  const {glass} = getThemeFromColors(colors);
-  return (
-    <View className="flex-col items-center justify-center h-full p-3">
-      <View
-        style={{
-          alignItems: 'center',
-          backgroundColor: colors.surfaceContainerLow,
-          borderColor: glass.border,
-          borderRadius: 10,
-          borderWidth: 1,
-          height: 32,
-          justifyContent: 'center',
-          overflow: 'hidden',
-          width: 32,
-        }}>
-        {item.icon ? (
-          <Image
-            source={{uri: item.icon}}
-            style={{height: 32, width: 32}}
-            resizeMode="cover"
-          />
-        ) : (
-          <MaterialIcons
-            name="extension"
-            size={18}
-            color={isSelected ? colors.primary : colors.onSurfaceVariant}
-          />
-        )}
-      </View>
-      {item.adult === true && (
-        <View style={{position: 'absolute', left: 4, top: 6}}>
-          <ProviderAdultBadge />
-        </View>
-      )}
-      <AppText
-        numberOfLines={1}
-        role="labelMediumEmphasized"
-        style={{
-          color: colors.onSurface,
-          marginTop: 8,
-          textAlign: 'center',
-        }}>
-        {item.display_name}
-      </AppText>
-      {isSelected && (
-        <View style={{position: 'absolute', right: 8, top: 8}}>
-          <MaterialIcons
-            name="check-circle"
-            size={18}
-            color={colors.primary}
-          />
-        </View>
-      )}
-    </View>
-  );
-}
-
-const TVProviderItem = ({
-  item,
-  isSelected,
-  isFirst,
-  isLast,
-  colors,
-  onSelect,
-}: ProviderItemProps) => {
-  const itemRef = React.useRef<View>(null);
-  const [handle, setHandle] = React.useState<number | null>(null);
-  const screenFocused = useIsFocused();
-
-  return (
-    <View
-      style={{
-        height: 84,
-        marginRight: 12,
-        width: 132,
-      }}>
-      <TVFocusable
-        ref={itemRef}
-        onLayout={() => {
-          if (itemRef.current) {
-            const h = findNodeHandle(itemRef.current);
-            setHandle(h);
-            if (screenFocused && isFirst && h) {
-              useTVNavigationStore.getState().setActiveScreenFocusHandle(h);
-            }
-          }
-        }}
-        onFocus={() => {
-          if (itemRef.current) {
-            const h = findNodeHandle(itemRef.current);
-            if (screenFocused && h) {
-              useTVNavigationStore.getState().setActiveScreenFocusHandle(h);
-            }
-          }
-        }}
-        hasTVPreferredFocus={isFirst}
-        nextFocusRight={isLast ? handle : undefined}
-        onPress={() => onSelect(item)}
-        borderRadius={20}
-        focusScale={1.08}
-        style={{
-          flex: 1,
-          backgroundColor: isSelected ? colors.surfaceContainerHighest : colors.surfaceContainerLow,
-          borderColor: isSelected ? colors.primary : colors.outlineVariant,
-          borderRadius: 20,
-          borderWidth: isSelected ? 2 : 1,
-        }}>
-        <ProviderItemContent
-          item={item}
-          isSelected={isSelected}
-          colors={colors}
-        />
-      </TVFocusable>
-    </View>
-  );
-};
-
-const MobileProviderItem = ({
-  item,
-  isSelected,
-  colors,
-  onSelect,
-}: ProviderItemProps) => (
-  <View
-    style={{
-      height: 84,
-      marginRight: 12,
-      width: 132,
-    }}>
-    <TVFocusable
-      onPress={() => onSelect(item)}
-      borderRadius={20}
-      style={{
-        flex: 1,
-        backgroundColor: isSelected ? colors.surfaceContainerHighest : colors.surfaceContainerLow,
-        borderColor: isSelected ? colors.primary : colors.outlineVariant,
-        borderRadius: 20,
-        borderWidth: isSelected ? 2 : 1,
-      }}>
-      <ProviderItemContent
-        item={item}
-        isSelected={isSelected}
-        colors={colors}
-      />
-    </TVFocusable>
-  </View>
-);
-
-const ProviderItem = React.memo(isTV ? TVProviderItem : MobileProviderItem);
 import React, {useCallback, useMemo} from 'react';
 import {
   settingsStorage,
-  ProviderExtension,
   extensionStorage,
 } from '../../lib/storage';
 import {extensionManager} from '../../lib/services/ExtensionManager';
 import {getThemeFromColors} from '../../theme/tokens';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
-import useContentStore from '../../lib/zustand/contentStore';
 import {
   NativeStackScreenProps,
   NativeStackNavigationProp,
 } from '@react-navigation/native-stack';
 import {SettingsStackParamList, TabStackParamList} from '../../App';
-import {MaterialIcons, MaterialCommunityIcons} from '@expo/vector-icons';
+import {MaterialIcons} from '@expo/vector-icons';
 import {
   useFocusEffect,
-  useIsFocused,
   useNavigation,
 } from '@react-navigation/native';
 import useNavigationPreferencesStore from '../../lib/zustand/navigationPreferencesStore';
@@ -211,10 +35,11 @@ import AppText from '../../components/ui/Text';
 import {useM3Colors} from '../../theme/M3PaletteContext';
 import {TVFocusable, TVFocusGuide} from '../../components/tv';
 import {isTV} from '../../lib/tv';
+import {useResponsiveLayout} from '../../lib/layout/responsive';
 import Constants from 'expo-constants';
 import {searchSettings} from './settingsSearch';
-import {scheduleWhenIdle} from '../../lib/performance/idleWork';
 import {useFloatingTabBarInset} from '../../components/navigation/FloatingTabBarInsetContext';
+import BackToTopButton, {useBackToTopControl} from '../../components/BackToTopButton';
 import {useAccountStore} from '../../lib/zustand/accountStore';
 import {useActivationStore} from '../../lib/activation/deviceActivation';
 type Props = NativeStackScreenProps<SettingsStackParamList, 'Settings'>;
@@ -222,15 +47,10 @@ type Props = NativeStackScreenProps<SettingsStackParamList, 'Settings'>;
 const Settings = ({navigation}: Props) => {
   const [searchQuery, setSearchQuery] = React.useState('');
   const [searchFocused, setSearchFocused] = React.useState(false);
-  const [belowFoldReady, setBelowFoldReady] = React.useState(isTV);
   const [sourcesTick, setSourcesTick] = React.useState(0);
   const [searchHistory, setSearchHistory] = React.useState(
     () => settingsStorage.getSettingsSearchHistory(),
   );
-  React.useEffect(() => {
-    if (isTV) return;
-    return scheduleWhenIdle(() => setBelowFoldReady(true), 0, true);
-  }, []);
   const searchInputRef = React.useRef<TextInput>(null);
   const saveSearch = () => {
     const query = searchQuery.trim();
@@ -253,8 +73,12 @@ const Settings = ({navigation}: Props) => {
   const tabNavigation =
     useNavigation<NativeStackNavigationProp<TabStackParamList>>();
   const colors = useM3Colors();
-  const {glass} = getThemeFromColors(colors);
+  const {isDark, glass} = getThemeFromColors(colors);
   const floatingTabBarInset = useFloatingTabBarInset();
+  const {contentMaxWidth, uiScale} = useResponsiveLayout(isTV);
+  const horizontalPad = Math.round(16 * uiScale);
+  const scrollRef = React.useRef<ScrollView>(null);
+  const {showBackToTop, handleBackToTopScroll} = useBackToTopControl(260);
   const zendaSourceConnected = React.useMemo(() => {
     void sourcesTick;
     return extensionStorage
@@ -278,7 +102,6 @@ const Settings = ({navigation}: Props) => {
     navigation.navigate('Extensions');
   }, [navigation]);
   const provider = useBrowsingProvider();
-  const setProvider = useContentStore(state => state.setProvider);
   const installedProviders = useVisibleInstalledProviders();
   const hideDownloadsTab = useNavigationPreferencesStore(
     state => state.hideDownloadsTab,
@@ -287,22 +110,6 @@ const Settings = ({navigation}: Props) => {
   const membership = useAccountStore(state => state.membership);
   const deviceActivated = useActivationStore(state => state.activated);
   const shortDeviceId = useActivationStore(state => state.shortDeviceId);
-
-  const handleProviderSelect = useCallback(
-    (item: ProviderExtension) => {
-      setProvider(item);
-      // Add haptic feedback
-      if (settingsStorage.isHapticFeedbackEnabled()) {
-        ReactNativeHapticFeedback.trigger('virtualKey', {
-          enableVibrateFallback: true,
-          ignoreAndroidSystemSettings: false,
-        });
-      }
-      // Navigate to home screen
-      tabNavigation.navigate('HomeStack');
-    },
-    [setProvider, tabNavigation],
-  );
 
   useFocusEffect(
     useCallback(() => {
@@ -349,61 +156,57 @@ const Settings = ({navigation}: Props) => {
     }, [isTV, navigation, searching, searchFocused, tabNavigation]),
   );
 
-  const providersList = useMemo(
-    () =>
-      installedProviders.map((item, index) => (
-        <ProviderItem
-          key={item.value}
-          item={item}
-          isSelected={provider.value === item.value}
-          isFirst={index === 0}
-          isLast={index === installedProviders.length - 1}
-          colors={colors}
-          onSelect={handleProviderSelect}
-        />
-      )),
-    [installedProviders, provider.value, colors, handleProviderSelect],
-  );
-
   return (
-    <ScreenSafeArea className="bg-transparent">
+    <ScreenSafeArea style={{backgroundColor: 'transparent'}}>
       <TVFocusGuide
         autoFocus={true}
         trapFocusRight={true}
         trapFocusDown={true}
         style={{flex: 1}}>
         <ScrollView
+          ref={scrollRef}
           focusable={false}
           accessible={false}
-          className="h-full w-full bg-transparent"
+          style={{flex: 1, backgroundColor: 'transparent'}}
           showsVerticalScrollIndicator={false}
+          onScroll={event =>
+            handleBackToTopScroll(event.nativeEvent.contentOffset.y)
+          }
+          scrollEventThrottle={16}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           bounces={true}
           overScrollMode="always"
           contentContainerStyle={{
-            paddingTop: 15,
+            paddingTop: 12,
             paddingBottom: 24 + floatingTabBarInset,
             flexGrow: 1,
           }}>
-          <View className="p-5">
+          <View
+            style={{
+              alignSelf: 'center',
+              maxWidth: isTV ? undefined : contentMaxWidth,
+              paddingBottom: 16,
+              paddingHorizontal: horizontalPad,
+              width: '100%',
+            }}>
             <AppText
-              role="headlineLargeEmphasized"
-              className="mb-6 text-m3-on-background">
+              role="headlineMedium"
+              style={{color: colors.onBackground, marginBottom: 18, marginLeft: 4}}>
               Settings
             </AppText>
 
             <View
               style={{
                 alignItems: 'center',
-                backgroundColor: colors.surfaceContainerHighest,
-                borderColor: colors.outlineVariant,
-                borderRadius: 24,
+                backgroundColor: glass.fillStrong,
+                borderColor: glass.border,
                 borderWidth: 1,
+                borderRadius: 28,
                 flexDirection: 'row',
                 marginBottom: 20,
                 minHeight: 52,
-                paddingHorizontal: 14,
+                paddingHorizontal: 16,
               }}>
               <MaterialIcons name="search" size={22} color={colors.onSurfaceVariant} />
               <TextInput
@@ -504,146 +307,25 @@ const Settings = ({navigation}: Props) => {
               </>
             ) : (
               <>
-                <View className="mb-6">
-                  <View className="flex-row items-center justify-between mb-3 px-0.5">
-                    <AppText
-                      role="labelLarge"
-                      style={{color: colors.onSurfaceVariant}}>
-                      Content Provider
-                    </AppText>
-                    <View
-                      style={{
-                        backgroundColor: colors.surfaceContainerHigh,
-                        borderColor: glass.border,
-                        borderRadius: 999,
-                        borderWidth: 1,
-                        paddingHorizontal: 10,
-                        paddingVertical: 3,
-                      }}>
-                      <AppText
-                        role="labelSmall"
-                        style={{color: colors.primary, fontWeight: '600'}}>
-                        {provider?.display_name || 'None active'}
-                      </AppText>
-                    </View>
-                  </View>
-                  <View
-                    style={{
-                      backgroundColor: colors.surfaceContainerLow,
-                      borderColor: glass.border,
-                      borderRadius: 24,
-                      borderWidth: 1,
-                      paddingVertical: 14,
-                    }}>
-                    <ScrollView
-                      horizontal
-                      nestedScrollEnabled
-                      focusable={false}
-                      accessible={false}
-                      showsHorizontalScrollIndicator={false}
-                      style={{flexGrow: 0}}
-                      contentContainerStyle={{
-                        alignItems: 'center',
-                        paddingHorizontal: 12,
-                      }}>
-                      <View style={{flexDirection: 'row', alignItems: 'center'}}>
-                        {providersList}
-                      </View>
-                      {installedProviders.length === 0 && (
-                        <AppText
-                          role="bodyMedium"
-                          style={{
-                            color: colors.onSurfaceVariant,
-                            paddingHorizontal: 8,
-                            paddingVertical: 18,
-                          }}>
-                          No providers installed yet
-                        </AppText>
-                      )}
-                    </ScrollView>
-                    <View
-                      style={{
-                        borderTopColor: glass.border,
-                        borderTopWidth: 1,
-                        marginHorizontal: 14,
-                        marginTop: 12,
-                        paddingTop: 10,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 10,
-                      }}>
-                      <View style={{flex: 1}}>
-                        <AppText
-                          role="labelMediumEmphasized"
-                          style={{color: colors.onSurface}}>
-                          Built-in Zenda-Cross Source
-                        </AppText>
-                        <AppText
-                          role="bodySmall"
-                          style={{color: colors.onSurfaceVariant, marginTop: 1}}>
-                          {zendaSourceConnected
-                            ? 'Integrated official catalog connected'
-                            : 'Connect official catalog without typing URLs'}
-                        </AppText>
-                      </View>
-                      <TVFocusable
-                        onPress={handleConnectZendaCross}
-                        borderRadius={999}
-                        focusScale={1.04}
-                        accessibilityRole="button"
-                        accessibilityLabel={
-                          zendaSourceConnected
-                            ? 'Open Zenda-Cross providers'
-                            : 'Connect built-in Zenda-Cross source'
-                        }
-                        style={{
-                          alignItems: 'center',
-                          backgroundColor: zendaSourceConnected
-                            ? colors.surfaceContainerHighest
-                            : colors.primaryContainer,
-                          borderColor: zendaSourceConnected
-                            ? glass.border
-                            : colors.primary,
-                          borderRadius: 999,
-                          borderWidth: 1,
-                          flexDirection: 'row',
-                          gap: 6,
-                          paddingHorizontal: 12,
-                          paddingVertical: 7,
-                        }}>
-                        <MaterialCommunityIcons
-                          name={zendaSourceConnected ? 'check-decagram' : 'lightning-bolt'}
-                          size={15}
-                          color={
-                            zendaSourceConnected
-                              ? colors.primary
-                              : colors.onPrimaryContainer
-                          }
-                        />
-                        <AppText
-                          role="labelMediumEmphasized"
-                          style={{
-                            color: zendaSourceConnected
-                              ? colors.onSurface
-                              : colors.onPrimaryContainer,
-                          }}>
-                          {zendaSourceConnected ? 'Browse' : 'Connect'}
-                        </AppText>
-                      </TVFocusable>
-                    </View>
-                  </View>
-                </View>
-                <SettingsSection title="Provider tools">
+                <SettingsSection title="Content sources">
                   <SettingsRow
                     ref={providerManagerRowRef}
                     hasTVPreferredFocus={isTV && installedProviders.length === 0}
                     title="Provider Manager & Content Sources"
-                    description="Install, update, test & switch provider extensions"
+                    description={`Active: ${provider?.display_name || 'None'} · Install, update & configure (${installedProviders.length} installed)`}
                     icon="puzzle-outline"
-                    divider={false}
+                    divider={!zendaSourceConnected}
                     onPress={() => navigation.navigate('Extensions')}
                   />
+                  {!zendaSourceConnected ? (
+                    <SettingsRow
+                      title="Connect Built-in Zenda-Cross Source"
+                      description="Add the official built-in catalog source"
+                      icon="lightning-bolt-outline"
+                      divider={false}
+                      onPress={handleConnectZendaCross}
+                    />
+                  ) : null}
                 </SettingsSection>
 
                 <SettingsSection title="Account & Membership">
@@ -655,8 +337,8 @@ const Settings = ({navigation}: Props) => {
                     }
                     description={
                       accountProfile.authMode === 'guest'
-                        ? 'Sign in, create account, or preview profile UI'
-                        : 'Profile dashboard, manage account & sign out'
+                        ? 'Create an Offline Account with Account ID, or sign in'
+                        : `${accountProfile.accountId ?? 'Offline'} · Profile & sign out`
                     }
                     icon="account-circle-outline"
                     onPress={() =>
@@ -700,80 +382,84 @@ const Settings = ({navigation}: Props) => {
                   <DnsPreference />
                 </SettingsSection>
 
-                {belowFoldReady ? (
-                  <>
-                    <SettingsSection title="Options">
-                      <SettingsRow
-                        title="Appearance"
-                        // description="Accent colors and launcher icon"
-                        icon="palette-outline"
-                        onPress={() => navigation.navigate('Appearance')}
-                      />
-                      <SettingsRow
-                        title="Player settings"
-                        icon="play-circle-outline"
-                        onPress={() => navigation.navigate('PlayerSettings')}
-                      />
-                      {hideDownloadsTab && (
-                        <SettingsRow
-                          title="Downloads"
-                          icon="download-circle-outline"
-                          onPress={() => navigation.navigate('DownloadsStack')}
-                        />
-                      )}
-                      <SettingsRow
-                        title="Preferences"
-                        icon="tune-variant"
-                        divider={false}
-                        onPress={() => navigation.navigate('Preferences')}
-                      />
-                    </SettingsSection>
+                <SettingsSection title="Options">
+                  <SettingsRow
+                    title="Appearance"
+                    // description="Accent colors and launcher icon"
+                    icon="palette-outline"
+                    onPress={() => navigation.navigate('Appearance')}
+                  />
+                  <SettingsRow
+                    title="Player settings"
+                    icon="play-circle-outline"
+                    onPress={() => navigation.navigate('PlayerSettings')}
+                  />
+                  {hideDownloadsTab && (
+                    <SettingsRow
+                      title="Downloads"
+                      icon="download-circle-outline"
+                      onPress={() => navigation.navigate('DownloadsStack')}
+                    />
+                  )}
+                  <SettingsRow
+                    title="Preferences"
+                    icon="tune-variant"
+                    divider={false}
+                    onPress={() => navigation.navigate('Preferences')}
+                  />
+                </SettingsSection>
 
-                    <SettingsSection title="Data Management">
-                      <SettingsRow
-                        title="Data management"
-                        description="Backups, cache, watch progress, and sync"
-                        icon="database-outline"
-                        divider={false}
-                        onPress={() => navigation.navigate('DataManagement')}
-                      />
-                    </SettingsSection>
+                <SettingsSection title="Data Management">
+                  <SettingsRow
+                    title="Data management"
+                    description="Backups, cache, watch progress, and sync"
+                    icon="database-outline"
+                    divider={false}
+                    onPress={() => navigation.navigate('DataManagement')}
+                  />
+                </SettingsSection>
 
-                    <SettingsSection title="AAK Stream">
-                      <SettingsRow
-                        title={isPlayStore ? 'About AAK Stream' : 'About & updates'}
-                        icon="information-outline"
-                        onPress={() => navigation.navigate('About')}
-                      />
-                      <View
-                        style={{
-                          alignItems: 'center',
-                          flexDirection: 'row',
-                          gap: 14,
-                          paddingHorizontal: 16,
-                          paddingVertical: 14,
-                        }}>
-                        <AakBrandMark size="sm" showWordmark={false} />
-                        <View style={{flex: 1}}>
-                          <AppText
-                            role="bodyLargeEmphasized"
-                            style={{color: colors.onSurface}}>
-                            AAK Stream Studio
-                          </AppText>
-                          <AppText
-                            role="bodySmall"
-                            style={{color: colors.onSurfaceVariant, marginTop: 2}}>
-                            Matte Light & Obsidian Cinema · Providers & Local Player
-                          </AppText>
-                        </View>
-                      </View>
-                    </SettingsSection>
-                  </>
-                ) : null}
+                <SettingsSection title="AAK Stream">
+                  <SettingsRow
+                    title={isPlayStore ? 'About AAK Stream' : 'About & updates'}
+                    icon="information-outline"
+                    onPress={() => navigation.navigate('About')}
+                  />
+                  <View
+                    style={{
+                      alignItems: 'center',
+                      flexDirection: 'row',
+                      gap: 14,
+                      paddingHorizontal: 16,
+                      paddingVertical: 14,
+                    }}>
+                    <AakBrandMark size="sm" showWordmark={false} />
+                    <View style={{flex: 1}}>
+                      <AppText
+                        role="bodyLargeEmphasized"
+                        style={{color: colors.onSurface}}>
+                        AAK Stream
+                      </AppText>
+                      <AppText
+                        role="bodySmall"
+                        style={{color: colors.onSurfaceVariant, marginTop: 2}}>
+                        AAK Liquid Glass · Providers & Local Player
+                      </AppText>
+                    </View>
+                  </View>
+                </SettingsSection>
               </>
             )}
           </View>
         </ScrollView>
+        <BackToTopButton
+          visible={showBackToTop}
+          bottomInset={floatingTabBarInset}
+          onPress={() => {
+            scrollRef.current?.scrollTo({y: 0, animated: true});
+            handleBackToTopScroll(0);
+          }}
+        />
       </TVFocusGuide>
     </ScreenSafeArea>
   );

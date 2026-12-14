@@ -214,11 +214,16 @@ const cleanupOrphanStaging = async (records: DownloadItem[]): Promise<void> => {
     records.map(record => getDownloadStagingDirectory(record.id)),
   );
   const entries = await RNFS.readDir(root);
-  await Promise.all(
-    entries
-      .filter(entry => entry.isDirectory() && !knownDirectories.has(entry.path))
-      .map(entry => RNFS.unlink(entry.path).catch(() => undefined)),
+  const orphanDirs = entries.filter(
+    entry => entry.isDirectory() && !knownDirectories.has(entry.path),
   );
+  for (let i = 0; i < orphanDirs.length; i += 8) {
+    await Promise.all(
+      orphanDirs
+        .slice(i, i + 8)
+        .map(entry => RNFS.unlink(entry.path).catch(() => undefined)),
+    );
+  }
 };
 
 const cleanupOrphanTorrentStreams = async (): Promise<void> => {
@@ -243,7 +248,18 @@ export const reconcileDownloadState = async (): Promise<void> => {
   await notificationService
     .resetDownloadForegroundState()
     .catch(() => undefined);
-  await Promise.all(records.map(reconcileRecord));
+  let recordIndex = 0;
+  const reconcileWorker = async () => {
+    while (recordIndex < records.length) {
+      const record = records[recordIndex++];
+      if (record) {
+        await reconcileRecord(record);
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({length: Math.min(4, records.length)}, () => reconcileWorker()),
+  );
   await cleanupOrphanStaging(records);
   await cleanupOrphanTorrentStreams();
   const {scheduleQueuedDownloads} =

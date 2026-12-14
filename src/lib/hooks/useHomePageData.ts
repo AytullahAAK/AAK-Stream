@@ -9,11 +9,17 @@ import {cacheStorage} from '../storage';
 import {deduplicatePosts} from '../providers/deduplicatePosts';
 import type {Post} from '../providers/types';
 
-const normalizeHomePosts = (data: HomePageData[]) =>
-  data.map(category => ({
+const normalizedHomeCache = new WeakMap<HomePageData[], HomePageData[]>();
+const normalizeHomePosts = (data: HomePageData[]) => {
+  const cached = normalizedHomeCache.get(data);
+  if (cached) return cached;
+  const next = data.map(category => ({
     ...category,
     Posts: deduplicatePosts(category.Posts || []),
   }));
+  normalizedHomeCache.set(data, next);
+  return next;
+};
 
 interface UseHomePageDataOptions {
   provider: Content['provider'];
@@ -105,7 +111,17 @@ const HERO_PREFETCH_DELAY_MS = 1000;
 const HERO_PREFETCH_STALE_MS = 10 * 60 * 1000;
 
 // Hero links per provider, so tab switches and catalog refetches keep the same heroes.
+const MAX_HERO_CACHE_ENTRIES = 24;
 const heroSelectionCache = new Map<string, string[]>();
+const setHeroSelectionCache = (key: string, links: string[]) => {
+  if (heroSelectionCache.has(key)) heroSelectionCache.delete(key);
+  heroSelectionCache.set(key, links);
+  while (heroSelectionCache.size > MAX_HERO_CACHE_ENTRIES) {
+    const oldest = heroSelectionCache.keys().next().value;
+    if (oldest !== undefined) heroSelectionCache.delete(oldest);
+    else break;
+  }
+};
 
 const shuffle = <T>(items: T[]): T[] => {
   const result = [...items];
@@ -142,7 +158,7 @@ export const getRandomHeroPosts = (
   }
 
   const links = shuffle(Array.from(pool.keys())).slice(0, HERO_COUNT);
-  heroSelectionCache.set(cacheKey, links);
+  setHeroSelectionCache(cacheKey, links);
   return links.map(link => pool.get(link)!);
 };
 
@@ -241,6 +257,7 @@ const prefetchHeroMetadata = async (
   heroLink: string,
   providerValue: string,
   signal?: AbortSignal,
+  fallbackImage?: string,
 ): Promise<boolean> => {
   const queryKey = heroMetadataKey(heroLink, providerValue);
   if (signal?.aborted) return false;
@@ -265,9 +282,11 @@ const prefetchHeroMetadata = async (
       staleTime: HERO_PREFETCH_STALE_MS,
       retry: 1,
     });
-    // Measure the artwork too, so the hero shows at its final layout at once.
+    // Warm the bitmap and measure dimensions so auto-advance crossfades cleanly.
     const data: any = queryClient.getQueryData(queryKey);
-    prefetchArtworkShape(data?.background || data?.image || data?.poster);
+    await prefetchArtworkShape(
+      data?.background || data?.image || data?.poster || fallbackImage,
+    );
     return true;
   } catch {
     return queryClient.getQueryData(queryKey) !== undefined;
@@ -292,7 +311,17 @@ export const isPosterLikeArtwork = (width: number, height: number) =>
 // Cache shape and aspect ratio by URL so artwork shown again is not
 // measured again.
 type ArtworkShape = {posterLike: boolean; aspectRatio?: number};
+const MAX_ARTWORK_SHAPE_ENTRIES = 256;
 const artworkShapeCache = new Map<string, ArtworkShape>();
+const setArtworkShapeCache = (uri: string, shape: ArtworkShape) => {
+  if (artworkShapeCache.has(uri)) artworkShapeCache.delete(uri);
+  artworkShapeCache.set(uri, shape);
+  while (artworkShapeCache.size > MAX_ARTWORK_SHAPE_ENTRIES) {
+    const oldest = artworkShapeCache.keys().next().value;
+    if (oldest !== undefined) artworkShapeCache.delete(oldest);
+    else break;
+  }
+};
 const measuredArtworkShape = (width: number, height: number): ArtworkShape => ({
   posterLike: isPosterLikeArtwork(width, height),
   aspectRatio: width > 0 && height > 0 ? width / height : undefined,
@@ -312,7 +341,7 @@ export const useArtworkShape = (uri: string | undefined) => {
     }
     let cancelled = false;
     const done = (measured: ArtworkShape) => {
-      artworkShapeCache.set(uri, measured);
+      setArtworkShapeCache(uri, measured);
       if (!cancelled) {
         setShape({uri, ...measured});
       }
@@ -333,17 +362,39 @@ export const useArtworkShape = (uri: string | undefined) => {
   return {ready, posterLike: ready && shape?.posterLike === true, aspectRatio: ready ? shape?.aspectRatio : undefined};
 };
 
-/** Measures an image ahead of time so useArtworkShape answers at once. */
-export const prefetchArtworkShape = (uri: string | undefined) => {
-  if (!uri || artworkShapeCache.has(uri)) {
-    return;
+/** Pre-fetches and measures an artwork URI ahead of rotation so slides crossfade seamlessly. */
+export const prefetchArtworkShape = (uri: string | undefined): Promise<void> => {
+  if (!uri) {
+    return Promise.resolve();
   }
-  Image.getSize(
-    uri,
-    (width, height) =>
-      artworkShapeCache.set(uri, measuredArtworkShape(width, height)),
-    () => artworkShapeCache.set(uri, {posterLike: false}),
-  );
+  try {
+    Promise.resolve(Image.prefetch?.(uri)).catch(() => false);
+  } catch {}
+  if (artworkShapeCache.has(uri)) {
+    return Promise.resolve();
+  }
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const timer = setTimeout(finish, 1500);
+    Image.getSize(
+      uri,
+      (width, height) => {
+        clearTimeout(timer);
+        setArtworkShapeCache(uri, measuredArtworkShape(width, height));
+        finish();
+      },
+      () => {
+        clearTimeout(timer);
+        setArtworkShapeCache(uri, {posterLike: false});
+        finish();
+      },
+    );
+  });
 };
 
 export const useHeroRotation = (
@@ -380,6 +431,7 @@ export const useHeroRotation = (
           post.link,
           providerValue,
           signal,
+          post.image,
         );
         if (!signal.aborted && ready)
           setReadyLinks(current =>

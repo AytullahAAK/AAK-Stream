@@ -28,6 +28,8 @@ import {
   useTVNavFocusMemory,
 } from '../../lib/tv/useTVNavFocusMemory';
 
+import {useM3Colors} from '../../theme/M3PaletteContext';
+
 const TVFocusGuideView = (RN as any).TVFocusGuideView;
 const AnimatedPressable = isTV
   ? Animated.createAnimatedComponent(Pressable)
@@ -243,21 +245,38 @@ const MobileFocusable = React.forwardRef<View, TVFocusableProps>(
       onPress: pressCallback,
       onLongPress: longPressCallback,
     } = props;
+    const flatStyle = StyleSheet.flatten(props.style);
+    const resolvedRadius =
+      typeof flatStyle?.borderRadius === 'number'
+        ? flatStyle.borderRadius
+        : props.borderRadius;
+    const [pressed, setPressed] = React.useState(false);
     const onPress = useCallback(() => {
       if (!disabled && navigation?.isFocused() !== false) pressCallback?.();
     }, [navigation, disabled, pressCallback]);
     const onLongPress = useCallback(() => {
       if (!disabled && navigation?.isFocused() !== false) longPressCallback?.();
     }, [navigation, disabled, longPressCallback]);
+    const clipStyle =
+      typeof resolvedRadius === 'number' && resolvedRadius > 0
+        ? {borderRadius: resolvedRadius, overflow: 'hidden' as const}
+        : undefined;
     return (
-      <TouchableOpacity
+      <Pressable
         ref={ref as any}
         onLayout={props.onLayout}
         onPress={onPress}
         onLongPress={props.onLongPress ? onLongPress : undefined}
+        onPressIn={() => {
+          if (!disabled) setPressed(true);
+        }}
+        onPressOut={() => setPressed(false)}
         disabled={props.disabled}
-        style={props.style}
-        activeOpacity={0.7}
+        style={[
+          props.style,
+          clipStyle,
+          pressed && !disabled ? {opacity: 0.78} : undefined,
+        ]}
         testID={props.testID}
         accessibilityLabel={props.accessibilityLabel}
         accessibilityRole={props.accessibilityRole as any}
@@ -265,7 +284,7 @@ const MobileFocusable = React.forwardRef<View, TVFocusableProps>(
         {typeof props.children === 'function'
           ? props.children({focused: false})
           : props.children}
-      </TouchableOpacity>
+      </Pressable>
     );
   },
 );

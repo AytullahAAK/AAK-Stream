@@ -1,5 +1,5 @@
 import React, {useMemo, useState} from 'react';
-import {Text, View} from 'react-native';
+import {View} from 'react-native';
 import {buildSegmentCells} from '../../../lib/downloadSegmentMap';
 import {
   formatDownloadBytes,
@@ -7,6 +7,7 @@ import {
 } from '../../../lib/downloadFormatting';
 import type {DownloadConnectionDetails} from '../../../lib/zustand/downloadConnectionsStore';
 import {useM3Colors} from '../../../theme/M3PaletteContext';
+import AppText from '../../../components/ui/Text';
 
 const COLUMNS = 20;
 const ROWS = 6;
@@ -40,14 +41,14 @@ const DownloadConnectionsPanel = ({
       className="mt-3 p-3"
       style={{backgroundColor: colors.surfaceContainer, borderRadius: 16}}>
       <View className="flex-row justify-between">
-        <Text className="text-xs" style={{color: colors.onSurfaceVariant}}>
+        <AppText role="labelSmall" style={{color: colors.onSurfaceVariant}}>
           Connections
-        </Text>
-        <Text
-          className="text-xs font-semibold"
+        </AppText>
+        <AppText
+          role="labelSmallEmphasized"
           style={{color: colors.onSurface}}>
           {details.connections} active · limit {details.connectionLimit}
-        </Text>
+        </AppText>
       </View>
 
       <View
@@ -94,21 +95,23 @@ const DownloadConnectionsPanel = ({
         <View className="mt-3 gap-1.5">
           {activeRanges.map((range, index) => (
             <View key={range.start} className="flex-row items-center">
-              <Text
-                className="w-6 text-xs font-semibold"
+              <AppText
+                role="labelSmallEmphasized"
+                className="w-6"
                 style={{color: colors.tertiary}}>
                 {index + 1}
-              </Text>
-              <Text
-                className="flex-1 text-xs"
+              </AppText>
+              <AppText
+                role="labelSmall"
+                className="flex-1"
                 numberOfLines={1}
                 style={{color: colors.onSurfaceVariant}}>
                 {formatDownloadBytes(range.start)} ·{' '}
                 {formatDownloadBytes(range.end - range.start)} left
-              </Text>
-              <Text className="text-xs" style={{color: colors.onSurface}}>
+              </AppText>
+              <AppText role="labelSmall" style={{color: colors.onSurface}}>
                 {formatDownloadSpeed(range.speed)}
-              </Text>
+              </AppText>
             </View>
           ))}
         </View>

@@ -7,4 +7,5 @@ export default requireNativeComponent<ViewProps & {
   intensity: number;
   spread: number;
   responseMs: number;
+  paused?: boolean;
 }>('VegaAmbientGlow');

@@ -66,6 +66,10 @@ module.exports = {
   presets: [require('nativewind/preset')],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['ConcertOne-Regular'],
+        display: ['ConcertOne-Bold', 'ConcertOne-Regular'],
+      },
       colors: {
         m3: m3Colors,
         // Legacy palette, retained until every screen is migrated to `m3-*`.

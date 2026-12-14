@@ -1,11 +1,23 @@
-import {Platform} from 'react-native';
 import {isTV} from '../tv';
+import {
+  getNativeAccountVault,
+  normalizeOfflineAccountSummary,
+  requireAccountVault,
+  type NativeAccountVaultState,
+  type NativeVaultProfilePayload,
+} from './accountVault';
+import {
+  isOnlineBackendConfigured,
+  unconfiguredCloudAccountClient,
+} from './onlineContract';
 import type {
-  AccountServiceAdapter,
+  AccountProfilePatch,
   AvatarPreset,
   MembershipState,
+  OfflineAccountCreateInput,
   PaymentHistoryItem,
   RegisteredDeviceRecord,
+  SavedOfflineAccountSummary,
   UserProfile,
 } from './types';
 
@@ -53,22 +65,25 @@ export const getAvatarPreset = (presetId?: string): AvatarPreset =>
 
 export const GUEST_PROFILE: UserProfile = {
   id: 'guest_local',
+  accountId: null,
   authMode: 'guest',
   displayName: 'Guest Viewer',
   username: 'guest',
-  email: 'Offline Local Mode',
+  email: '',
   avatarPresetId: 'obsidian_cinema',
-  joinedLabel: 'Active Local Session',
-  isDemoSession: false,
+  joinedLabel: 'Guest Session · No Account Required',
+  syncStatus: 'none',
+  isCloudBacked: false,
 };
 
 export const DEFAULT_MEMBERSHIP_STATE: MembershipState = {
   tier: 'free',
   status: 'inactive',
-  billingCycleLabel: 'Free / Guest Access',
+  billingCycleLabel: 'Free Access',
   renewalDateLabel: 'No active cloud subscription',
   autoRenewEnabled: false,
   isEntitled: false,
+  serverVerified: false,
 };
 
 export interface PremiumPlanSpec {
@@ -114,13 +129,13 @@ export const DEMO_PAYMENT_HISTORY_PREVIEW: readonly PaymentHistoryItem[] = [
     dateLabel: 'Preview Sample',
     planLabel: 'AAK Premium Annual',
     amountLabel: '৳1,790 BDT',
-    methodLabel: 'bKash / Nagad / Card (Coming Soon)',
+    methodLabel: 'bKash / Nagad / Card (Backend Required)',
     statusLabel: 'Sample Layout',
     isPlaceholder: true,
   },
 ];
 
-const sanitizeHandle = (raw: string): string => {
+export const sanitizeUsername = (raw: string): string => {
   const cleaned = raw
     .toLowerCase()
     .replace(/[^a-z0-9_]/g, '_')
@@ -129,11 +144,59 @@ const sanitizeHandle = (raw: string): string => {
   return cleaned.slice(0, 20) || 'aak_member';
 };
 
+function formatShortDate(iso?: string): string | undefined {
+  if (!iso) return undefined;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return undefined;
+  return parsed.toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+export function mapVaultPayloadToUserProfile(
+  payload: NativeVaultProfilePayload,
+): UserProfile {
+  const dateLabel = formatShortDate(payload.createdAtIso);
+  return {
+    id: payload.accountId,
+    accountId: payload.accountId,
+    authMode: 'offline_local',
+    displayName: payload.displayName,
+    username: payload.username,
+    email: payload.email ?? '',
+    avatarPresetId: payload.avatarPresetId || 'emerald_studio',
+    customAvatarUri: payload.customAvatarUri ?? undefined,
+    createdAtIso: payload.createdAtIso || undefined,
+    lastLoginAtIso: payload.lastLoginAtIso || undefined,
+    joinedLabel: dateLabel
+      ? `Offline Account · Created ${dateLabel}`
+      : 'Offline Local Account',
+    syncStatus: 'local_only',
+    isCloudBacked: false,
+  };
+}
+
+export function mapVaultStateToSession(state: NativeAccountVaultState): {
+  profile: UserProfile;
+  localAccounts: SavedOfflineAccountSummary[];
+} {
+  const localAccounts = Array.isArray(state.localAccounts)
+    ? state.localAccounts.map(normalizeOfflineAccountSummary)
+    : [];
+  const profile = state.activeProfile
+    ? mapVaultPayloadToUserProfile(state.activeProfile)
+    : GUEST_PROFILE;
+  return {profile, localAccounts};
+}
+
 export const buildDeviceRecords = (params: {
   deviceLabel: string;
   shortDeviceId: string;
   activated: boolean;
   isSignedIn: boolean;
+  isCloudBacked?: boolean;
 }): RegisteredDeviceRecord[] => {
   const current: RegisteredDeviceRecord = {
     id: params.shortDeviceId || 'LOCAL_DEVICE',
@@ -147,99 +210,116 @@ export const buildDeviceRecords = (params: {
       : 'Unactivated',
   };
 
-  if (!params.isSignedIn) {
+  if (!params.isSignedIn || !params.isCloudBacked) {
     return [current];
   }
 
-  return [
-    current,
-    {
-      id: 'cloud_preview_tv',
-      deviceName: 'Living Room TV (Cloud Sync Preview)',
-      shortDeviceId: 'DEMO-TV1',
-      platform: 'android_tv',
-      isCurrentDevice: false,
-      lastActiveLabel: 'Cloud sync coming soon',
-      activationStateLabel: 'Placeholder Entry',
-    },
-  ];
+  return [current];
 };
 
-/**
- * Local demo adapter used until the real AAK Stream cloud auth API connects.
- * Never claims real server authentication or real payment entitlements.
- */
-export const localDemoAccountAdapter: AccountServiceAdapter = {
-  mode: 'demo_local',
-
-  async signInWithEmail(email: string): Promise<UserProfile> {
-    const cleanEmail = email.trim().toLowerCase();
-    const prefix = cleanEmail.split('@')[0] || 'member';
-    const prettyName = prefix
-      .split(/[._-]+/)
-      .filter(Boolean)
-      .map(part => part[0].toUpperCase() + part.slice(1))
-      .join(' ');
+export const offlineAccountService = {
+  async loadVaultSession(): Promise<{
+    available: boolean;
+    profile: UserProfile;
+    localAccounts: SavedOfflineAccountSummary[];
+  }> {
+    const vault = getNativeAccountVault();
+    if (!vault) {
+      return {
+        available: false,
+        profile: GUEST_PROFILE,
+        localAccounts: [],
+      };
+    }
+    const raw = await vault.getVaultState();
     return {
-      id: `demo_${sanitizeHandle(prefix)}`,
-      authMode: 'demo_email',
-      displayName: prettyName || 'AAK Demo Member',
-      username: sanitizeHandle(prefix),
-      email: cleanEmail,
-      avatarPresetId: 'obsidian_cinema',
-      joinedLabel: `Demo Session · ${Platform.OS === 'android' ? 'Android' : 'App'}`,
-      isDemoSession: true,
+      available: true,
+      ...mapVaultStateToSession(raw),
     };
   },
 
-  async signInWithGoogle(): Promise<UserProfile> {
-    return {
-      id: 'demo_google_user',
-      authMode: 'demo_google',
-      displayName: 'AAK Preview Profile',
-      username: 'aak_preview',
-      email: 'preview.user@gmail.com (Demo)',
-      avatarPresetId: 'twilight_violet',
-      joinedLabel: 'Google UI Preview · Not synced to cloud',
-      isDemoSession: true,
-    };
+  async createOfflineAccount(input: OfflineAccountCreateInput) {
+    const vault = requireAccountVault();
+    const displayName = input.displayName.trim();
+    const username = sanitizeUsername(input.username?.trim() || displayName);
+    const email = input.email?.trim().toLowerCase() || null;
+    if (displayName.length < 2) {
+      throw new Error('Display name must be at least 2 characters.');
+    }
+    if (email && !email.includes('@')) {
+      throw new Error('Enter a valid email address or leave it blank.');
+    }
+    if (input.password.length < 6) {
+      throw new Error('Password must be at least 6 characters.');
+    }
+    const raw = await vault.createOfflineAccount(
+      displayName,
+      username,
+      email,
+      input.password,
+      input.avatarPresetId ?? 'emerald_studio',
+    );
+    return mapVaultStateToSession(raw);
   },
 
-  async createAccount(displayName: string, email: string): Promise<UserProfile> {
-    const cleanEmail = email.trim().toLowerCase();
-    const cleanName = displayName.trim() || 'AAK Member';
-    return {
-      id: `demo_${sanitizeHandle(cleanName)}`,
-      authMode: 'demo_email',
-      displayName: cleanName,
-      username: sanitizeHandle(cleanName),
-      email: cleanEmail,
-      avatarPresetId: 'emerald_studio',
-      joinedLabel: 'Local Demo Profile Created',
-      isDemoSession: true,
-    };
+  async signInOfflineAccount(identifier: string, password: string) {
+    const vault = requireAccountVault();
+    const cleanId = identifier.trim();
+    if (!cleanId) {
+      throw new Error('Enter your Account ID, username, or email.');
+    }
+    if (!password) {
+      throw new Error('Enter your password.');
+    }
+    const raw = await vault.signInOfflineAccount(cleanId, password);
+    return mapVaultStateToSession(raw);
   },
 
-  async requestPasswordReset(email: string): Promise<{message: string}> {
-    return {
-      message: `Password recovery backend is coming soon. No email was sent to ${email.trim()}.`,
-    };
+  async updateActiveOfflineProfile(patch: AccountProfilePatch) {
+    const vault = requireAccountVault();
+    const cleanUsername =
+      patch.username !== undefined ? sanitizeUsername(patch.username) : null;
+    const raw = await vault.updateActiveOfflineProfile(
+      patch.displayName?.trim() ?? null,
+      cleanUsername,
+      patch.email !== undefined ? patch.email.trim().toLowerCase() : null,
+      patch.avatarPresetId ?? null,
+      patch.customAvatarUri ?? null,
+    );
+    return mapVaultStateToSession(raw);
   },
 
-  async updateProfile(current, patch): Promise<UserProfile> {
-    return {
-      ...current,
-      displayName: patch.displayName?.trim() || current.displayName,
-      username:
-        patch.username !== undefined
-          ? sanitizeHandle(patch.username)
-          : current.username,
-      avatarPresetId: patch.avatarPresetId ?? current.avatarPresetId,
-      customAvatarUri: patch.customAvatarUri ?? current.customAvatarUri,
-    };
+  async changeOfflinePassword(currentPassword: string, newPassword: string) {
+    const vault = requireAccountVault();
+    if (newPassword.length < 6) {
+      throw new Error('New password must be at least 6 characters.');
+    }
+    return vault.changeOfflineAccountPassword(currentPassword, newPassword);
   },
 
-  async signOut(): Promise<void> {
-    return;
+  async deleteOfflineAccount(accountId: string, password: string) {
+    const vault = requireAccountVault();
+    if (!password) {
+      throw new Error('Enter the account password to confirm deletion.');
+    }
+    const raw = await vault.deleteOfflineAccount(accountId, password);
+    return mapVaultStateToSession(raw);
   },
+
+  async signOut() {
+    const vault = getNativeAccountVault();
+    if (!vault) {
+      return {
+        profile: GUEST_PROFILE,
+        localAccounts: [] as SavedOfflineAccountSummary[],
+      };
+    }
+    const raw = await vault.signOut();
+    return mapVaultStateToSession(raw);
+  },
+};
+
+export const onlineAccountService = {
+  isConfigured: isOnlineBackendConfigured,
+  client: unconfiguredCloudAccountClient,
 };

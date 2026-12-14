@@ -1,6 +1,6 @@
 import {MaterialCommunityIcons} from '@expo/vector-icons';
 import React from 'react';
-import {ScrollView, View} from 'react-native';
+import {ScrollView, useWindowDimensions, View} from 'react-native';
 import Text from '../../../components/ui/Text';
 import {TVFocusable, TVFocusGuide} from '../../../components/tv';
 import MaterialDialogSurface from '../../../components/ui/MaterialDialogSurface';
@@ -26,23 +26,24 @@ export const SourcePickerModal: React.FC<SourcePickerModalProps> = ({
   onRequestRemoveSource,
 }) => {
   const colors = useM3Colors();
+  const {height: windowHeight} = useWindowDimensions();
 
   return (
     <MaterialDialogSurface
       visible={visible}
       onDismiss={onDismiss}
-      style={{maxHeight: 560}}>
+      style={{maxHeight: Math.max(300, Math.min(560, windowHeight - 96))}}>
       <TVFocusGuide autoFocus={true} trapFocusRight={true}>
         <View className="mb-3 flex-row items-center justify-between">
-          <View>
+          <View style={{flex: 1, marginRight: 12}}>
             <Text
-              className="text-lg font-semibold"
+              role="sectionTitle"
               style={{color: colors.onSurface}}>
               Provider source
             </Text>
             <Text
-              className="mt-1 text-xs"
-              style={{color: colors.onSurfaceVariant}}>
+              role="metadata"
+              style={{color: colors.onSurfaceVariant, marginTop: 2}}>
               Select or remove a source
             </Text>
           </View>

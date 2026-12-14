@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
-import {BackHandler, FlatList, ScrollView, View} from 'react-native';
+import {BackHandler, FlatList, View} from 'react-native';
 import {useFocusEffect, useNavigation} from '@react-navigation/native';
 import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import type {RootStackParamList} from '../../App';
@@ -19,7 +19,7 @@ import {useScreenOverlay} from '../ScreenOverlayHost';
 import ManagedEpisodeSelectionBar from '../ManagedEpisodeSelectionBar';
 import {deleteLocalEpisodes} from '../../lib/localContent/delete';
 import {showAppDialog} from '../../lib/zustand/appDialogStore';
-import MaterialDialogSurface from '../ui/MaterialDialogSurface';
+import EpisodeDetailsDialog from '../EpisodeDetailsDialog';
 import LocalResumeCard from './LocalResumeCard';
 
 export default function LocalSeasonList({
@@ -91,6 +91,7 @@ export default function LocalSeasonList({
   const [details, setDetails] = useState<{
     title: string;
     description: string;
+    image?: string;
   } | null>(null);
   const seasons = useMemo(
     () => [...new Set(title.episodes.map(e => e.folder))].sort(naturalCompare),
@@ -220,6 +221,7 @@ export default function LocalSeasonList({
                       setDetails({
                         title: getEpisodeLabel(item, title),
                         description: metadata.overview!,
+                        image: metadata.thumbnail,
                       })
                   : undefined
               }
@@ -252,29 +254,13 @@ export default function LocalSeasonList({
           );
         }}
       />
-      <MaterialDialogSurface
+      <EpisodeDetailsDialog
         visible={details !== null}
-        onDismiss={() => setDetails(null)}>
-        <AppText
-          role="titleLarge"
-          style={{color: colors.onSurface, marginBottom: 12}}>
-          {details?.title}
-        </AppText>
-        <ScrollView style={{maxHeight: 300}}>
-          <AppText
-            role="bodyMedium"
-            style={{color: colors.onSurfaceVariant, lineHeight: 22}}>
-            {details?.description}
-          </AppText>
-        </ScrollView>
-        <TVFocusable
-          accessibilityRole="button"
-          accessibilityLabel="Close episode details"
-          onPress={() => setDetails(null)}
-          style={{alignSelf: 'flex-end', padding: 12, marginTop: 12}}>
-          <AppText style={{color: colors.primary}}>Close</AppText>
-        </TVFocusable>
-      </MaterialDialogSurface>
+        title={details?.title ?? ''}
+        description={details?.description ?? ''}
+        image={details?.image}
+        onDismiss={() => setDetails(null)}
+      />
     </View>
   );
 }

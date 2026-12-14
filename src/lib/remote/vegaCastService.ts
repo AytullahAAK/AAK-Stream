@@ -1,6 +1,6 @@
 import * as Crypto from 'expo-crypto';
 import Constants from 'expo-constants';
-import {DeviceEventEmitter} from 'react-native';
+import {AppState, DeviceEventEmitter} from 'react-native';
 import {mainStorage} from '../storage/StorageService';
 import {getCookieHeader} from '../services/cookieManager';
 import {remoteDeliveryService} from './remoteDeliveryService';
@@ -11,7 +11,7 @@ import type {SecureCastDelivery} from './secureCastDelivery';
 
 interface SavedReceiver {receiverId:string;controllerId:string;token:string;name:string;serviceUrl:string}
 interface AccessCapabilities {securePhoneDelivery?:boolean;host:'browser'|'native';nativeNetworking:boolean;customHeaders:boolean;browserSecurity:boolean}
-interface CastMedia {processing?:'original'|'remuxed';servers?:{id:string;name:string;quality?:string;tags?:string[]}[];selectedServerId?:string;id:string;title:string;subtitle?:string;artwork?:string;providerStream?:RemoteMediaPayload['providerStream'];source:{url:string;format?:string;headers?:Record<string,string>};proxy?:{secure?:boolean;iceServers?:any[];source:{url:string;format?:string};subtitles?:{uri:string;language?:string;title?:string;type?:string}[]};subtitles?:{uri:string;language?:string;title?:string;type?:string}[];startPosition?:number;delivery:'direct'|'phone-proxy';attempt:number}
+interface CastMedia {processing?:'original'|'remuxed';servers?:{id:string;name:string;quality?:string;tags?:string[]}[];selectedServerId?:string;id:string;title:string;subtitle?:string;artwork?:string;providerStream?:RemoteMediaPayload['providerStream'];source:{url:string;format?:string;headers?:Record<string,string>;drm?:RemoteMediaPayload['drm'];isLive?:boolean};proxy?:{secure?:boolean;iceServers?:any[];source:{url:string;format?:string};subtitles?:{uri:string;language?:string;title?:string;type?:string}[]};subtitles?:{uri:string;language?:string;title?:string;type?:string}[];startPosition?:number;delivery:'direct'|'phone-proxy';attempt:number}
 export interface VegaPairingState {invitation:string;confirmation?:string;error?:string;pairing:boolean}
 export interface VegaReceiver extends RemoteDevice {paired:boolean;serviceUrl?:string;discoveryToken?:string}
 const STORE_KEY='vega.cast.receivers.v1';
@@ -65,19 +65,39 @@ class VegaCastService {
   private discoveryTimer?:ReturnType<typeof setInterval>;
   private discoverySubscription?:{remove:()=>void};
   private discoveryAbort?:AbortController;
+  private discoveryActive = true;
+  private discoveryAppStateSubscription?:{remove:()=>void};
+  private cachedRecords:SavedReceiver[]|null=null;
   private searching=false;
   private pairingGeneration=0;
-  private records():SavedReceiver[]{return mainStorage.getObject<SavedReceiver[]>(STORE_KEY)||[];}
+  private records():SavedReceiver[]{
+    if(!this.cachedRecords){
+      this.cachedRecords=mainStorage.getObject<SavedReceiver[]>(STORE_KEY)||[];
+    }
+    return this.cachedRecords;
+  }
+  private saveRecords(next:SavedReceiver[]){
+    this.cachedRecords=next;
+    mainStorage.setObject(STORE_KEY,next);
+  }
   getReceivers():VegaReceiver[]{const saved=this.records().map(record=>({id:record.receiverId,name:record.name,type:'vega-cast' as const,paired:true}));return [...saved,...this.nearby.filter(item=>!saved.some(record=>record.id===item.id))];}
   isDiscovering(){return this.searching;}
   startDiscovery(){
+    this.discoveryActive=!AppState?.currentState||AppState.currentState==='active';
     if(!this.discoverySubscription)this.discoverySubscription=DeviceEventEmitter.addListener('VegaCastServiceDiscovered',(event:{serviceUrl?:string})=>{
       if(event.serviceUrl&&this.services.size<16){try{const url=new URL(event.serviceUrl);if(/^https?:$/.test(url.protocol)&&!url.username&&!url.password){this.services.add(url.toString().replace(/\/$/,''));void this.refreshDiscovery();}}catch{}}
     });
-    if(!this.discoveryTimer)this.discoveryTimer=setInterval(()=>{void this.refreshDiscovery();},6000);
-    void this.refreshDiscovery();
+    if(!this.discoveryAppStateSubscription&&AppState?.addEventListener){
+      this.discoveryAppStateSubscription=AppState.addEventListener('change',state=>{
+        const active=state==='active';
+        this.discoveryActive=active;
+        if(active)void this.refreshDiscovery();
+      });
+    }
+    if(!this.discoveryTimer)this.discoveryTimer=setInterval(()=>{if(this.discoveryActive)void this.refreshDiscovery();},6000);
+    if(this.discoveryActive)void this.refreshDiscovery();
   }
-  stopDiscovery(){if(this.discoveryTimer)clearInterval(this.discoveryTimer);this.discoveryTimer=undefined;this.discoverySubscription?.remove();this.discoverySubscription=undefined;this.discoveryAbort?.abort();this.searching=false;this.publish();}
+  stopDiscovery(){if(this.discoveryTimer)clearInterval(this.discoveryTimer);this.discoveryTimer=undefined;this.discoverySubscription?.remove();this.discoverySubscription=undefined;this.discoveryAppStateSubscription?.remove();this.discoveryAppStateSubscription=undefined;this.discoveryAbort?.abort();this.searching=false;this.publish();}
   async refreshDiscovery(){
     if(this.searching)return;
     const configured=String(Constants.expoConfig?.extra?.vegaCastServiceUrl||'').trim();
@@ -102,17 +122,17 @@ class VegaCastService {
     const timeout=new AbortController();const timer=signal?undefined:setTimeout(()=>timeout.abort(),20_000);
     try{
       const response=await fetch(serviceUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:signal||timeout.signal});
-      const result=await response.json();if(!response.ok)throw new Error(result.error||'Vega Cast connection failed');return result;
+      const result=await response.json();if(!response.ok)throw new Error(result.error||'AAK Cast connection failed');return result;
     }finally{if(timer)clearTimeout(timer);}
   }
-  private auth(){if(!this.current)throw new Error('Connect a Vega Cast receiver first');return{kind:'controller',receiverId:this.current.receiverId,controllerId:this.current.controllerId,token:this.current.token};}
+  private auth(){if(!this.current)throw new Error('Connect an AAK Cast receiver first');return{kind:'controller',receiverId:this.current.receiverId,controllerId:this.current.controllerId,token:this.current.token};}
   cancelPairing(){this.pairingGeneration++;this.pairing={invitation:'',pairing:false};this.publish();}
   async pair(input:string|VegaReceiver):Promise<string>{
     if(this.pairing.pairing)throw new Error('Pairing is already in progress');
     let serviceUrl='';let code='';let discoveryToken:string|undefined;let receiverId:string|undefined;
     if(typeof input==='string'){
       const invitation=new URL(input.trim());
-      if(invitation.protocol!=='vega-cast:'||invitation.hostname!=='pair')throw new Error('Scan a Vega Cast receiver QR code');
+      if(invitation.protocol!=='vega-cast:'||invitation.hostname!=='pair')throw new Error('Scan an AAK Cast receiver QR code');
       serviceUrl=invitation.searchParams.get('server')||'';code=invitation.searchParams.get('code')||'';
       if(!/^\d{6}$/.test(code))throw new Error('This QR code has expired or is invalid');
     }else{serviceUrl=input.serviceUrl||'';discoveryToken=input.discoveryToken;receiverId=input.id;if(!discoveryToken)throw new Error('Search for the receiver again');}
@@ -124,7 +144,7 @@ class VegaCastService {
     const check=()=>{if(generation!==this.pairingGeneration)throw new Error('Pairing canceled');};
     this.pairing={invitation:typeof input==='string'?input:'',pairing:true};this.publish();
     try {
-      const request=await this.request(serviceUrl,{op:'pair',...(discoveryToken?{receiverId,discoveryToken}:{code}),name:Constants.deviceName?.trim()||'Vega Mobile'});check();
+      const request=await this.request(serviceUrl,{op:'pair',...(discoveryToken?{receiverId,discoveryToken}:{code}),name:Constants.deviceName?.trim()||'AAK Mobile'});check();
       this.pairing={...this.pairing,confirmation:request.confirmation};this.publish();
       const deadline=Date.now()+120_000;
       while(Date.now()<deadline){
@@ -133,7 +153,7 @@ class VegaCastService {
         if(result.status==='rejected')throw new Error('Pairing was declined on the receiver');
         if(result.status==='approved'){
           const record:SavedReceiver={...result.grant,serviceUrl};
-          mainStorage.setObject(STORE_KEY,[...this.records().filter(item=>item.receiverId!==record.receiverId),record]);
+          this.saveRecords([...this.records().filter(item=>item.receiverId!==record.receiverId),record]);
           this.pairing={invitation:'',pairing:false};this.publish();return record.receiverId;
         }
         await new Promise(resolve=>setTimeout(resolve,1000));
@@ -174,7 +194,7 @@ class VegaCastService {
         if(this.current)void this.request(this.current.serviceUrl,{op:'send',auth:this.auth(),message:{type:'RTC_ERROR',mediaId:message.mediaId,transportId:message.transportId,error:text}}).catch(()=>{});
       };
       if(delivery)void delivery.signal(message).catch(error=>negotiationError(error.message||'Phone could not create the encrypted connection'));
-      else if(message.type==='RTC_OFFER')negotiationError('Phone delivery session is no longer available. Select the stream again in Vega Mobile.');
+      else if(message.type==='RTC_OFFER')negotiationError('Phone delivery session is no longer available. Select the stream again in AAK Stream.');
       return;
     }
     if(message.type==='ACK'){
@@ -187,7 +207,7 @@ class VegaCastService {
       const media=this.media;
       if(media&&media.id===message.mediaId&&message.delivery==='phone-proxy'){
         this.media={...media,delivery:'phone-proxy',attempt:1};
-        void remoteDeliveryService.startForegroundService({title:media.title,subtitle:'Vega Cast · phone-assisted playback',isPlaying:true}).catch(()=>{});
+        void remoteDeliveryService.startForegroundService({title:media.title,subtitle:'AAK Cast · phone-assisted playback',isPlaying:true}).catch(()=>{});
       }
       return;
     }
@@ -279,14 +299,20 @@ class VegaCastService {
     if(generation!==this.generation)return;
     const previousSessions=new Set(this.sessions);
     const media:CastMedia={id:Crypto.randomUUID(),title:payload.title,subtitle:payload.subtitle,artwork:payload.artwork,providerStream:payload.providerStream,
-      source:{url:payload.sourceUrl,format:sourceFormat(payload.sourceType),headers},
+      source:{url:payload.sourceUrl,format:sourceFormat(payload.sourceType),headers,drm:payload.drm,isLive:payload.isLive},
       subtitles:payload.subtitles?.filter(track=>!track.isEmbedded&&track.uri).map(track=>({uri:track.uri!,language:track.language,title:track.title})),startPosition:serverRequest?.position??payload.initialPosition??0,delivery:'direct',attempt:0,processing:'original',
       servers:servers.map((server,index)=>({id:'server-'+index,name:server.name,quality:server.quality,tags:server.tags})),
       selectedServerId:[...this.serverChoices].find(([,server])=>server.id===(payload.serverId||payload.providerStream?.link)||server.link===payload.providerStream?.link)?.[0]};
     this.media=media;
     try{
-      media.proxy=await this.prepareStandbyProxy(media,generation);
-      await this.prepareSecureDelivery(media);
+      const volumeBoost=useRemoteStore.getState().volumeBoost;
+      if(volumeBoost>1.01&&!payload.drm){
+        await this.prepareBoostedDelivery(media,generation,volumeBoost);
+        await this.prepareSecureDelivery(media);
+      }else if(!payload.drm){
+        media.proxy=await this.prepareStandbyProxy(media,generation);
+        await this.prepareSecureDelivery(media);
+      }
       if(generation!==this.generation)return;
       await this.send({type:'LOAD_MEDIA',media});
     }catch(error){
@@ -298,6 +324,34 @@ class VegaCastService {
     if(serverRequest&&generation===this.generation)await this.finishServerChange(serverRequest);
     if(generation===this.generation){for(const [id,delivery] of this.secureDeliveries)if(id!==media.id){delivery.close();this.secureDeliveries.delete(id);}for(const key of previousSessions){this.sessions.delete(key);await remoteDeliveryService.cleanupSession(key).catch(()=>{});}}
     if(previousSessions.size&&!this.sessions.size)await remoteDeliveryService.stopForegroundService().catch(()=>{});
+  }
+  private async prepareBoostedDelivery(media:CastMedia,generation:number,volumeBoost:number):Promise<void>{
+    const owned=new Set<string>();
+    const sessionId=`vega_boost_${Crypto.randomUUID()}`;owned.add(sessionId);this.sessions.add(sessionId);
+    try{
+      const isLocal=Boolean(this.payload?.isLocal||localSource(media.source.url));
+      const inspection=await remoteDeliveryService.inspectTracks(media.source.url,isLocal,media.source.headers,media.source.format);
+      const audioCodec=inspection.audioTracks[0]?.codec;
+      const prepared=await remoteDeliveryService.prepareStream({sessionId,sourceUrl:media.source.url,isLocal,headers:media.source.headers,
+        mode:'ffmpeg',mimeType:'video/mp4',audioCodec,startPositionSeconds:0,durationSeconds:this.payload?.duration,volumeBoost});
+      if(generation!==this.generation)throw new Error('Source changed while preparing boosted audio');
+      const subtitles=[];
+      for(const track of media.subtitles||[]){
+        if(!/^https?:\/\//i.test(track.uri)&&!localSource(track.uri))continue;
+        const subId=`vega_sub_${Crypto.randomUUID()}`;owned.add(subId);this.sessions.add(subId);
+        const sameOrigin=/^https?:\/\//i.test(media.source.url)&&/^https?:\/\//i.test(track.uri)&&new URL(track.uri).origin===new URL(media.source.url).origin;
+        const sub=await remoteDeliveryService.prepareStream({sessionId:subId,sourceUrl:track.uri,isLocal:localSource(track.uri),mode:'proxy',headers:sameOrigin?media.source.headers:{},mimeType:track.uri.split('?')[0].endsWith('.vtt')?'text/vtt':'application/x-subrip'});
+        subtitles.push({...track,type:track.type||/\.(srt|vtt|ass|ssa|ttml)(?:[?#]|$)/i.exec(track.uri)?.[1],uri:sub.streamUrl});
+      }
+      if(generation!==this.generation)throw new Error('Source changed while preparing boosted audio');
+      await remoteDeliveryService.startForegroundService({title:media.title,subtitle:'AAK Cast · boosted audio',isPlaying:true});
+      media.source={url:prepared.streamUrl,format:'mp4'};
+      media.subtitles=subtitles;
+      media.delivery='phone-proxy';
+      media.attempt=1;
+      media.processing='remuxed';
+      media.proxy={source:media.source,subtitles};
+    }catch(error){for(const key of owned){this.sessions.delete(key);void remoteDeliveryService.cleanupSession(key).catch(()=>{});}if(!this.sessions.size)void remoteDeliveryService.stopForegroundService().catch(()=>{});throw error;}
   }
   private async prepareStandbyProxy(media:CastMedia,generation:number):Promise<NonNullable<CastMedia['proxy']>>{
     const owned=new Set<string>();
@@ -314,7 +368,7 @@ class VegaCastService {
         subtitles.push({...track,type:track.type||/\.(srt|vtt|ass|ssa|ttml)(?:[?#]|$)/i.exec(track.uri)?.[1],uri:subtitle.streamUrl});
       }
       if(generation!==this.generation)throw new Error('Source changed while preparing proxy');
-      await remoteDeliveryService.startForegroundService({title:media.title,subtitle:'Vega Cast · proxy ready',isPlaying:false});
+      await remoteDeliveryService.startForegroundService({title:media.title,subtitle:'AAK Cast · proxy ready',isPlaying:false});
       if(generation!==this.generation)throw new Error('Source changed while preparing proxy');
       return{source:{url:prepared.streamUrl,format:media.source.format},subtitles};
     }catch(error){for(const key of owned){this.sessions.delete(key);await remoteDeliveryService.cleanupSession(key).catch(()=>{});}if(!this.sessions.size)await remoteDeliveryService.stopForegroundService().catch(()=>{});throw error;}
@@ -333,7 +387,7 @@ class VegaCastService {
   private async fallback(request:any){
     if(!this.media||request.mediaId!==this.media.id||this.fallbackUsed)return;
     this.fallbackUsed=true;
-    if(request.category==='UNSUPPORTED_VIDEO_CODEC')throw new Error('This receiver cannot decode the video. Video transcoding is not available in this Vega Cast path.');
+    if(request.category==='UNSUPPORTED_VIDEO_CODEC')throw new Error('This receiver cannot decode the video. Video transcoding is not available in this AAK Cast path.');
     await this.deliverProxy({...this.media,startPosition:Math.max(0,Number(request.position)||0)},request.category,this.generation);
   }
   private async deliverProxy(media:CastMedia,category:string,generation:number){
@@ -346,8 +400,9 @@ class VegaCastService {
         const inspection=await remoteDeliveryService.inspectTracks(media.source.url,Boolean(this.payload?.isLocal),media.source.headers,media.source.format);
         audioCodec=inspection.audioTracks[0]?.codec;
       }
+      const volumeBoost=useRemoteStore.getState().volumeBoost;
       const prepared=await remoteDeliveryService.prepareStream({sessionId,sourceUrl:media.source.url,isLocal:Boolean(this.payload?.isLocal||/^(file:|content:|\/)/.test(media.source.url)),headers:media.source.headers,
-        mode,mimeType:mode==='ffmpeg'?'video/mp4':mime(media.source.format),audioCodec,startPositionSeconds:0,durationSeconds:this.payload?.duration});
+        mode,mimeType:mode==='ffmpeg'?'video/mp4':mime(media.source.format),audioCodec,startPositionSeconds:0,durationSeconds:this.payload?.duration,volumeBoost});
       if(mode==='ffmpeg'&&(!prepared.byteRangeSeek||prepared.timelineOffsetSeconds!==0))throw new Error('This conversion cannot provide independent receiver seeking');
       const subtitles=[];
       for(const track of media.subtitles||[]){
@@ -358,7 +413,7 @@ class VegaCastService {
         subtitles.push({...track,type:track.type||/\.(srt|vtt|ass|ssa|ttml)(?:[?#]|$)/i.exec(track.uri)?.[1],uri:sub.streamUrl});
       }
       if(generation!==this.generation)return;
-      await remoteDeliveryService.startForegroundService({title:media.title,subtitle:'Vega Cast · phone-assisted playback',isPlaying:true});
+      await remoteDeliveryService.startForegroundService({title:media.title,subtitle:'AAK Cast · phone-assisted playback',isPlaying:true});
       const replacement:CastMedia={...media,source:{url:prepared.streamUrl,format:mode==='ffmpeg'?'mp4':media.source.format},subtitles,delivery:'phone-proxy',attempt:1,processing:mode==='ffmpeg'?'remuxed':'original'};
       replacement.proxy={source:replacement.source,subtitles};
       await this.prepareSecureDelivery(replacement);
@@ -383,6 +438,6 @@ class VegaCastService {
     for(const key of this.sessions)await remoteDeliveryService.cleanupSession(key).catch(()=>{});this.sessions.clear();
     this.payload=null;this.media=null;this.serverChoices.clear();this.serverSwitch=undefined;
   }
-  forget(receiverId:string){mainStorage.setObject(STORE_KEY,this.records().filter(record=>record.receiverId!==receiverId));this.publish();}
+  forget(receiverId:string){this.saveRecords(this.records().filter(record=>record.receiverId!==receiverId));this.publish();}
 }
 export const vegaCastService=new VegaCastService();

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Image, View } from 'react-native';
+import { AppState, Image, View } from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import AppText from '../../../../components/ui/Text';
 import { useM3Colors } from '../../../../theme/M3PaletteContext';
@@ -46,10 +46,28 @@ export const AboutPage: React.FC<AboutPageProps> = ({
     if (backdropChoices.length < 2) {
       return;
     }
-    const timer = setInterval(() => {
-      setBackdropIndex(index => (index + 1) % backdropChoices.length);
-    }, 5000);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const startTimer = () => {
+      if (timer || AppState.currentState !== 'active') return;
+      timer = setInterval(() => {
+        setBackdropIndex(index => (index + 1) % backdropChoices.length);
+      }, 5000);
+    };
+    const stopTimer = () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+    startTimer();
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active') startTimer();
+      else stopTimer();
+    });
+    return () => {
+      stopTimer();
+      sub.remove();
+    };
   }, [backdropChoices]);
 
   return (

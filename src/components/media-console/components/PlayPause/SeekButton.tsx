@@ -426,8 +426,10 @@ export const SeekControls = ({
   onNextEpisode,
 }: SeekControlsProps) => {
   const showEpisodeNav = Boolean(onPreviousEpisode || onNextEpisode);
-  const sideGap = portrait ? 2 : 10;
-  const centerGap = showEpisodeNav ? (portrait ? '24%' : '26%') : '35%';
+  const sideGap = portrait ? 6 : 12;
+  const controlScale = size / 54;
+  // Anchor transport buttons symmetrically around PlayPause's 72*scale orb.
+  const centerGap = Math.round(72 * controlScale + (portrait ? 34 : 52));
   const effectiveSeekSize = portrait && showEpisodeNav ? Math.round(size * 0.88) : size;
   return (
     // While the controls are hidden the layer must not swallow taps, otherwise

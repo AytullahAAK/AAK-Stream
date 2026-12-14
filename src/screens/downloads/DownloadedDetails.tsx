@@ -7,9 +7,9 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useFocusEffect} from '@react-navigation/native';
 import {
   BackHandler,
+  FlatList,
   ScrollView,
   StatusBar,
-  Text,
   View,
   findNodeHandle,
   UIManager,
@@ -18,6 +18,9 @@ import type {DownloadsStackParamList, RootStackParamList} from '../../App';
 import ManagedEpisodeSelectionBar from '../../components/ManagedEpisodeSelectionBar';
 import AppDialog from '../../components/AppDialog';
 import EpisodeListSkeleton from '../../components/EpisodeListSkeleton';
+import BackToTopButton, {useBackToTopControl} from '../../components/BackToTopButton';
+import {useFloatingTabBarInset} from '../../components/navigation/FloatingTabBarInsetContext';
+import AppText from '../../components/ui/Text';
 import {showAppDialog} from '../../lib/zustand/appDialogStore';
 import DropdownField from '../../components/ui/DropdownField';
 import {TVFocusable, TVFocusGuide} from '../../components/tv';
@@ -70,6 +73,9 @@ const DownloadedFileDetails = ({navigation, route}: DownloadedDetailsProps) => {
   const colors = useM3Colors();
   const {isDark} = getThemeFromColors(colors);
   const primary = colors.primary;
+  const floatingTabBarInset = useFloatingTabBarInset();
+  const detailsListRef = useRef<FlatList<DownloadItem>>(null);
+  const {showBackToTop, handleBackToTopScroll} = useBackToTopControl();
   const focusBorderColor = useTVFocusBorderColor();
   const completed = useDownloadsStore(useShallow(selectCompletedDownloads));
   const markMissing = useDownloadsStore(state => state.markMissing);
@@ -160,9 +166,9 @@ const DownloadedFileDetails = ({navigation, route}: DownloadedDetailsProps) => {
       <View
         className="flex-1 items-center justify-center px-6"
         style={{backgroundColor: 'transparent'}}>
-        <Text className="text-center" style={{color: colors.onSurfaceVariant}}>
+        <AppText role="bodyLarge" className="text-center" style={{color: colors.onSurfaceVariant}}>
           This downloaded title is no longer available.
-        </Text>
+        </AppText>
         <TVFocusable
           hasTVPreferredFocus={isTV}
           accessibilityRole="button"
@@ -177,9 +183,9 @@ const DownloadedFileDetails = ({navigation, route}: DownloadedDetailsProps) => {
             paddingVertical: 12,
           }}
           onPress={() => navigation.goBack()}>
-          <Text className="font-semibold" style={{color: colors.onPrimary}}>
+          <AppText role="labelLargeEmphasized" style={{color: colors.onPrimary}}>
             Go back
-          </Text>
+          </AppText>
         </TVFocusable>
       </View>
     );
@@ -248,14 +254,9 @@ const DownloadedFileDetails = ({navigation, route}: DownloadedDetailsProps) => {
     'https://placehold.jp/24/0D0F14/F5F3EE/800x450.png?text=AAK';
   const hasArtwork = !!(metadata.background || metadata.poster);
 
-  return (
-    <TVFocusGuide autoFocus={true} trapFocusRight={true} style={{flex: 1, backgroundColor: 'transparent'}}>
-      <StatusBar
-        translucent
-        backgroundColor="transparent"
-        barStyle={isDark ? 'light-content' : 'dark-content'}
-      />
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{paddingBottom: selecting ? 120 : 0}}>
+  const listHeader = useMemo(
+    () => (
+      <>
         <DetailsHero
           title={group.title}
           backgroundImage={backgroundImage}
@@ -270,21 +271,24 @@ const DownloadedFileDetails = ({navigation, route}: DownloadedDetailsProps) => {
                 size={18}
                 color={colors.primary}
               />
-              <Text
-                className="ml-2 text-sm font-medium"
+              <AppText
+                role="bodySmall"
+                className="ml-2"
                 style={{color: colors.onSurfaceVariant}}>
                 {`${group.items.length} download${
                   group.items.length === 1 ? '' : 's'
                 }`}
                 {'  '}·{'  '}
                 {formatDownloadBytes(totalBytes)}
-              </Text>
+              </AppText>
             </View>
           }
           onBack={() => navigation.goBack()}
         />
 
-        <View style={{backgroundColor: 'transparent'}} className={`px-5 pb-6 ${metadata.synopsis ? '' : 'pt-3'}`}>
+        <View
+          style={{backgroundColor: 'transparent'}}
+          className={`px-5 ${metadata.synopsis ? '' : 'pt-3'}`}>
           {seasonOptions.length > 0 ? (
             <DropdownField
               options={seasonOptions}
@@ -309,24 +313,73 @@ const DownloadedFileDetails = ({navigation, route}: DownloadedDetailsProps) => {
             />
           )}
 
-          <Text
-            className="mb-3 mt-7 text-xl font-bold"
+          <AppText
+            role="titleLargeEmphasized"
+            className="mb-3 mt-7"
             style={{color: colors.onBackground}}>
             Ready to watch
-          </Text>
+          </AppText>
           {!isValidating && items.length === 0 && searchText ? (
-            <Text
-              className="my-4 text-center text-sm"
+            <AppText
+              role="bodyMedium"
+              className="my-4 text-center"
               style={{color: colors.onSurfaceVariant}}>
               No downloaded episodes found for "{searchText}"
-            </Text>
+            </AppText>
           ) : null}
+          {isValidating ? <EpisodeListSkeleton downloaded /> : null}
+        </View>
+      </>
+    ),
+    [
+      backdropReady,
+      backgroundImage,
+      colors.background,
+      colors.onBackground,
+      colors.onSurfaceVariant,
+      colors.primary,
+      group.items.length,
+      group.title,
+      hasArtwork,
+      isValidating,
+      items.length,
+      metadata.synopsis,
+      navigation,
+      posterLike,
+      searchText,
+      seasonOptions,
+      selectedSeason,
+      sortOrder,
+      totalBytes,
+    ],
+  );
 
-          {isValidating ? (
-            <EpisodeListSkeleton downloaded />
-          ) : items.map(item => (
+  return (
+    <TVFocusGuide autoFocus={true} trapFocusRight={true} style={{flex: 1, backgroundColor: 'transparent'}}>
+      <StatusBar
+        translucent
+        backgroundColor="transparent"
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+      />
+      <FlatList
+        ref={detailsListRef}
+        data={isValidating ? [] : items}
+        keyExtractor={item => item.id}
+        ListHeaderComponent={listHeader}
+        ListFooterComponent={<View className="h-16" />}
+        showsVerticalScrollIndicator={false}
+        onScroll={event =>
+          handleBackToTopScroll(event.nativeEvent.contentOffset.y)
+        }
+        scrollEventThrottle={16}
+        removeClippedSubviews={!isTV}
+        initialNumToRender={10}
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        contentContainerStyle={{paddingBottom: selecting ? 120 : 12}}
+        renderItem={({item}) => (
+          <View className="px-5">
             <DownloadedEpisodeRow
-              key={item.id}
               item={item}
               isDeleting={!!deletingId}
               selecting={selecting}
@@ -341,10 +394,9 @@ const DownloadedFileDetails = ({navigation, route}: DownloadedDetailsProps) => {
               }}
               onDelete={episode => setPendingDelete([episode])}
             />
-          ))}
-        </View>
-        <View className="h-16" />
-      </ScrollView>
+          </View>
+        )}
+      />
       {selecting && <ManagedEpisodeSelectionBar count={selectedIds.size} busy={!!deletingId} allSelected={items.length > 0 && items.every(item => selectedIds.has(item.id))} onDone={exitSelection}
         onSelectAll={() => setSelectedIds(current => {const next = new Set(current); const all = items.every(item => next.has(item.id)); for (const item of items) {if (all) next.delete(item.id); else next.add(item.id);} return next;})}
         onInvertSelection={() => setSelectedIds(current => {const next = new Set(current); for (const item of items) {if (next.has(item.id)) next.delete(item.id); else next.add(item.id);} return next;})}
@@ -370,6 +422,14 @@ const DownloadedFileDetails = ({navigation, route}: DownloadedDetailsProps) => {
           },
         ]}
         onDismiss={() => setPendingDelete([])}
+      />
+      <BackToTopButton
+        visible={showBackToTop && !selecting && items.length > 0}
+        bottomInset={floatingTabBarInset}
+        onPress={() => {
+          detailsListRef.current?.scrollToOffset({offset: 0, animated: true});
+          handleBackToTopScroll(0);
+        }}
       />
     </TVFocusGuide>
   );

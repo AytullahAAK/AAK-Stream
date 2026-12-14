@@ -7,7 +7,9 @@ import React, {ReactNode, useEffect, useRef, useState} from 'react';
 import {Image, Modal, Pressable, StyleSheet, View} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import AppText from '../ui/Text';
+import {LiquidGlassSheetBackground} from '../ui/LiquidGlassBackdrop';
 import {useM3Colors} from '../../theme/M3PaletteContext';
+import {rippleColor} from '../ui/rippleColor';
 
 interface RemoteSheetProps {
   visible: boolean;
@@ -60,11 +62,8 @@ export const RemoteSheet: React.FC<RemoteSheetProps> = ({
               pressBehavior="close"
             />
           )}
-          backgroundStyle={{
-            backgroundColor: colors.surfaceContainerLow,
-            borderTopColor: 'rgba(245, 243, 238, 0.12)',
-            borderTopWidth: 1,
-          }}
+          backgroundComponent={LiquidGlassSheetBackground}
+          backgroundStyle={{backgroundColor: 'transparent'}}
           handleIndicatorStyle={{backgroundColor: colors.outline}}
           onChange={index => {
             if (index === -1) onClose();
@@ -126,7 +125,7 @@ export const RemoteSheetOption: React.FC<RemoteSheetOptionProps> = ({
       accessibilityRole="button"
       accessibilityState={{selected}}
       onPress={onPress}
-      android_ripple={{color: colors.onSurfaceVariant}}
+      android_ripple={{color: rippleColor(colors.onSurfaceVariant), borderless: false}}
       style={{
         alignItems: 'center',
         backgroundColor: selected ? colors.secondaryContainer : 'transparent',

@@ -16,9 +16,14 @@ class DlnaService {
   private pollInFlight = false;
 
   private pollingControlUrl: string | null = null;
+  private discoveryTimer: ReturnType<typeof setTimeout> | null = null;
 
   startDiscovery(): void {
     if (Platform.OS !== 'android' || !VegaDlna) return;
+    if (this.discoveryTimer) {
+      clearTimeout(this.discoveryTimer);
+      this.discoveryTimer = null;
+    }
 
     useRemoteStore.getState().setIsSearchingDlna(true);
 
@@ -38,12 +43,17 @@ class DlnaService {
       useRemoteStore.getState().setIsSearchingDlna(false);
     });
 
-    setTimeout(() => {
+    this.discoveryTimer = setTimeout(() => {
+      this.discoveryTimer = null;
       this.stopDiscovery();
     }, 7000);
   }
 
   stopDiscovery(): void {
+    if (this.discoveryTimer) {
+      clearTimeout(this.discoveryTimer);
+      this.discoveryTimer = null;
+    }
     if (Platform.OS !== 'android' || !VegaDlna) return;
     useRemoteStore.getState().setIsSearchingDlna(false);
     VegaDlna.stopDiscovery().catch(() => {});
@@ -73,7 +83,7 @@ class DlnaService {
   async loadMedia(
     device: RemoteDevice,
     mediaUrl: string,
-    title = 'Vega Playback',
+    title = 'AAK Stream Playback',
     subtitleUrl?: string,
     timelineOffset = 0,
     sourceDuration = 0,

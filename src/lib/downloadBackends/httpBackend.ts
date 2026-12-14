@@ -4,6 +4,7 @@ import {
   deleteDownloadOutput,
 } from '../downloadDestination';
 import {
+  AppState,
   NativeEventEmitter,
   NativeModules,
   Platform,
@@ -143,6 +144,7 @@ const startNativeDownload = async ({
 
   const subscriptions: EmitterSubscription[] = [];
   const emitter = new NativeEventEmitter(nativeHttpModule);
+  let lastNativeProgressAt = 0;
   subscriptions.push(
     emitter.addListener(
       'VegaHttpDownloadProgress',
@@ -150,6 +152,13 @@ const startNativeDownload = async ({
         if (event.downloadId !== record.id) {
           return;
         }
+        const now = Date.now();
+        const isComplete =
+          event.totalBytes > 0 && event.downloadedBytes >= event.totalBytes;
+        if (!isComplete && now - lastNativeProgressAt < 300) {
+          return;
+        }
+        lastNativeProgressAt = now;
         useDownloadsStore
           .getState()
           .updateProgress(
@@ -158,7 +167,9 @@ const startNativeDownload = async ({
             event.totalBytes,
             event.speed,
           );
-        if (event.details) {
+        const isAppActive =
+          !AppState?.currentState || AppState.currentState === 'active';
+        if (event.details && isAppActive) {
           useDownloadConnectionsStore.getState().setDetails(record.id, {
             ranges: parseDownloadRanges(event.details.ranges),
             connections: event.details.connections,

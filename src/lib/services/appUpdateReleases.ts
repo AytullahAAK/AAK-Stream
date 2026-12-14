@@ -1,3 +1,15 @@
+import {
+  APP_VERSION_RE as VERSION,
+  NIGHTLY_TAG_RE as NIGHTLY_TAG,
+  compareAppVersions,
+  compareParsedVersions as compareVersions,
+  evaluateReleaseMandateForInstalled,
+  parseReleasePolicyMetadata,
+  type MandatoryUpdateReason,
+} from './appUpdatePolicy';
+
+export {compareAppVersions};
+
 export const AAK_GITHUB_OWNER = 'AytullahAAK';
 export const AAK_GITHUB_REPO = 'AAK-Stream';
 export const AAK_GITHUB_RELEASES_API = `https://api.github.com/repos/${AAK_GITHUB_OWNER}/${AAK_GITHUB_REPO}/releases`;
@@ -28,6 +40,10 @@ export interface ReleaseApkSelection {
   sizeBytes: number;
   expectedSha256?: string;
   checksumAssetUrl?: string;
+  isMandatory?: boolean;
+  mandatoryReason?: MandatoryUpdateReason;
+  minSupportedVersion?: string;
+  minSupportedVersionCode?: number;
 }
 
 export interface AvailableAppUpdate {
@@ -44,50 +60,10 @@ export interface AvailableAppUpdate {
   sizeBytes: number;
   expectedSha256?: string;
   checksumAssetUrl?: string;
-}
-
-const VERSION = /^v?(\d+)\.(\d+)\.(\d+)(?:-([\w.-]+))?(?:\+[\w.-]+)?$/;
-const NIGHTLY_TAG = /^nightly-(\d{8})$/;
-
-function compareVersions(
-  a: RegExpMatchArray,
-  b: RegExpMatchArray,
-  beta: boolean,
-): number {
-  for (const index of [1, 2, 3]) {
-    const difference = Number(a[index]) - Number(b[index]);
-    if (difference) return difference;
-  }
-
-  const rank = (suffix?: string) => {
-    if (beta && suffix?.startsWith('nightly.')) return 2;
-    return suffix ? 0 : 1;
-  };
-  const difference = rank(a[4]) - rank(b[4]);
-  if (difference) return difference;
-
-  const left = a[4]?.split('.') ?? [];
-  const right = b[4]?.split('.') ?? [];
-  for (let index = 0; index < Math.min(left.length, right.length); index++) {
-    const first = left[index];
-    const second = right[index];
-    if (first === second) continue;
-    const firstNumeric = /^\d+$/.test(first);
-    const secondNumeric = /^\d+$/.test(second);
-    if (firstNumeric && secondNumeric) return Number(first) - Number(second);
-    if (firstNumeric !== secondNumeric) return firstNumeric ? -1 : 1;
-    return first < second ? -1 : 1;
-  }
-  return left.length - right.length;
-}
-
-export function compareAppVersions(
-  left: string,
-  right: string,
-): number | undefined {
-  const a = left.match(VERSION);
-  const b = right.match(VERSION);
-  return a && b ? compareVersions(a, b, false) : undefined;
+  isMandatory?: boolean;
+  mandatoryReason?: MandatoryUpdateReason;
+  minSupportedVersion?: string;
+  minSupportedVersionCode?: number;
 }
 
 export function normalizeVersionLabel(raw: string): string {
@@ -274,16 +250,42 @@ export function evaluateAvailableUpdate(
     trustedDownloadPrefix = AAK_TRUSTED_RELEASE_DOWNLOAD_PREFIX,
   } = options;
 
-  let bestVersion = installedVersion.match(VERSION);
-  if (!bestVersion) return undefined;
+  const installedMatch = installedVersion.match(VERSION);
+  if (!installedMatch) return undefined;
 
-  let chosen: AvailableAppUpdate | undefined;
+  type EvaluatedCandidate = {
+    update: AvailableAppUpdate;
+    match: RegExpMatchArray;
+    skipped: boolean;
+  };
+
+  const isHigherCandidate = (
+    candidate: RegExpMatchArray,
+    candidateCode: number | undefined,
+    baseline: RegExpMatchArray,
+    baselineCode: number | undefined,
+  ): boolean => {
+    const cmp = compareVersions(candidate, baseline, beta);
+    if (cmp > 0) return true;
+    if (
+      cmp === 0 &&
+      candidateCode !== undefined &&
+      (baselineCode === undefined || candidateCode > baselineCode)
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  let bestOverall: EvaluatedCandidate | undefined;
+  let bestNonSkipped: EvaluatedCandidate | undefined;
+  let anyMandatory = false;
+  let mandatoryReason: MandatoryUpdateReason | undefined;
+  let minSupportedVersion: string | undefined;
+  let minSupportedVersionCode: number | undefined;
 
   for (const release of releases) {
     if (!release?.tag_name || release.draft || (!beta && release.prerelease)) {
-      continue;
-    }
-    if (skippedTagName && release.tag_name === skippedTagName) {
       continue;
     }
 
@@ -301,16 +303,26 @@ export function evaluateAvailableUpdate(
     const candidate = releaseVersion.match(VERSION);
     if (!candidate) continue;
     if (!beta && candidate[4]) continue;
-    if (compareVersions(candidate, bestVersion, beta) <= 0) {
+
+    const releaseVersionCode = extractVersionCodeFromBody(release.body);
+    const hasInstalledCode =
+      installedVersionCode !== undefined && installedVersionCode > 0;
+
+    if (
+      releaseVersionCode !== undefined &&
+      hasInstalledCode &&
+      releaseVersionCode <= installedVersionCode
+    ) {
       continue;
     }
 
-    const releaseVersionCode = extractVersionCodeFromBody(release.body);
+    const installedCmp = compareVersions(candidate, installedMatch, beta);
+    if (installedCmp < 0) {
+      continue;
+    }
     if (
-      releaseVersionCode !== undefined &&
-      installedVersionCode !== undefined &&
-      installedVersionCode > 0 &&
-      releaseVersionCode <= installedVersionCode
+      installedCmp === 0 &&
+      (!hasInstalledCode || releaseVersionCode === undefined)
     ) {
       continue;
     }
@@ -322,8 +334,33 @@ export function evaluateAvailableUpdate(
     );
     if (!apkAsset) continue;
 
-    bestVersion = candidate;
-    chosen = {
+    const policy = parseReleasePolicyMetadata(release.body);
+    const mandate = evaluateReleaseMandateForInstalled(policy, {
+      versionName: installedVersion,
+      versionCode: installedVersionCode ?? 0,
+    });
+    if (mandate.isMandatory && mandate.reason) {
+      anyMandatory = true;
+      if (
+        policy.minVersionCode !== undefined &&
+        (minSupportedVersionCode === undefined ||
+          policy.minVersionCode > minSupportedVersionCode)
+      ) {
+        minSupportedVersionCode = policy.minVersionCode;
+      }
+      if (
+        policy.minVersion &&
+        (!minSupportedVersion ||
+          (compareAppVersions(policy.minVersion, minSupportedVersion) ?? 0) > 0)
+      ) {
+        minSupportedVersion = policy.minVersion;
+      }
+      if (!mandatoryReason || mandate.reason !== 'forced_release') {
+        mandatoryReason = mandate.reason;
+      }
+    }
+
+    const builtUpdate: AvailableAppUpdate = {
       tagName: release.tag_name,
       version: normalizeVersionLabel(releaseVersion),
       releaseVersionCode,
@@ -338,7 +375,60 @@ export function evaluateAvailableUpdate(
       expectedSha256: apkAsset.expectedSha256,
       checksumAssetUrl: apkAsset.checksumAssetUrl,
     };
+
+    const skipped = Boolean(skippedTagName && release.tag_name === skippedTagName);
+    const entry: EvaluatedCandidate = {
+      update: builtUpdate,
+      match: candidate,
+      skipped,
+    };
+
+    if (
+      !bestOverall ||
+      isHigherCandidate(
+        candidate,
+        releaseVersionCode,
+        bestOverall.match,
+        bestOverall.update.releaseVersionCode,
+      )
+    ) {
+      bestOverall = entry;
+    }
+
+    if (
+      !skipped &&
+      (!bestNonSkipped ||
+        isHigherCandidate(
+          candidate,
+          releaseVersionCode,
+          bestNonSkipped.match,
+          bestNonSkipped.update.releaseVersionCode,
+        ))
+    ) {
+      bestNonSkipped = entry;
+    }
   }
 
-  return chosen;
+  if (!bestOverall) {
+    return undefined;
+  }
+
+  if (anyMandatory) {
+    return {
+      ...bestOverall.update,
+      isMandatory: true,
+      mandatoryReason: mandatoryReason ?? 'forced_release',
+      minSupportedVersion,
+      minSupportedVersionCode,
+    };
+  }
+
+  if (!bestNonSkipped) {
+    return undefined;
+  }
+
+  return {
+    ...bestNonSkipped.update,
+    isMandatory: false,
+  };
 }

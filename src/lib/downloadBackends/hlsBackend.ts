@@ -8,6 +8,7 @@ export const hlsDownloadBackend: DownloadBackend = {
   preserveStagingOnFailure: true,
   restartOnResume: true,
   async start({record, destination}: DownloadBackendContext): Promise<void> {
+    let lastProgressAt = 0;
     await hlsDownloader2({
       downloadId: record.id,
       videoUrl: record.url,
@@ -23,10 +24,19 @@ export const hlsDownloadBackend: DownloadBackend = {
           canPause: false,
           canResume: false,
         }),
-      onProgress: (completedSegments, totalSegments) =>
+      onProgress: (completedSegments, totalSegments) => {
+        const now = Date.now();
+        const isBoundary =
+          completedSegments === 0 ||
+          (totalSegments > 0 && completedSegments >= totalSegments);
+        if (!isBoundary && now - lastProgressAt < 300) {
+          return;
+        }
+        lastProgressAt = now;
         useDownloadsStore
           .getState()
-          .updateProgress(record.id, completedSegments, totalSegments, 0),
+          .updateProgress(record.id, completedSegments, totalSegments, 0);
+      },
       onFinalizing: () => useDownloadsStore.getState().updateDownload(record.id, {canPause: false, canResume: false, status: 'finalizing'}),
       onResumable: canPause => useDownloadsStore.getState().updateDownload(record.id, {canPause}),
       onCompleted: () => undefined,

@@ -1,8 +1,9 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import React, {useState} from 'react';
 import {reconcileCompletedDownloadOutputs} from '../../../lib/downloadReconciliation';
-import {Text, View} from 'react-native';
+import {View} from 'react-native';
 import {TVFocusable} from '../../../components/tv';
+import AppText from '../../../components/ui/Text';
 import {useTVFocusBorderColor} from '../../../lib/tv/useTVFocusBorderColor';
 import useDownloadsStore, {
   selectMissingDownloads,
@@ -24,11 +25,12 @@ const MissingDownloadsSection = ({primary: _primary}: {primary: string}) => {
   return (
     <View className="mb-5">
       <View className="mb-3 flex-row items-center justify-between" style={{gap: 12}}>
-        <Text
-          className="flex-1 text-xl font-bold"
+        <AppText
+          role="titleLargeEmphasized"
+          className="flex-1"
           style={{color: colors.onBackground}}>
           Missing Downloads
-        </Text>
+        </AppText>
         <TVFocusable
           accessibilityRole="button"
           accessibilityLabel="Remove all missing downloads"
@@ -49,9 +51,9 @@ const MissingDownloadsSection = ({primary: _primary}: {primary: string}) => {
             paddingHorizontal: 12,
             paddingVertical: 8,
           }}>
-          <Text className="text-sm font-bold" style={{color: colors.onSurface}}>
+          <AppText role="labelLargeEmphasized" style={{color: colors.onSurface}}>
             Remove all
-          </Text>
+          </AppText>
         </TVFocusable>
       </View>
       {missing.map(item => (
@@ -75,18 +77,19 @@ const MissingDownloadsSection = ({primary: _primary}: {primary: string}) => {
             />
           </View>
           <View className="ml-3 flex-1">
-            <Text
-              className="font-semibold"
+            <AppText
+              role="bodyMediumEmphasized"
               style={{color: colors.onErrorContainer}}
               numberOfLines={1}>
               {item.title}
-            </Text>
-            <Text
-              className="mt-1 text-xs"
+            </AppText>
+            <AppText
+              role="bodySmall"
+              className="mt-1"
               style={{color: colors.onErrorContainer}}
               numberOfLines={2}>
               {item.errorMessage}
-            </Text>
+            </AppText>
           </View>
           <TVFocusable
             accessibilityRole="button"
@@ -100,9 +103,9 @@ const MissingDownloadsSection = ({primary: _primary}: {primary: string}) => {
             borderRadius={14}
             focusBorderColor={focusBorderColor}
             style={{paddingHorizontal: 8, paddingVertical: 8}}>
-            <Text style={{color: colors.onErrorContainer}}>
+            <AppText role="labelMediumEmphasized" style={{color: colors.onErrorContainer}}>
               {checkingId === item.id ? 'Checking…' : 'Recheck'}
-            </Text>
+            </AppText>
           </TVFocusable>
           <TVFocusable
             accessibilityRole="button"
@@ -118,11 +121,11 @@ const MissingDownloadsSection = ({primary: _primary}: {primary: string}) => {
               paddingHorizontal: 12,
               paddingVertical: 8,
             }}>
-            <Text
-              className="text-sm font-bold"
+            <AppText
+              role="labelLargeEmphasized"
               style={{color: colors.onSurface}}>
               Remove
-            </Text>
+            </AppText>
           </TVFocusable>
         </View>
       ))}

@@ -45,7 +45,7 @@ interface SeekbarProps {
   skips?: SkipInterval[];
 }
 
-const PREVIEW_WIDTH = 160;
+const PREVIEW_WIDTH = 164;
 
 export const Seekbar = ({
   seekColor,
@@ -92,22 +92,29 @@ export const Seekbar = ({
   );
   const live = timeline?.isLive === true;
   const canSeek = timeline?.canSeek ?? duration > 0;
+  const trackHeight = (seeking ? 7 : 4.5) * size;
+  const containerHeight = 28 * size;
+  const accentColor = seekColor || '#FFFFFF';
+  const thumbCoreSize = (seeking ? 15 : 11.5) * size;
+  const thumbHaloSize = (seeking ? 27 : 20) * size;
+  const handleBoxSize = 28 * size;
   const timestampStyle = {
-    color: 'rgba(245, 243, 238, 0.88)',
-    fontSize: 12 * controlScale,
-    lineHeight: 16 * controlScale,
+    color: 'rgba(248, 246, 241, 0.94)',
+    fontSize: 11.5 * controlScale,
+    lineHeight: 15 * controlScale,
     includeFontPadding: false,
-    fontWeight: '600' as const,
+    fontWeight: '700' as const,
     fontVariant: ['tabular-nums'] as ('tabular-nums')[],
-    letterSpacing: 0.25,
+    letterSpacing: 0.3,
   };
 
   return (
     <View
       style={{
-        // Bottom row retains a 44dp touch target when controls shrink.
-        marginBottom: 10 + Math.max(44, 44 * controlScale) + controlScale,
-        paddingHorizontal: 14,
+        // Raised slightly above the bottom control row with clear visual breathing room.
+        marginBottom: 20 + Math.max(44, 44 * controlScale) + controlScale,
+        paddingHorizontal: 16,
+        gap: 8,
         flexDirection: 'row',
         justifyContent: 'center',
         alignItems: 'center',
@@ -120,6 +127,7 @@ export const Seekbar = ({
         accessibilityLabel={
           showTimeRemaining ? 'Show total duration' : 'Show remaining time'
         }
+        style={styles.timePill}
         onPress={() => {
           toggleTimer();
           resetControlTimeout();
@@ -138,7 +146,7 @@ export const Seekbar = ({
         style={{
           ...styles.container,
           width: '80%',
-          height: 20 * size,
+          height: containerHeight,
           alignSelf: 'center',
           flexShrink: 1,
           minWidth: 0,
@@ -149,7 +157,7 @@ export const Seekbar = ({
         pointerEvents={canSeek ? 'auto' : 'none'}>
         {seeking && trackWidth > 0 ? (
           <View
-            style={[styles.preview, {left: previewLeft, bottom: 30 * size}]}
+            style={[styles.preview, {left: previewLeft, bottom: 36 * size}]}
             pointerEvents="none">
             {thumbnailUri ? (
               <Image
@@ -201,7 +209,11 @@ export const Seekbar = ({
         <View
           style={[
             styles.track,
-            {height: 2 * size, top: 9 * size, borderRadius: size},
+            {
+              height: trackHeight,
+              borderRadius: trackHeight / 2,
+              backgroundColor: 'rgba(255, 255, 255, 0.22)',
+            },
           ]}
           onLayout={event => {
             const width = event.nativeEvent.layout.width;
@@ -214,11 +226,11 @@ export const Seekbar = ({
           <View
             style={{
               width: cachedPosition,
-              backgroundColor: 'rgba(255, 255, 255, 0.34)',
-              height: 2 * size,
+              backgroundColor: 'rgba(255, 255, 255, 0.46)',
+              height: trackHeight,
               position: 'absolute',
               top: 0,
-              borderRadius: size,
+              borderRadius: trackHeight / 2,
             }}
             pointerEvents="none"
           />
@@ -227,9 +239,9 @@ export const Seekbar = ({
               styles.fill,
               {
                 width: seekerFillWidth,
-                height: 2 * size,
-                borderRadius: size,
-                backgroundColor: seekColor || '#FFF',
+                height: trackHeight,
+                borderRadius: trackHeight / 2,
+                backgroundColor: accentColor,
               },
             ]}
             pointerEvents="none"
@@ -247,8 +259,8 @@ export const Seekbar = ({
                         left: Math.max(0, leftPos - 1.5 * size),
                         top: 0,
                         width: 3 * size,
-                        height: 2 * size,
-                        backgroundColor: '#000000',
+                        height: trackHeight,
+                        backgroundColor: 'rgba(12, 16, 24, 0.86)',
                         zIndex: 3,
                       }}
                       pointerEvents="none"
@@ -265,8 +277,8 @@ export const Seekbar = ({
                         left: Math.max(0, leftPos - 1.5 * size),
                         top: 0,
                         width: 3 * size,
-                        height: 2 * size,
-                        backgroundColor: '#000000',
+                        height: trackHeight,
+                        backgroundColor: 'rgba(12, 16, 24, 0.86)',
                         zIndex: 3,
                       }}
                       pointerEvents="none"
@@ -282,11 +294,11 @@ export const Seekbar = ({
             style={[
               styles.snapMarker,
               {
-                left: snapPosition - size,
-                top: 4 * size,
-                width: 2 * size,
-                height: 12 * size,
-                borderRadius: size,
+                left: snapPosition - 1.25 * size,
+                top: 6 * size,
+                width: 2.5 * size,
+                height: 16 * size,
+                borderRadius: 999,
               },
             ]}
             pointerEvents="none"
@@ -298,30 +310,40 @@ export const Seekbar = ({
             {
               left: seekerPosition,
               top: 0,
-              marginLeft: -12 * size,
-              width: 24 * size,
-              height: 24 * size,
+              marginLeft: -(handleBoxSize / 2),
+              width: handleBoxSize,
+              height: containerHeight,
             },
           ]}
           pointerEvents="none">
           <View
             style={[
-              styles.circle,
+              styles.circleHalo,
               {
-                backgroundColor: seekColor || '#FFF',
-                top: 6 * size,
-                left: 8 * size,
-                width: 8 * size,
-                height: 8 * size,
-                borderRadius: 4 * size,
-                shadowColor: seekColor || '#FFF',
-                shadowOpacity: 0.45,
-                shadowRadius: 6,
-                shadowOffset: {width: 0, height: 0},
+                width: thumbHaloSize,
+                height: thumbHaloSize,
+                backgroundColor: seeking
+                  ? 'rgba(255, 255, 255, 0.28)'
+                  : 'rgba(255, 255, 255, 0.16)',
               },
-            ]}
-            pointerEvents="none"
-          />
+            ]}>
+            <View
+              style={[
+                styles.circle,
+                {
+                  backgroundColor: accentColor,
+                  width: thumbCoreSize,
+                  height: thumbCoreSize,
+                  borderWidth: (seeking ? 2 : 1.5) * size,
+                  shadowColor: accentColor,
+                  shadowOpacity: seeking ? 0.8 : 0.55,
+                  shadowRadius: seeking ? 10 : 6,
+                  shadowOffset: {width: 0, height: 0},
+                },
+              ]}
+              pointerEvents="none"
+            />
+          </View>
         </View>
       </View>
       {!live && <Pressable
@@ -331,6 +353,7 @@ export const Seekbar = ({
         accessibilityLabel={
           showTimeRemaining ? 'Show total duration' : 'Show remaining time'
         }
+        style={styles.timePill}
         onPress={() => {
           toggleTimer();
           resetControlTimeout();

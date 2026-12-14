@@ -38,7 +38,7 @@ export const DownloadsSelectionHeader: React.FC<DownloadsSelectionHeaderProps> =
         paddingBottom: 12,
         paddingLeft: isTV ? 20 : 16,
         paddingRight: isTV ? 48 : 16,
-        paddingTop: Platform.OS === 'android' ? (isTV ? 20 : 36) : 14,
+        paddingTop: Platform.OS === 'android' ? (isTV ? 20 : 12) : 14,
         zIndex: 10,
       }}>
       <View style={{alignItems: 'center', flexDirection: 'row', gap: 16}}>

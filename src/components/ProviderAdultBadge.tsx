@@ -1,11 +1,12 @@
 import React from 'react';
-import {Text} from 'react-native';
+import AppText from './ui/Text';
 import {useM3Colors} from '../theme/M3PaletteContext';
 
 export default function ProviderAdultBadge() {
   const colors = useM3Colors();
   return (
-    <Text
+    <AppText
+      role="labelSmall"
       accessibilityLabel="18 plus provider"
       style={{
         alignSelf: 'center',
@@ -19,6 +20,6 @@ export default function ProviderAdultBadge() {
         fontWeight: '700',
       }}>
       18+
-    </Text>
+    </AppText>
   );
 }

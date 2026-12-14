@@ -13,6 +13,16 @@ const RULES = `
 # Keep custom native modules (both com.vega and dynamic package)
 -keep class com.vega.** { *; }
 `;
+// Keep Google Cast SDK options provider, local HTTP server, FFmpegKit & JavascriptInterface under R8.
+const EXTRA_RUNTIME_RULES = `
+# Keep Google Cast SDK options provider and WebView JavascriptInterface bridges under R8
+-keep class com.reactnative.googlecast.** { *; }
+-keep class fi.iki.elonen.** { *; }
+-keep class com.arthenica.ffmpegkit.** { *; }
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+`;
 // org.jitsi:webrtc:155.0.1 omits Dav1dDecoder and its Natives interface,
 // but includes a leftover Dav1dDecoderJni stub. No decoder factory uses it.
 const WEBRTC_RULES = `
@@ -37,10 +47,12 @@ module.exports = function withProguardRules(config) {
         let content = fs.readFileSync(proguardRulesFile, 'utf8');
         if (!content.includes('org.libtorrent4j')) {
           content += RULES;
-          // Add the current package name to proguard rules
-          if (packageName !== 'com.vega') {
-            content += `-keep class ${packageName}.** { *; }\n`;
-          }
+        }
+        if (packageName !== 'com.vega' && !content.includes(`-keep class ${packageName}.**`)) {
+          content += `\n-keep class ${packageName}.** { *; }\n`;
+        }
+        if (!content.includes('com.reactnative.googlecast.**')) {
+          content += EXTRA_RUNTIME_RULES;
         }
         if (!content.includes('-dontwarn org.webrtc.Dav1dDecoder$Natives')) {
           content += WEBRTC_RULES;

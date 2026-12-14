@@ -55,15 +55,24 @@ describe('Android SAF download location', () => {
     ).toBeNull();
   });
 
-  it('uses Vega app storage by default on TV without opening SAF', async () => {
+  it('uses AAK Stream app storage by default on TV without opening SAF', async () => {
     (Platform as any).isTV = true;
     const location = parseDownloadLocation(null);
     expect(location).toEqual({
       type: 'path',
       path: '/app-files/Vega Downloads',
-      label: 'Vega app storage',
+      label: 'AAK Stream app storage',
     });
     expect(parseDownloadLocation('/old/phone/downloads')).toEqual(location);
+    expect(
+      parseDownloadLocation(
+        serializeDownloadLocation({
+          type: 'path',
+          path: '/app-files/Vega Downloads',
+          label: 'Vega app storage',
+        }),
+      ),
+    ).toEqual(location);
     await expect(ensureDownloadLocationAccess(location)).resolves.toEqual(location);
     expect(mockRequestDirectory).not.toHaveBeenCalled();
   });

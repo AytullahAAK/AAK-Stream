@@ -136,3 +136,73 @@ export const findEpisodeDownload = (
 
   return undefined;
 };
+
+const EMPTY_SUBTITLE_DOWNLOADS: DownloadItem[] = [];
+
+export const findEpisodeDownloadInRecord = (
+  downloads: Record<string, DownloadItem>,
+  target: FindEpisodeDownloadTarget,
+): DownloadItem | undefined => {
+  if (target.downloadId) {
+    const direct = downloads[target.downloadId];
+    if (direct && !isSubtitleDownloadItem(direct)) {
+      return direct;
+    }
+  }
+
+  let matchByLink: DownloadItem | undefined;
+  let matchBySeasonEpisode: DownloadItem | undefined;
+  const checkLink = Boolean(target.infoUrl && target.link);
+  const checkSeasonEpisode = Boolean(
+    target.infoUrl && target.seasonTitle && target.episodeName,
+  );
+
+  for (const key in downloads) {
+    const item = downloads[key];
+    if (!item || isSubtitleDownloadItem(item)) continue;
+    if (target.downloadId && item.id === target.downloadId) {
+      return item;
+    }
+    if (
+      !matchByLink &&
+      checkLink &&
+      item.infoUrl === target.infoUrl &&
+      item.sourceLink === target.link
+    ) {
+      matchByLink = item;
+    }
+    if (
+      !matchBySeasonEpisode &&
+      checkSeasonEpisode &&
+      item.infoUrl === target.infoUrl &&
+      item.seasonTitle === target.seasonTitle &&
+      item.episodeName === target.episodeName
+    ) {
+      matchBySeasonEpisode = item;
+    }
+  }
+
+  return matchByLink || matchBySeasonEpisode;
+};
+
+export const findEpisodeSubtitleDownloads = (
+  downloads: Record<string, DownloadItem>,
+  downloadId: string,
+  infoUrl?: string,
+  link?: string,
+): DownloadItem[] => {
+  let matches: DownloadItem[] | null = null;
+  const prefix = `${downloadId}_subtitle_`;
+  for (const key in downloads) {
+    const item = downloads[key];
+    if (!item || !isSubtitleDownloadItem(item)) continue;
+    if (
+      item.id.startsWith(prefix) ||
+      (item.infoUrl === infoUrl && item.sourceLink === link)
+    ) {
+      if (!matches) matches = [item];
+      else matches.push(item);
+    }
+  }
+  return matches ?? EMPTY_SUBTITLE_DOWNLOADS;
+};

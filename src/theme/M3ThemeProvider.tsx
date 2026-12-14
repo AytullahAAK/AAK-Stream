@@ -1,7 +1,7 @@
-import React, {useMemo} from 'react';
-import {useColorScheme, View} from 'react-native';
+import React, {useEffect, useMemo, useState} from 'react';
+import {Appearance, AppState, useColorScheme, View} from 'react-native';
 import {getMaterialColors} from '@expo/ui/jetpack-compose';
-import {vars} from 'nativewind';
+import {colorScheme as nativewindColorScheme, vars} from 'nativewind';
 import useThemeStore from '../lib/zustand/themeStore';
 import {M3_COLOR_ROLES, roleToCssVar} from './colors';
 import {
@@ -20,14 +20,42 @@ export const M3ThemeProvider = ({children}: {children: React.ReactNode}) => {
   const primary = useThemeStore(state => state.primary);
   const source = useThemeStore(state => state.source);
   const themeMode = useThemeStore(state => state.themeMode ?? 'system');
-  const systemColorScheme = useColorScheme();
+  const hookScheme = useColorScheme();
+  const [liveSystemScheme, setLiveSystemScheme] = useState<'light' | 'dark'>(
+    () =>
+      (Appearance.getColorScheme() ?? hookScheme) === 'light'
+        ? 'light'
+        : 'dark',
+  );
+
+  useEffect(() => {
+    const syncScheme = (next?: string | null) => {
+      const resolved = (next ?? Appearance.getColorScheme()) === 'light' ? 'light' : 'dark';
+      setLiveSystemScheme(prev => (prev === resolved ? prev : resolved));
+    };
+    syncScheme(hookScheme);
+    const appearanceSub = Appearance.addChangeListener(({colorScheme}) => {
+      syncScheme(colorScheme);
+    });
+    const appStateSub = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        syncScheme(Appearance.getColorScheme());
+      }
+    });
+    return () => {
+      appearanceSub.remove();
+      appStateSub.remove();
+    };
+  }, [hookScheme]);
 
   const resolvedScheme: AAKColorScheme =
-    themeMode === 'system'
-      ? systemColorScheme === 'light'
-        ? 'light'
-        : 'dark'
-      : themeMode;
+    themeMode === 'system' ? liveSystemScheme : themeMode;
+
+  useEffect(() => {
+    try {
+      nativewindColorScheme.set(resolvedScheme);
+    } catch {}
+  }, [resolvedScheme]);
 
   const {surfaces, glass} = useMemo(
     () => getAAKThemeTokens(resolvedScheme),
@@ -35,18 +63,25 @@ export const M3ThemeProvider = ({children}: {children: React.ReactNode}) => {
   );
 
   const palette = useMemo(() => {
+    const effectiveSeed =
+      source === 'custom' && primary && primary.toUpperCase() !== '#FFFFFF'
+        ? primary
+        : DEFAULT_SEED;
     const generatedPalette = getMaterialColors({
       scheme: resolvedScheme,
-      ...(source === 'custom' ? {seedColor: primary} : {}),
+      ...(source === 'custom' ? {seedColor: effectiveSeed} : {}),
     });
-    const customAccentRoles =
-      source === 'custom' && primary.toUpperCase() === DEFAULT_SEED
-        ? createCoherentAccentRoles(DEFAULT_SEED, resolvedScheme)
-        : {};
+    const seedForRoles =
+      source === 'wallpaper'
+        ? String(generatedPalette?.primary || DEFAULT_SEED)
+        : primary?.toUpperCase() === '#FFFFFF'
+          ? '#FFFFFF'
+          : effectiveSeed;
+    const coherentRoles = createCoherentAccentRoles(seedForRoles, resolvedScheme);
     const surfaceRoles = getAAKSurfaceRoles(resolvedScheme);
     return {
       ...generatedPalette,
-      ...customAccentRoles,
+      ...coherentRoles,
       ...surfaceRoles,
       background: surfaces.canvas,
       onBackground: surfaces.inkPrimary,

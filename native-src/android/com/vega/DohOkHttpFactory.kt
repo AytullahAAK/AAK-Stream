@@ -59,16 +59,18 @@ class DohOkHttpFactory(private val cacheDir: File) : OkHttpClientFactory {
     @Volatile
     var byeDpiProxyPort: Int? = null
 
-    // Every client made here (network module, Fresco images, downloads) shares one pool, so
-    // turning WARP or ByeDPI on or off can drop all open connections. Otherwise a client keeps
-    // reusing connections opened before the switch, which bypass the new route.
+    // Share one connection pool & persistent 150 MB HTTP/poster disk cache across
+    // Fresco image loads and provider metadata fetches so tab switches & scrolls avoid network stalls.
     private val connectionPool = ConnectionPool()
+    private val httpCache = Cache(File(cacheDir, "http_image_cache"), 150L * 1024 * 1024)
 
     fun evictConnections() {
         connectionPool.evictAll()
     }
 
     private var cachedDoh: DnsOverHttps? = null
+    private var cachedDnsCache: Cache? = null
+    private var cachedBootstrapClient: OkHttpClient? = null
     private var lastConfigKey: String = ""
 
     @Synchronized
@@ -83,12 +85,16 @@ class DohOkHttpFactory(private val cacheDir: File) : OkHttpClientFactory {
         }
 
         return try {
+            cachedBootstrapClient?.connectionPool?.evictAll()
+            runCatching { cachedDnsCache?.close() }
             val dnsCache = Cache(File(cacheDir, "dns_cache"), 5L * 1024 * 1024)
             val bootstrapClient = OkHttpClient.Builder()
                 .cache(dnsCache)
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(10, TimeUnit.SECONDS)
                 .build()
+            cachedDnsCache = dnsCache
+            cachedBootstrapClient = bootstrapClient
 
             val url = customUrl?.takeIf { it.isNotBlank() } ?: currentProvider.url
 
@@ -121,6 +127,7 @@ class DohOkHttpFactory(private val cacheDir: File) : OkHttpClientFactory {
 
     override fun createNewNetworkModuleClient(): OkHttpClient {
         return OkHttpClient.Builder()
+            .cache(httpCache)
             .dns(DynamicDns())
             .connectionPool(connectionPool)
             .retryOnConnectionFailure(true)

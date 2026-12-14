@@ -30,17 +30,17 @@ export const RemoteStatusLine: React.FC<RemoteStatusLineProps> = ({
   const preparingSubtitle = useRemoteStore(state => state.preparingSubtitle);
   const errorMessage = useRemoteStore(state => state.errorMessage);
   const connectedDevice = useRemoteStore(state => state.connectedDevice);
-  const currentTime = useRemoteStore(state => state.currentTime);
-
-  const skipInterval = skipIntervals?.find(interval =>
-    Number.isFinite(interval.from) && Number.isFinite(interval.to) &&
-    interval.to > interval.from && currentTime >= interval.from && currentTime < interval.to,
+  const skipInterval = useRemoteStore(state =>
+    skipIntervals?.find(
+      interval =>
+        Number.isFinite(interval.from) &&
+        Number.isFinite(interval.to) &&
+        interval.to > interval.from &&
+        state.currentTime >= interval.from &&
+        state.currentTime < interval.to,
+    ),
   );
-  const showSkip =
-    !!skipInterval &&
-    status !== 'error' &&
-    currentTime >= skipInterval.from &&
-    currentTime < skipInterval.to && !!onSkipPress;
+  const showSkip = !!skipInterval && status !== 'error' && !!onSkipPress;
 
   let content: React.ReactNode;
   if (errorMessage || status === 'error') {

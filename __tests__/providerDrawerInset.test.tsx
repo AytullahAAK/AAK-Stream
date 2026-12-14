@@ -79,7 +79,7 @@ it.each([true, false])(
       </FloatingTabBarInsetContext.Provider>
     );
     const padding = () =>
-      tree.root.findByType('DrawerScrollView').props.contentContainerStyle.paddingBottom;
+      tree.root.findByType('ReorderableProviderList').props.contentPaddingBottom;
 
     act(() => {tree = renderer.create(renderDrawer(inset));});
     expect(padding()).toBe(inset);

@@ -43,6 +43,7 @@ import ProviderTestProgressDialog, {
   ProviderTestStepState,
 } from '../../components/ProviderTestProgressDialog';
 import ProviderSettingsModal from './components/ProviderSettingsModal';
+import {EmptyStateView, SectionHeading} from '../../components/ui/GlassSystem';
 import type {ProviderDiagnosticProgress} from '../../lib/services/providerDiagnostics';
 import AppText from '../../components/ui/Text';
 import {useM3Colors} from '../../theme/M3PaletteContext';
@@ -50,6 +51,8 @@ import {getThemeFromColors} from '../../theme/tokens';
 import {TVFocusable, TVFocusGuide} from '../../components/tv';
 import {isTV} from '../../lib/tv';
 import useTVNavigationStore from '../../lib/zustand/tvNavigationStore';
+import {useFloatingTabBarInset} from '../../components/navigation/FloatingTabBarInsetContext';
+import BackToTopButton, {useBackToTopControl} from '../../components/BackToTopButton';
 
 type Props = NativeStackScreenProps<SettingsStackParamList, 'Extensions'>;
 
@@ -128,6 +131,10 @@ const Extensions = ({navigation, route}: Props) => {
   const [updateInfos, setUpdateInfos] = useState<UpdateInfo[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [isAtTop, setIsAtTop] = useState(true);
+  const floatingTabBarInset = useFloatingTabBarInset();
+  const listRef = useRef<FlatList<ProviderExtension>>(null);
+  const tvScrollRef = useRef<ScrollView>(null);
+  const {showBackToTop, handleBackToTopScroll} = useBackToTopControl();
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [providerTest, setProviderTest] = useState<ProviderTestState | null>(
     null,
@@ -555,7 +562,8 @@ const Extensions = ({navigation, route}: Props) => {
   const handleScroll = useCallback((event: any) => {
     const offsetY = event.nativeEvent?.contentOffset?.y ?? 0;
     setIsAtTop(offsetY <= 0);
-  }, []);
+    handleBackToTopScroll(offsetY);
+  }, [handleBackToTopScroll]);
 
   const handleRefresh = async () => {
     await refreshProviders(activeSourceAuthor);
@@ -692,14 +700,14 @@ const Extensions = ({navigation, route}: Props) => {
           </TVFocusable>
           <View className="mx-4 flex-1">
             <AppText
-              role="headlineSmallEmphasized"
-            className="text-m3-on-background">
-            Providers
-          </AppText>
-          <AppText role="bodySmall" className="text-m3-on-surface-variant">
-            Install and test streaming sources
-          </AppText>
-        </View>
+              role="screenTitle"
+              className="text-m3-on-background">
+              Providers
+            </AppText>
+            <AppText role="secondaryBody" className="text-m3-on-surface-variant">
+              Install and test streaming sources
+            </AppText>
+          </View>
         <TVFocusable
           accessibilityRole="button"
           accessibilityLabel="Refresh providers"
@@ -712,7 +720,9 @@ const Extensions = ({navigation, route}: Props) => {
             alignItems: 'center',
             justifyContent: 'center',
             backgroundColor: colors.surfaceContainerHigh,
+            borderColor: glass.border,
             borderRadius: 16,
+            borderWidth: 1,
           }}>
           <MaterialCommunityIcons
             name="refresh"
@@ -734,27 +744,16 @@ const Extensions = ({navigation, route}: Props) => {
         }}
       />
 
-      <View className="mb-1 mt-6 flex-row items-center justify-between px-5">
-        <AppText role="titleLargeEmphasized" className="text-m3-on-background">
-          Available providers
-        </AppText>
-        <View
-          className="min-w-9 items-center px-2.5 py-1.5"
-          style={{
-            backgroundColor: colors.secondaryContainer,
-            borderRadius: 14,
-          }}>
-          <AppText
-            role="labelMediumEmphasized"
-            style={{color: colors.onSecondaryContainer}}>
-            {currentData.length}
-          </AppText>
-        </View>
-      </View>
+      <SectionHeading
+        title="Available providers"
+        badgeText={currentData.length}
+        style={{marginBottom: 4, marginTop: 24, paddingHorizontal: 20}}
+      />
 
       {/* Keep all TV focus targets attached; window phone cards. */}
       {isTV ? (
 <ScrollView
+        ref={tvScrollRef}
         focusable={false}
         accessible={false}
         style={{flex: 1, marginTop: 12}}
@@ -772,23 +771,11 @@ const Extensions = ({navigation, route}: Props) => {
           />
         }>
         {currentData.length === 0 ? (
-          <View className="flex-1 justify-center items-center py-20">
-            <MaterialCommunityIcons
-              name="package-variant"
-              size={64}
-              color={colors.onSecondaryContainer}
-            />
-            <AppText
-              role="titleLargeEmphasized"
-              className="mt-4 text-m3-on-surface">
-              No providers available
-            </AppText>
-            <AppText
-              role="bodyMedium"
-              className="mt-2 px-8 text-center text-m3-on-surface-variant">
-              Add or refresh a source to check for available providers
-            </AppText>
-          </View>
+          <EmptyStateView
+            icon="package-variant"
+            title="No providers available"
+            message="Add or refresh a source to check for available providers"
+          />
         ) : (
           currentData.map((item, index) => (
             <View
@@ -800,6 +787,7 @@ const Extensions = ({navigation, route}: Props) => {
       </ScrollView>
       ) : (
       <FlatList
+        ref={listRef}
         style={{flex: 1, marginTop: 12}}
         contentContainerStyle={{paddingBottom: 48}}
         data={currentData}
@@ -811,23 +799,13 @@ const Extensions = ({navigation, route}: Props) => {
         updateCellsBatchingPeriod={32}
         onScroll={handleScroll}
         scrollEventThrottle={32}
-        ListEmptyComponent={<View className="flex-1 justify-center items-center py-20">
-            <MaterialCommunityIcons
-              name="package-variant"
-              size={64}
-              color={colors.onSecondaryContainer}
-            />
-            <AppText
-              role="titleLargeEmphasized"
-              className="mt-4 text-m3-on-surface">
-              No providers available
-            </AppText>
-            <AppText
-              role="bodyMedium"
-              className="mt-2 px-8 text-center text-m3-on-surface-variant">
-              Add or refresh a source to check for available providers
-            </AppText>
-          </View>}
+        ListEmptyComponent={
+          <EmptyStateView
+            icon="package-variant"
+            title="No providers available"
+            message="Add or refresh a source to check for available providers"
+          />
+        }
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -861,6 +839,18 @@ const Extensions = ({navigation, route}: Props) => {
         visible={settingsProvider !== null}
         provider={settingsProvider}
         onClose={() => setSettingsProvider(null)}
+      />
+      <BackToTopButton
+        visible={showBackToTop && currentData.length > 0}
+        bottomInset={floatingTabBarInset}
+        onPress={() => {
+          if (isTV) {
+            tvScrollRef.current?.scrollTo({y: 0, animated: true});
+          } else {
+            listRef.current?.scrollToOffset({offset: 0, animated: true});
+          }
+          handleBackToTopScroll(0);
+        }}
       />
     </View>
   </TVFocusGuide>

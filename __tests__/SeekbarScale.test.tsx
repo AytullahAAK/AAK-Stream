@@ -43,31 +43,39 @@ it.each([
       view => StyleSheet.flatten(view.props.style) || {},
     );
     const knob = styles.find(
-      style => style.backgroundColor === '#abcdef' && style.width === 8 * size,
+      style => style.backgroundColor === '#abcdef' && style.width === 15 * size,
     )!;
-    expect(knob.height).toBe(8 * size);
-    const handle = styles.find(style => style.marginLeft === -12 * size)!;
+    expect(knob.height).toBe(15 * size);
+    const halo = styles.find(
+      style => style.width === 27 * size && style.height === 27 * size,
+    )!;
+    expect(halo.borderRadius).toBe(999);
+    const handle = styles.find(style => style.marginLeft === -(28 * size) / 2)!;
     expect(handle.left).toBe(150);
-    expect(handle.width).toBe(24 * size);
+    expect(handle.width).toBe(28 * size);
     const fill = styles.find(
       style => style.backgroundColor === '#abcdef' && style.width === 150,
     )!;
-    expect(fill.height).toBe(2 * size);
+    expect(fill.height).toBe(7 * size);
     expect(
       styles.some(
-        style => style.left === 120 - size && style.height === 12 * size,
+        style => style.left === 120 - 1.25 * size && style.height === 16 * size,
       ),
     ).toBe(true);
     const container = styles.find(style => style.width === '80%')!;
-    expect(container.height).toBe(20 * size);
+    expect(container.height).toBe(28 * size);
     expect(container.alignSelf).toBe('center');
-    const track = styles.find(style => style.backgroundColor === '#333')!;
-    expect(track.top + track.height / 2).toBeCloseTo(container.height / 2);
-    expect(knob.top + knob.height / 2).toBeCloseTo(container.height / 2);
+    const track = styles.find(
+      style =>
+        style.backgroundColor === 'rgba(255, 255, 255, 0.22)' &&
+        style.height === 7 * size,
+    )!;
+    expect(track.borderRadius).toBe((7 * size) / 2);
     const row = styles.find(style => style.flexDirection === 'row')!;
     expect(row.alignItems).toBe('center');
+    expect(row.marginBottom).toBe(20 + Math.max(44, 44 * controlScale) + controlScale);
     expect(tree.root.findAllByType(Text)[0].props.style.fontSize).toBe(
-      12 * controlScale,
+      11.5 * controlScale,
     );
     act(() => tree.unmount());
   },

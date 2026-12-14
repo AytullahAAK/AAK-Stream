@@ -24,12 +24,12 @@ import {
   Image,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
   ToastAndroid,
   TouchableOpacity,
   View,
   Platform,
-  TouchableNativeFeedback,
   Modal,
   UIManager,
   useWindowDimensions,
@@ -129,7 +129,9 @@ import {
   getLocalVideoAssociationKey,
 } from '../../lib/utils/episodeIdentity';
 import {takePersistableUriPermission} from '../../lib/uriPermission';
-import AnimatedHourglass from '../../components/AnimatedHourglass';
+import PlayerTitleLoader from '../../components/player/PlayerTitleLoader';
+import {normalizeCinemetaType} from '../../lib/hooks/useContentInfo';
+import {cleanTitleForImdbLookup} from '../../lib/services/imdbSuggestions';
 import PlayerMenuRow from '../../components/PlayerMenuRow';
 import PlayerDelayControl from '../../components/PlayerDelayControl';
 import PlayerSpeedControl from '../../components/PlayerSpeedControl';
@@ -141,14 +143,20 @@ import PlayerControlEditor from '../../components/PlayerControlEditor';
 import {SubtitleQuickStyle} from '../../components/PlayerSubtitleStyleEditor';
 import {
   getTopControlLimit,
+  MAX_TOP_CONTROLS,
   normalizePlayerControlLayout,
   PlayerControlLayout,
   PlayerControlId,
 } from '../../lib/player/controlLayout';
+import {
+  LiquidGlassBackdrop,
+  getLiquidGlassBorderColor,
+} from '../../components/ui/LiquidGlassBackdrop';
 import {extractImageAccent} from '../../lib/imageAccent';
 import {mixHex} from '../../theme/seeds';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import {syncParallelStreaming} from '../../lib/parallelStreaming';
+import {scheduleWhenIdle} from '../../lib/performance/idleWork';
 import {EpisodeLink, SkipInterval, Stream} from '../../lib/providers/types';
 import {getValidImageUri} from '../../components/EpisodeRowContent';
 import {Feather} from '@expo/vector-icons';
@@ -741,7 +749,69 @@ const Player = ({route}: Props): React.JSX.Element => {
   );
   const dynamicInfoAccentEnabled = settingsStorage.isDynamicInfoAccentEnabled();
   const hourglassArtwork =
-    route.params?.poster?.poster || route.params?.poster?.background;
+    route.params?.poster?.background || route.params?.poster?.poster;
+  const resolvedImdb = useMemo(() => {
+    const directLogo = route.params?.poster?.logo;
+    const directId = route.params?.imdbId;
+    const directTitle = route.params?.imdbTitle;
+    if (directLogo) {
+      return {
+        logo: directLogo,
+        title: directTitle || route.params?.primaryTitle,
+      };
+    }
+    const cinemetaType = normalizeCinemetaType(route.params?.type);
+    const readMetaById = (id?: string) => {
+      if (!id) return undefined;
+      try {
+        const raw =
+          cacheStorage.getString(`enhancedMeta:${cinemetaType}:${id}`) ||
+          cacheStorage.getString(id);
+        return raw ? (JSON.parse(raw) as {logo?: string; name?: string}) : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    let candidateId = directId;
+    if (!candidateId && route.params?.infoUrl && route.params?.providerValue) {
+      try {
+        const rawInfo = cacheStorage.getString(
+          `contentInfo:${route.params.providerValue}:${route.params.infoUrl}`,
+        );
+        const parsedInfo = rawInfo ? JSON.parse(rawInfo) : undefined;
+        if (parsedInfo?.imdbId) candidateId = parsedInfo.imdbId;
+      } catch {}
+    }
+    if (!candidateId && route.params?.primaryTitle) {
+      try {
+        const cleanTitle = cleanTitleForImdbLookup(route.params.primaryTitle).query;
+        if (cleanTitle) {
+          const rawAuto = cacheStorage.getString(
+            `imdbAutoMatch:${cinemetaType}:${cleanTitle.toLowerCase()}`,
+          );
+          const parsedAuto = rawAuto ? JSON.parse(rawAuto) : undefined;
+          if (parsedAuto?.imdbId) candidateId = parsedAuto.imdbId;
+        }
+      } catch {}
+    }
+    const cachedMeta = readMetaById(candidateId);
+    const titleFromImdb =
+      directTitle ||
+      cachedMeta?.name ||
+      (candidateId ? route.params?.primaryTitle : undefined);
+    return {
+      logo: cachedMeta?.logo,
+      title: titleFromImdb,
+    };
+  }, [
+    route.params?.imdbId,
+    route.params?.imdbTitle,
+    route.params?.infoUrl,
+    route.params?.poster?.logo,
+    route.params?.primaryTitle,
+    route.params?.providerValue,
+    route.params?.type,
+  ]);
   const [hourglassSandColor, setHourglassSandColor] = useState(primary);
 
   useEffect(() => {
@@ -794,6 +864,13 @@ const Player = ({route}: Props): React.JSX.Element => {
   });
   // The cast button opens the remote screen before any device is connected.
   const [castRequested, setCastRequested] = useState(false);
+  const [localPlaybackOverride, setLocalPlaybackOverride] = useState(false);
+  const forceLocalPlayback =
+    localPlaybackOverride ||
+    (Boolean((route.params as any)?.forceLocal) && !castRequested);
+  const connectedRemoteDeviceSnapshot = useRemoteStore(
+    state => state.connectedDevice,
+  );
   const castDevice = useCastDevice({ignoreSessionUpdatesInBackground: true});
   const hasSetInitialAudioRef = useRef(false);
   const hasSetInitialTextRef = useRef(false);
@@ -926,10 +1003,19 @@ const Player = ({route}: Props): React.JSX.Element => {
       Boolean(route.params.externalVideo) ||
       Boolean(route.params.initialStream) ||
       !settingsStorage.isAskLocalFileFirst() ||
-      Boolean((route.params as any)?.alwaysCast) ||
-      settingsStorage.isAlwaysCastMode() ||
+      (!forceLocalPlayback &&
+        (Boolean(connectedRemoteDeviceSnapshot) ||
+          Boolean(remoteMediaClient) ||
+          Boolean((route.params as any)?.alwaysCast) ||
+          settingsStorage.isAlwaysCastMode())) ||
       Boolean(getCompletedDownloadPathSync(activeEpisode, route.params)),
-    [activeEpisode, route.params],
+    [
+      activeEpisode,
+      connectedRemoteDeviceSnapshot,
+      forceLocalPlayback,
+      remoteMediaClient,
+      route.params,
+    ],
   );
   const localDecision: 'pending' | 'local' | 'online' =
     (activeEpisodeKey ? localDecisions[activeEpisodeKey] : undefined) ??
@@ -976,6 +1062,7 @@ const Player = ({route}: Props): React.JSX.Element => {
     localPlaybackReady:
       loadedLocalEpisodeKey === activeEpisodeKey ||
       (!isTV &&
+        !forceLocalPlayback &&
         (Boolean(remoteMediaClient) ||
           Boolean(connectedRemoteDevice) ||
           castRequested ||
@@ -1232,6 +1319,9 @@ const Player = ({route}: Props): React.JSX.Element => {
     const {y, height} = event.nativeEvent.layout;
     setPortraitToolbarTop(Math.ceil(y + height + 8));
   }, []);
+  useEffect(() => {
+    setPortraitToolbarTop(Math.max(72, Math.ceil(playerInsets.top + 52)));
+  }, [playerIsPortrait, playerInsets.top]);
   useFocusEffect(useCallback(() => {
     const enabled = settingsStorage.isPlayerAutoRotateEnabled();
     setAutoRotate(enabled);
@@ -1240,9 +1330,11 @@ const Player = ({route}: Props): React.JSX.Element => {
   const fittedControlLayout = useMemo(
     () => normalizePlayerControlLayout(
       controlLayout,
-      getTopControlLimit(playerWidth / controlStyle.scale),
+      playerIsPortrait
+        ? MAX_TOP_CONTROLS
+        : getTopControlLimit(playerWidth / controlStyle.scale),
     ),
-    [controlLayout, playerWidth, controlStyle.scale],
+    [controlLayout, playerIsPortrait, playerWidth, controlStyle.scale],
   );
 
 
@@ -1545,21 +1637,6 @@ const Player = ({route}: Props): React.JSX.Element => {
     }
 
     const sorted = list.sort((a, b) => a.from - b.from);
-
-    // Save to cache for future offline / download playback if skips exist
-    if (sorted.length > 0) {
-      const episodeKey = getEpisodeIdentity(activeEpisode);
-      cacheSkips(
-        [
-          activeEpisode?.link,
-          activeEpisode?.sourceLink,
-          activeEpisodeKey,
-          episodeKey ? `${continueWatchingId}:${episodeKey}` : undefined,
-        ],
-        sorted,
-      );
-    }
-
     return sorted;
   }, [
     activeEpisode,
@@ -1569,6 +1646,22 @@ const Player = ({route}: Props): React.JSX.Element => {
     selectedStream,
     (route.params as any)?.linkList,
   ]);
+
+  useEffect(() => {
+    if (combinedSkips.length === 0) return;
+    return scheduleWhenIdle(() => {
+      const episodeKey = getEpisodeIdentity(activeEpisode);
+      cacheSkips(
+        [
+          activeEpisode?.link,
+          activeEpisode?.sourceLink,
+          activeEpisodeKey,
+          episodeKey ? `${continueWatchingId}:${episodeKey}` : undefined,
+        ],
+        combinedSkips,
+      );
+    });
+  }, [activeEpisode, activeEpisodeKey, combinedSkips, continueWatchingId]);
 
   // New skip intervals change what the current position renders.
   useEffect(() => {
@@ -1615,11 +1708,6 @@ const Player = ({route}: Props): React.JSX.Element => {
   }, []);
 
   // Memoized values
-  const hideSeekButtons = useMemo(
-    () => settingsStorage.hideSeekButtons() || false,
-    [],
-  );
-
   const enableSwipeGesture = useMemo(
     () => settingsStorage.isSwipeGestureEnabled(),
     [],
@@ -1631,6 +1719,21 @@ const Player = ({route}: Props): React.JSX.Element => {
   // Sent again before the video loads, in case the setting changed since startup.
   useMemo(() => syncParallelStreaming(), []);
   const backBufferMB = useMemo(() => settingsStorage.getBackBufferMB(), []);
+  const fullMovieBuffer = useMemo(
+    () => settingsStorage.isFullMovieBufferEnabled(),
+    [],
+  );
+  const preBufferLimitMB = useMemo(
+    () => settingsStorage.getPreBufferLimitMB(),
+    [],
+  );
+  const effectiveBufferLimitBytes = useMemo(
+    () => settingsStorage.getEffectiveBufferLimitBytes(),
+    [],
+  );
+  useEffect(() => {
+    remoteDeliveryService.setPreBufferPolicy(effectiveBufferLimitBytes);
+  }, [effectiveBufferLimitBytes]);
   const showMediaControls = useMemo(
     () => settingsStorage.showMediaControls(),
     [],
@@ -1659,6 +1762,7 @@ const Player = ({route}: Props): React.JSX.Element => {
     appliedPersistedLocalVideoRef.current = false;
     remoteCastPositionRef.current = 0;
     upNextFromRef.current = '';
+    autoMinimizedCastRef.current = false;
   }, [activeEpisode?.id, activeEpisode?.link, activeEpisode?.sourceLink]);
 
   // Auto-resume a remembered local video file for this episode (e.g. when
@@ -1737,12 +1841,32 @@ const Player = ({route}: Props): React.JSX.Element => {
   // progress updates never reload it. Starting there skips buffering the opening
   // seconds, which on a torrent means downloading pieces that are then skipped.
   const [torrentStartMs, setTorrentStartMs] = useState<number | undefined>();
+  const [localBufferSessionId, setLocalBufferSessionId] = useState<string | null>(
+    null,
+  );
+  const [localPlayableUri, setLocalPlayableUri] = useState<string>('');
+  const [localBufferedFraction, setLocalBufferedFraction] = useState<number>(0);
+  const localBufferSessionRef = useRef<string | null>(null);
+  const autoMinimizedCastRef = useRef(false);
+  const activeCastDeviceType =
+    connectedRemoteDevice?.type || (remoteMediaClient ? 'cast' : undefined);
+  const isVegaCastTarget = activeCastDeviceType === 'vega-cast';
+  const isClearKeyNonDashStream = Boolean(
+    selectedStream?.drm?.type === 'clearkey' &&
+      selectedStream.drm.clearKeys &&
+      selectedStream?.type?.toLowerCase() !== 'mpd' &&
+      selectedStream?.type?.toLowerCase() !== 'dash' &&
+      !/\.mpd(?:[?#]|$)/i.test(selectedStream?.link || ''),
+  );
+  const isDrmUnsupportedOnTarget = Boolean(
+    selectedStream?.drm && !isVegaCastTarget && !isClearKeyNonDashStream,
+  );
   const canCastStream = useMemo(
     () =>
       !Platform.isTV &&
-      !selectedStream?.drm &&
+      !isDrmUnsupportedOnTarget &&
       isCastableStreamUrl(processedStreamUrl, selectedStream?.type),
-    [processedStreamUrl, selectedStream?.type, selectedStream?.drm],
+    [processedStreamUrl, selectedStream?.type, isDrmUnsupportedOnTarget],
   );
   const isLocalOrDownloadedStream = useMemo(
     () =>
@@ -1753,14 +1877,37 @@ const Player = ({route}: Props): React.JSX.Element => {
   );
   const isRemoteActive =
     !Platform.isTV &&
-    !selectedStream?.drm &&
+    !isDrmUnsupportedOnTarget &&
+    !forceLocalPlayback &&
     (Boolean(remoteMediaClient) ||
       Boolean(connectedRemoteDevice) ||
       castRequested ||
       Boolean((route.params as any)?.alwaysCast) ||
       settingsStorage.isAlwaysCastMode());
   const isCasting =
-    !Platform.isTV && !selectedStream?.drm && (Boolean(remoteMediaClient) || isRemoteActive);
+    !Platform.isTV &&
+    !isDrmUnsupportedOnTarget &&
+    (Boolean(remoteMediaClient) || isRemoteActive);
+  useEffect(() => {
+    if (
+      !Platform.isTV &&
+      selectedStream?.drm &&
+      isDrmUnsupportedOnTarget &&
+      (Boolean(connectedRemoteDevice) || Boolean(remoteMediaClient) || castRequested)
+    ) {
+      setToast(
+        'This DRM-protected live/channel requires AAK Cast on Android TV to cast — playing on phone',
+        3500,
+      );
+    }
+  }, [
+    castRequested,
+    connectedRemoteDevice,
+    isDrmUnsupportedOnTarget,
+    remoteMediaClient,
+    selectedStream?.drm,
+    setToast,
+  ]);
   const isRemoteActiveRef = useRef(isRemoteActive);
   isRemoteActiveRef.current = isRemoteActive;
 
@@ -1863,16 +2010,30 @@ const Player = ({route}: Props): React.JSX.Element => {
           await releaseTorrent(prevHash);
         } catch {}
       }
+      const prevLocalId = localBufferSessionRef.current;
+      if (prevLocalId) {
+        localBufferSessionRef.current = null;
+        setLocalBufferSessionId(null);
+        setLocalPlayableUri('');
+        setLocalBufferedFraction(0);
+        remoteDeliveryService.cleanupSession(prevLocalId).catch(() => {});
+      }
     };
 
     const resolveStream = async () => {
       if (!selectedStream?.link) {
         setProcessedStreamUrl('');
+        setLocalPlayableUri('');
+        setLocalBufferSessionId(null);
+        setLocalBufferedFraction(0);
         setIsResolvingStream(false);
         return;
       }
 
       setProcessedStreamUrl('');
+      setLocalPlayableUri('');
+      setLocalBufferSessionId(null);
+      setLocalBufferedFraction(0);
       setTorrentStartMs(undefined);
       setIsResolvingStream(true);
 
@@ -1893,6 +2054,8 @@ const Player = ({route}: Props): React.JSX.Element => {
           setTorrentState('Fetching Metadata...');
           setTorrentDownloaded(0);
           setTorrentDownloadSpeed(0);
+          const effectiveTorrentFull =
+            fullMovieBuffer || settingsStorage.isTorrentFullDownload();
           const resolved = await resolveTorrentStream(selectedStream.link, {
             addTorrent: link => torrentManager.addTorrent(link),
             deleteTorrent: hash => releaseTorrent(hash),
@@ -1902,26 +2065,46 @@ const Player = ({route}: Props): React.JSX.Element => {
                 hash,
                 fileIndex,
                 getStartPosition() > 0,
-                settingsStorage.isTorrentFullDownload(),
+                effectiveTorrentFull,
               ),
             getStreamUrl: (hash, fileIndex) =>
               torrentManager.getStreamUrl(hash, fileIndex),
             onAdded: infoHash => {
               activeTorrentRef.current = infoHash;
+              NativeModules.TorrentModule?.setTorrentBufferPolicy?.(
+                infoHash,
+                effectiveTorrentFull,
+                preBufferLimitMB,
+              );
 
               if (progressIntervalRef.current) {
                 clearInterval(progressIntervalRef.current);
               }
               progressIntervalRef.current = setInterval(async () => {
+                if (AppState.currentState !== 'active') return;
                 try {
                   const stats = await torrentManager.getStats(infoHash);
-                  if (isMounted) {
-                    setTorrentState(stats.state || '');
-                    setTorrentDownloaded((stats.totalDone || 0) / 1024 / 1024);
-                    setTorrentDownloadSpeed(stats.downloadRate || 0);
+                  if (!isMounted) return;
+                  const nextState = stats.state || '';
+                  const nextDownloaded =
+                    Math.round(((stats.totalDone || 0) / 1024 / 1024) * 10) / 10;
+                  const nextSpeed = stats.downloadRate || 0;
+                  setTorrentState(prev => (prev === nextState ? prev : nextState));
+                  setTorrentDownloaded(prev =>
+                    prev === nextDownloaded ? prev : nextDownloaded,
+                  );
+                  setTorrentDownloadSpeed(prev =>
+                    prev === nextSpeed ? prev : nextSpeed,
+                  );
+                  if (
+                    (nextState === 'seeding' || nextState === 'finished') &&
+                    progressIntervalRef.current
+                  ) {
+                    clearInterval(progressIntervalRef.current);
+                    progressIntervalRef.current = null;
                   }
                 } catch {}
-              }, 1000);
+              }, 2000);
             },
             isCancelled: () => !isMounted,
           });
@@ -1948,6 +2131,68 @@ const Player = ({route}: Props): React.JSX.Element => {
           }
         }
       } else {
+        const urlLower = selectedStream.link.toLowerCase();
+        const streamTypeLower = String(selectedStream?.type || '').toLowerCase();
+        const isHttpUrl = /^https?:\/\//i.test(selectedStream.link);
+        const isLoopbackUrl =
+          /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(
+            selectedStream.link,
+          );
+        const isDash =
+          streamTypeLower === 'mpd' || /\.mpd(?:[?#]|$)/i.test(urlLower);
+        const isLiveCandidate =
+          Boolean((selectedStream as any)?.isLive) ||
+          ['live', 'iptv', 'ts'].includes(streamTypeLower);
+        const isLocalFileUrl = /^(file:|content:|\/)/i.test(
+          selectedStream.link,
+        );
+        const shouldPreBufferLocal =
+          Platform.OS === 'android' &&
+          effectiveBufferLimitBytes >= 0 &&
+          isHttpUrl &&
+          !isLoopbackUrl &&
+          !isLocalFileUrl &&
+          !selectedStream?.drm &&
+          !isDash &&
+          !isLiveCandidate &&
+          !settingsStorage.getParallelStreaming() &&
+          !isRemoteActiveRef.current;
+
+        if (shouldPreBufferLocal) {
+          const localSessionId = `localbuf_${Date.now()}_${Math.random()
+            .toString(36)
+            .slice(2, 8)}`;
+          const mimeType =
+            streamTypeLower === 'm3u8' ||
+            streamTypeLower === 'hls' ||
+            /\.m3u8(?:[?#]|$)/i.test(urlLower)
+              ? 'application/x-mpegurl'
+              : streamTypeLower === 'webm' || /\.webm(?:[?#]|$)/i.test(urlLower)
+                ? 'video/webm'
+                : 'video/mp4';
+          const prepared = await remoteDeliveryService
+            .prepareLocalBuffer({
+              sessionId: localSessionId,
+              sourceUrl: selectedStream.link,
+              headers: selectedStream.headers,
+              mimeType,
+              preBufferLimitBytes: effectiveBufferLimitBytes,
+            })
+            .catch(() => null);
+          if (!isMounted) {
+            if (prepared?.sessionId) {
+              remoteDeliveryService
+                .cleanupSession(prepared.sessionId)
+                .catch(() => {});
+            }
+            return;
+          }
+          if (prepared?.streamUrl) {
+            localBufferSessionRef.current = prepared.sessionId;
+            setLocalBufferSessionId(prepared.sessionId);
+            setLocalPlayableUri(prepared.streamUrl);
+          }
+        }
         setProcessedStreamUrl(selectedStream.link);
         setIsResolvingStream(false);
       }
@@ -1971,8 +2216,42 @@ const Player = ({route}: Props): React.JSX.Element => {
           console.warn('Failed to delete active torrent on unmount', e);
         });
       }
+      const prevLocalId = localBufferSessionRef.current;
+      if (prevLocalId) {
+        localBufferSessionRef.current = null;
+        remoteDeliveryService.cleanupSession(prevLocalId).catch(() => {});
+      }
     };
-  }, [selectedStream]);
+  }, [effectiveBufferLimitBytes, fullMovieBuffer, preBufferLimitMB, selectedStream]);
+
+  // Poll disk pre-buffer progress so Seekbar shows the full buffered bar ahead of playback.
+  useEffect(() => {
+    if (!localBufferSessionId || isCasting) return;
+    let active = true;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const poll = async () => {
+      if (!active || AppState.currentState !== 'active') return;
+      const progress = await remoteDeliveryService.getBufferProgress(
+        localBufferSessionId,
+      );
+      if (!active || !progress) return;
+      const next = Math.max(0, Math.min(1, progress.bufferedFraction || 0));
+      setLocalBufferedFraction(prev => (next > prev ? next : prev));
+      if (next >= 0.999 && timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+    timer = setInterval(poll, 1000);
+    poll();
+    return () => {
+      active = false;
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+  }, [isCasting, localBufferSessionId]);
 
   const selectedPlayerQuality = useMemo(() => {
     const quality = getPlaybackQuality(videoTracks, loadedVideoSize, selectedStream?.quality);
@@ -2116,6 +2395,16 @@ const Player = ({route}: Props): React.JSX.Element => {
           sd && sd.length > 0 ? sd[0] : {server: '', link: '', type: ''},
         );
         setShowControls(true);
+        return;
+      }
+
+      const failedLocalSession = localBufferSessionRef.current;
+      if (failedLocalSession) {
+        localBufferSessionRef.current = null;
+        setLocalBufferSessionId(null);
+        setLocalPlayableUri('');
+        setLocalBufferedFraction(0);
+        remoteDeliveryService.cleanupSession(failedLocalSession).catch(() => {});
         return;
       }
 
@@ -2407,18 +2696,32 @@ const Player = ({route}: Props): React.JSX.Element => {
     return () => subscription.remove();
   }, [flushProgress]);
 
-  // Leaving the remote screen ends casting, whichever way the user leaves.
+  // Leaving the Cast screen preserves the active remote session and minimizes
+  // it into the global Messenger-style floating bubble while browsing.
   useEffect(() => {
     if (isTV) return;
     remotePlaybackManager.clearEnding();
     return navigation.addListener('beforeRemove', () => {
       if (!isRemoteActiveRef.current) return;
       flushProgress();
-      if (AppState.currentState !== 'active') return;
+      if (activeTorrentRef.current) {
+        remotePlaybackManager.adoptTorrent(activeTorrentRef.current);
+      }
       loadingCastMediaRef.current = '';
-      remotePlaybackManager.stop().catch(() => {});
+      useRemoteStore.getState().setActiveCastContext({
+        playerParams: {
+          ...route.params,
+          linkIndex:
+            currentEpisodeIndex >= 0
+              ? currentEpisodeIndex
+              : route.params?.linkIndex,
+        },
+        activeEpisode,
+      });
+      useRemoteStore.getState().setMinimizedToBubble(true);
+      useRemoteStore.getState().setCastPopupVisible(false);
     });
-  }, [navigation, flushProgress]);
+  }, [activeEpisode, currentEpisodeIndex, flushProgress, navigation, route.params]);
 
   // Synchronize stream data, audio tracks, and subtitles to Remote Store
   useEffect(() => {
@@ -2724,6 +3027,12 @@ const Player = ({route}: Props): React.JSX.Element => {
           headers:
             selectedStream?.headers || selectedStreamRef.current?.headers,
           duration: candidateDuration,
+          drm: selectedStream?.drm,
+          isLive:
+            playbackWindow.isLive ||
+            ['live', 'iptv', 'ts'].includes(
+              String(selectedStream?.type || '').toLowerCase(),
+            ),
           audioTracks:
             useRemoteStore.getState().audioTracks.length > remoteAudio.length
               ? useRemoteStore.getState().audioTracks
@@ -2746,8 +3055,29 @@ const Player = ({route}: Props): React.JSX.Element => {
         if (loadingCastMediaRef.current === mediaKey) {
           loadedCastMediaRef.current = mediaKey;
           wasCastingRef.current = true;
+          useRemoteStore.getState().setActiveCastContext({
+            playerParams: {
+              ...route.params,
+              linkIndex:
+                currentEpisodeIndex >= 0
+                  ? currentEpisodeIndex
+                  : route.params?.linkIndex,
+            },
+            activeEpisode,
+          });
           playerRef.current?.pause();
           if (!cancelled) setToast(`Playing on ${targetDevice.name}`, 2000);
+          if (
+            !cancelled &&
+            useRemoteStore.getState().minimizedToBubble &&
+            !forceLocalPlayback &&
+            !autoMinimizedCastRef.current &&
+            navigation.canGoBack()
+          ) {
+            autoMinimizedCastRef.current = true;
+            useRemoteStore.getState().setCastPopupVisible(false);
+            navigation.goBack();
+          }
         }
       } catch (error) {
         if (isRemotePlaybackCanceled(error)) return;
@@ -2851,7 +3181,7 @@ const Player = ({route}: Props): React.JSX.Element => {
     return () => {
       subscription.remove();
     };
-  }, [isFullScreen]);
+  }, [applyPlayerSystemBars]);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
@@ -3222,12 +3552,15 @@ const Player = ({route}: Props): React.JSX.Element => {
     ],
   );
 
-  // Memoized video player props
+  // Keep main player controls clean without on-screen seek buttons; double-tap still seeks.
   const videoPlayerProps = useMemo(
     () => ({
       disableGesture: isPlayerLocked || !enableSwipeGesture,
       doubleTapTime: 200,
-      disableSeekButtons: isPlayerLocked || hideSeekButtons,
+      disableSeekButtons: true,
+      imdbLogo: resolvedImdb.logo,
+      imdbTitle: resolvedImdb.title,
+      loadingBackdrop: hourglassArtwork,
       showControls,
       showOnStart: showControls,
       // TV visibility and its idle timer are owned by usePlayerTVControls.
@@ -3237,22 +3570,38 @@ const Player = ({route}: Props): React.JSX.Element => {
         uri:
           (isTorrentStream(selectedStream)
             ? processedStreamUrl
-            : selectedStream.link) || '',
+            : localPlayableUri || processedStreamUrl || selectedStream.link) || '',
         startPosition: torrentStartMs ?? reloadStartMs,
         bufferConfig: {
-          // Sizes decide how much is buffered (patched native load control);
-          // the long time limits only stop low-bitrate video buffering forever.
-          minBufferMs: 8000,
-          maxBufferMs: 10 * 60 * 1000,
-          bufferForPlaybackMs: 1500,
-          bufferForPlaybackAfterRebufferMs: 3000,
-          backBufferDurationMs: backBufferMB > 0 ? 10 * 60 * 1000 : 0,
-          forwardBufferMB,
+          // Stremio-style unlimited movie buffering when enabled: removes the 10-minute
+          // time cutoff and enables a 4 GB on-disk LRU cache for HTTP progressive streams,
+          // while RNVLoadControl bounds RAM safely against Java heap.
+          minBufferMs: fullMovieBuffer ? 15000 : 8000,
+          maxBufferMs: fullMovieBuffer ? 12 * 60 * 60 * 1000 : 10 * 60 * 1000,
+          bufferForPlaybackMs: fullMovieBuffer ? 1200 : 1500,
+          bufferForPlaybackAfterRebufferMs: fullMovieBuffer ? 2500 : 3000,
+          backBufferDurationMs:
+            backBufferMB > 0
+              ? fullMovieBuffer
+                ? 2 * 60 * 60 * 1000
+                : 10 * 60 * 1000
+              : 0,
+          forwardBufferMB: fullMovieBuffer
+            ? Math.max(forwardBufferMB, 512)
+            : forwardBufferMB,
           backBufferMB,
-          maxHeapAllocationPercent: 0.18,
-          minBufferMemoryReservePercent: 0.2,
-          minBackBufferMemoryReservePercent: 0.25,
-          cacheSizeMB: 0,
+          maxHeapAllocationPercent: fullMovieBuffer ? 0.35 : 0.18,
+          minBufferMemoryReservePercent: fullMovieBuffer ? 0.12 : 0.2,
+          minBackBufferMemoryReservePercent: fullMovieBuffer ? 0.15 : 0.25,
+          cacheSizeMB:
+            !localPlayableUri &&
+            fullMovieBuffer &&
+            !selectedStream?.drm &&
+            !isLocalOrDownloadedStream &&
+            !isTorrentStream(selectedStream) &&
+            !settingsStorage.getParallelStreaming()
+              ? 4096
+              : 0,
         },
         shouldCache: !selectedStream?.drm,
         ...(selectedStream?.type === 'm3u8' && {type: 'm3u8'}),
@@ -3355,14 +3704,18 @@ const Player = ({route}: Props): React.JSX.Element => {
       handleVideoEnd,
       handleVideoSeek,
       processedStreamUrl,
+      localPlayableUri,
       torrentStartMs,
       reloadStartMs,
       enableSwipeGesture,
-      hideSeekButtons,
+      resolvedImdb.logo,
+      resolvedImdb.title,
+      hourglassArtwork,
       showControls,
       useSharedControlAnimations,
       forwardBufferMB,
       backBufferMB,
+      fullMovieBuffer,
     ],
   );
 
@@ -3381,7 +3734,7 @@ const Player = ({route}: Props): React.JSX.Element => {
     [setSelectedStream, activeEpisodeKey, clearLocalVideoAssociation],
   );
   useEffect(()=>vegaCastService.setServerSelector((server,position)=>{
-    if(useRemoteStore.getState().connectedDevice?.type!=='vega-cast')throw new Error('Vega Cast is not connected');
+    if(useRemoteStore.getState().connectedDevice?.type!=='vega-cast')throw new Error('AAK Cast is not connected');
     const stream=streamData?.find((item:any)=>item.link===server.id||item.link===server.link);
     if(!stream)throw new Error('This server is no longer available');
     videoPositionRef.current={...videoPositionRef.current,position};hasProgressRef.current=true;
@@ -3721,10 +4074,11 @@ const Player = ({route}: Props): React.JSX.Element => {
           </Text>
           <Pressable
             onPress={handleSelectLocalVideo}
-            android_ripple={{color: 'rgba(255,255,255,0.2)'}}
+            android_ripple={{color: 'rgba(255,255,255,0.09)', borderless: false}}
             style={{
               backgroundColor: primary,
               borderRadius: 999,
+              overflow: 'hidden',
               paddingHorizontal: 24,
               paddingVertical: 13,
               width: '100%',
@@ -3741,12 +4095,13 @@ const Player = ({route}: Props): React.JSX.Element => {
           </Pressable>
           <Pressable
             onPress={markStreamsOnline}
-            android_ripple={{color: 'rgba(255,255,255,0.18)'}}
+            android_ripple={{color: 'rgba(255,255,255,0.08)', borderless: false}}
             style={{
               backgroundColor: 'rgba(255, 255, 255, 0.06)',
               borderColor: 'rgba(245, 243, 238, 0.24)',
               borderWidth: 1,
               borderRadius: 999,
+              overflow: 'hidden',
               paddingHorizontal: 24,
               paddingVertical: 12,
               width: '100%',
@@ -3772,56 +4127,19 @@ const Player = ({route}: Props): React.JSX.Element => {
     return (
       <SafeAreaView
         edges={{right: 'off', top: 'off', left: 'off', bottom: 'off'}}
-        style={{flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0A0D14'}}>
+        style={{flex: 1, backgroundColor: '#06080D'}}>
         <SystemBars hidden={true} />
         <StatusBar translucent={true} hidden={true} />
-        {/* create ripple effect */}
-        <TouchableNativeFeedback
-          background={TouchableNativeFeedback.Ripple(
-            'rgba(255,255,255,0.12)',
-            false, // ripple shows at tap location
-          )}>
-          <View className="w-full h-full justify-center items-center">
-            <Animated.View
-              style={[
-                loadingContainerStyle,
-                {
-                  paddingHorizontal: 28,
-                  paddingVertical: 22,
-                  borderRadius: 24,
-                  backgroundColor: 'rgba(18, 23, 34, 0.72)',
-                  borderWidth: 1,
-                  borderColor: 'rgba(245, 243, 238, 0.12)',
-                  alignItems: 'center',
-                },
-              ]}>
-              <View className="mb-2">
-                <AnimatedHourglass sandColor={hourglassSandColor} />
-              </View>
-              <Text
-                style={{
-                  color: '#F5F3EE',
-                  fontSize: 15,
-                  fontWeight: '600',
-                  marginTop: 12,
-                }}>
-                Loading stream...
-              </Text>
-              {Boolean(activeEpisode?.title || route.params?.primaryTitle) && (
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    color: 'rgba(245, 243, 238, 0.58)',
-                    fontSize: 12,
-                    marginTop: 4,
-                    maxWidth: 260,
-                  }}>
-                  {activeEpisode?.title || route.params?.primaryTitle}
-                </Text>
-              )}
-            </Animated.View>
-          </View>
-        </TouchableNativeFeedback>
+        <Animated.View style={[{flex: 1}, loadingContainerStyle]}>
+          <PlayerTitleLoader
+            imdbLogo={resolvedImdb.logo}
+            imdbTitle={resolvedImdb.title}
+            subtitle={activeEpisode?.title || route.params?.secondaryTitle}
+            backdropUri={hourglassArtwork}
+            sandColor={hourglassSandColor}
+            statusLabel="Loading stream..."
+          />
+        </Animated.View>
       </SafeAreaView>
     );
   }
@@ -3953,7 +4271,37 @@ const Player = ({route}: Props): React.JSX.Element => {
               setCastRequested(false);
               return;
             }
+            useRemoteStore.getState().setActiveCastContext({
+              playerParams: {
+                ...route.params,
+                linkIndex:
+                  currentEpisodeIndex >= 0
+                    ? currentEpisodeIndex
+                    : route.params?.linkIndex,
+              },
+              activeEpisode,
+            });
+            useRemoteStore.getState().setMinimizedToBubble(true);
+            useRemoteStore.getState().setCastPopupVisible(false);
             navigation.goBack();
+          }}
+          onStopCasting={() => {
+            loadingCastMediaRef.current = '';
+            useRemoteStore.getState().setMinimizedToBubble(false);
+            remotePlaybackManager.stop().catch(() => {});
+            navigation.goBack();
+          }}
+          onSwitchToPhone={() => {
+            const resumeAt = useRemoteStore.getState().currentTime;
+            useRemoteStore.getState().setMinimizedToBubble(false);
+            setLocalPlaybackOverride(true);
+            setCastRequested(false);
+            remotePlaybackManager.stop().catch(() => {});
+            if (resumeAt > 5) {
+              setTimeout(() => {
+                playerRef.current?.seek(resumeAt);
+              }, 350);
+            }
           }}
           preparingText={
             streamLoading
@@ -4046,6 +4394,9 @@ const Player = ({route}: Props): React.JSX.Element => {
           controlAppearance={controlStyle}
           subtitleStyle={playbackSubtitleStyle}
           nativeVideoViewRef={nativeVideoViewRef}
+          externalBufferedFraction={
+            isTorrentStream(selectedStream) ? undefined : localBufferedFraction
+          }
           headerStatus={torrentHeaderStatus}
           headerRightInset={portraitPlayback ? 0 : toolbarHeaderInset}
           onHeaderLayout={portraitPlayback ? measurePortraitHeader : undefined}
@@ -4062,26 +4413,22 @@ const Player = ({route}: Props): React.JSX.Element => {
           onNextEpisode={hasMultipleEpisodes ? handleNextEpisode : undefined}
         />
       ) : (
-        <View className="flex-1 justify-center items-center">
-          <Animated.View style={[loadingContainerStyle]}>
-            <AnimatedHourglass sandColor={hourglassSandColor} />
-          </Animated.View>
-          <TouchableOpacity
-            className="mt-6 flex-row items-center gap-2 px-4 py-2"
-            onPress={() => {
+        <Animated.View style={[{flex: 1}, loadingContainerStyle]}>
+          <PlayerTitleLoader
+            imdbLogo={resolvedImdb.logo}
+            imdbTitle={resolvedImdb.title}
+            subtitle={activeEpisode?.title || route.params?.secondaryTitle}
+            backdropUri={hourglassArtwork}
+            sandColor={hourglassSandColor}
+            statusLabel="Preparing stream..."
+            serverLabel={selectedStream?.server || 'Change server'}
+            serverIcon={selectedPlayerQuality.icon}
+            onPressServer={() => {
               setActiveTab('server');
               setShowSettings(true);
-            }}>
-            <MaterialIcons
-              name={selectedPlayerQuality.icon}
-              size={24}
-              color="white"
-            />
-            <Text className="text-white text-sm capitalize opacity-80">
-              {selectedStream?.server || 'Change server'}
-            </Text>
-          </TouchableOpacity>
-        </View>
+            }}
+          />
+        </Animated.View>
       )}
 
       {isTV &&
@@ -4281,10 +4628,15 @@ const Player = ({route}: Props): React.JSX.Element => {
           style={[
             controlsTopStyle,
             controlsOpacityStyle,
-            portraitPlayback && {top: portraitToolbarTop, right: 12},
+            portraitPlayback
+              ? {top: portraitToolbarTop, right: Math.max(12, playerInsets.right + 8)}
+              : {
+                  top: Math.max(12, playerInsets.top + 8),
+                  right: Math.max(20, Math.max(0, playerInsets.left, playerInsets.right) + 12),
+                },
             (streamLoading || editingControls || isPlayerLocked) && {display: 'none'},
           ]}
-          className="absolute top-3 right-5 z-50"
+          className="absolute z-50"
           pointerEvents={!streamLoading && !editingControls && !isPlayerLocked && showControls && !showSettings && !showEpisodeSidebar ? 'box-none' : 'none'}>
             <View style={{flexDirection: 'row', alignItems: 'center'}}>
               {playbackWindow.isLive && (
@@ -4342,7 +4694,7 @@ const Player = ({route}: Props): React.JSX.Element => {
                 </TouchableOpacity>
               )}
             {toolbarControls.some(control => control.visible) ? (
-                <PlayerControlBar ids={fittedControlLayout.top} controls={toolbarControls} top
+                <PlayerControlBar ids={fittedControlLayout.top} controls={toolbarControls} top portrait={portraitPlayback}
                   nextFocusDown={playPauseTVHandle ?? undefined}
                   onEntryHandle={setTopControlTVHandle}
                   onEdit={openControlEditor} appearance={controlStyle} getTVFocusProps={getTVFocusProps} />
@@ -4358,7 +4710,20 @@ const Player = ({route}: Props): React.JSX.Element => {
       {!isCasting && !isPlayerLocked && !showSettings && !showEpisodeSidebar && !editingControls && (
         <NativeAnimated.View pointerEvents={showControls ? 'auto' : 'none'}
           onLayout={event => setBottomControlHeight(event.nativeEvent.layout.height)}
-          style={[controlsStyle, {left: portraitPlayback ? 8 : '10%', right: portraitPlayback ? 8 : '10%', bottom: portraitPlayback ? portraitBottomDock : 10}]} className="absolute">
+          style={[
+            controlsStyle,
+            {
+              left: portraitPlayback
+                ? Math.max(8, playerInsets.left)
+                : Math.max(28, Math.max(0, playerInsets.left, playerInsets.right) + 12),
+              right: portraitPlayback
+                ? Math.max(8, playerInsets.right)
+                : Math.max(28, Math.max(0, playerInsets.left, playerInsets.right) + 12),
+              bottom: portraitPlayback
+                ? portraitBottomDock
+                : Math.max(10, playerInsets.bottom + 4),
+            },
+          ]} className="absolute">
           <PlayerBottomControlBar left={fittedControlLayout.bottom} right={fittedControlLayout.bottomRight} controls={toolbarControls}
             nextFocusUp={timelineFocusHandle ?? undefined}
             onEntryHandle={setBottomControlTVHandle}
@@ -4487,19 +4852,20 @@ const Player = ({route}: Props): React.JSX.Element => {
                   borderRadius: 24,
                   overflow: 'hidden',
                   flexDirection: 'column',
-                  backgroundColor: playerIsLight
-                    ? 'rgba(246, 241, 234, 0.94)'
-                    : 'rgba(13, 17, 25, 0.94)',
-                  borderColor: playerIsLight
-                    ? 'rgba(29, 27, 24, 0.14)'
-                    : 'rgba(245, 243, 238, 0.16)',
-                  borderWidth: 1,
+                  backgroundColor: 'transparent',
+                  borderColor: getLiquidGlassBorderColor(!playerIsLight),
+                  borderWidth: StyleSheet.hairlineWidth,
                   shadowColor: '#000',
                   shadowOpacity: 0.46,
                   shadowRadius: 24,
                   elevation: 24,
                 }}
                 onPress={e => e.stopPropagation()}>
+                <LiquidGlassBackdrop
+                  variant="modal"
+                  isDark={!playerIsLight}
+                  topRimInset={22}
+                />
                 {!isTV && Platform.OS === 'ios' && (
                   <BlurView
                     tint={playerIsLight ? 'light' : 'dark'}
@@ -5366,7 +5732,17 @@ const Player = ({route}: Props): React.JSX.Element => {
             }
           }}
           onRetry={() => {
-            const stream = selectedStreamRef.current;
+            const failedLocalSession = localBufferSessionRef.current;
+      if (failedLocalSession) {
+        localBufferSessionRef.current = null;
+        setLocalBufferSessionId(null);
+        setLocalPlayableUri('');
+        setLocalBufferedFraction(0);
+        remoteDeliveryService.cleanupSession(failedLocalSession).catch(() => {});
+        return;
+      }
+
+      const stream = selectedStreamRef.current;
             const position = videoPositionRef.current.position;
             keepPosition(position);
             setPlaybackError(null);

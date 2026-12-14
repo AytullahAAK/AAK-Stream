@@ -9,7 +9,6 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import AmbientBackdrop from '../../../components/AmbientBackdrop';
 import { useTmdbStory } from '../../../lib/hooks/useTmdbStory';
 import { useM3Colors, useM3HostTheme } from '../../../theme/M3PaletteContext';
 import { getThemeFromColors } from '../../../theme/tokens';
@@ -27,6 +26,7 @@ import RelatedPage from './story/RelatedPage';
 import CollectionPage from './story/CollectionPage';
 import StoryControls from './story/StoryControls';
 import StoryFallbackView from './story/StoryFallbackView';
+import AmbientBackdrop from '../../../components/AmbientBackdrop';
 
 interface InfoStoryModalProps {
   fallbackBackdrop?: string;
@@ -313,7 +313,7 @@ const InfoStoryModal = ({
                 }
           }
           style={{ backgroundColor: colors.background, flex: 1 }}>
-        <AmbientBackdrop />
+        <AmbientBackdrop overridePrimary={colors.primary} overrideSecondary={colors.secondary} />
         <StatusBar style={isDark ? 'light' : 'dark'} />
         <View
           pointerEvents="none"

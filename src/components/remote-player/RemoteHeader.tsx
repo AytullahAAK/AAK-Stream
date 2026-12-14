@@ -6,25 +6,49 @@ import IconButton from '../ui/IconButton';
 import AppText from '../ui/Text';
 import {useRemoteStore} from '../../lib/remote/remoteStore';
 import {useM3Colors, useM3HostTheme} from '../../theme/M3PaletteContext';
+import {rippleColor} from '../ui/rippleColor';
 import {isTV} from '../../lib/tv';
 import {remotePlaybackManager} from '../../lib/remote/remotePlaybackManager';
+import {settingsStorage} from '../../lib/storage';
 import {RemoteSheet, RemoteSheetSectionLabel} from './RemoteSheet';
 import {RemoteVolumeRow} from './RemoteVolumeRow';
 
 interface RemoteHeaderProps {
   onBack: () => void;
+  onStopCasting?: () => void;
+  popupMode?: boolean;
   onOpenDevicePicker: () => void;
+  onOpenSleep?: () => void;
+  sleepBadgeText?: string | null;
+  onSwitchToPhone?: () => void;
 }
 
 export const RemoteHeader: React.FC<RemoteHeaderProps> = ({
   onBack,
+  onStopCasting,
+  popupMode = false,
   onOpenDevicePicker,
+  onOpenSleep,
+  sleepBadgeText,
+  onSwitchToPhone,
 }) => {
   const colors = useM3Colors();
   const connectedDevice = useRemoteStore(state => state.connectedDevice);
+  const volume = useRemoteStore(state => state.volume);
+  const isMuted = useRemoteStore(state => state.isMuted);
+  const volumeBoost = useRemoteStore(state => state.volumeBoost);
+  const lastVolumeRef = React.useRef(volume > 0.05 ? volume : 0.5);
+  React.useEffect(() => {
+    if (volume > 0.05 && !isMuted) {
+      lastVolumeRef.current = volume;
+    }
+  }, [volume, isMuted]);
   const [menuVisible, setMenuVisible] = useState(false);
   const [castHls, setCastHls] = useState(() =>
     remotePlaybackManager.isCastHlsEnabled(),
+  );
+  const [autoPlayNext, setAutoPlayNext] = useState(() =>
+    settingsStorage.isAutoPlayNextEpisodeEnabled(),
   );
 
   const [volumeKeys, setVolumeKeys] = useState(() =>
@@ -53,6 +77,13 @@ export const RemoteHeader: React.FC<RemoteHeaderProps> = ({
     setCastHls(enabled);
   };
 
+  const toggleAutoPlayNext = (enabled: boolean) => {
+    settingsStorage.setAutoPlayNextEpisode(enabled);
+    setAutoPlayNext(enabled);
+  };
+
+  const effectivelyMuted = isMuted || volume <= 0;
+
   return (
     <View
       style={{
@@ -64,17 +95,49 @@ export const RemoteHeader: React.FC<RemoteHeaderProps> = ({
         paddingTop: 4,
       }}>
       <IconButton
-        icon="arrow-left"
-        label="Stop casting and go back"
+        icon={popupMode ? 'chevron-down' : 'arrow-left'}
+        label="Minimize cast player to bubble"
         contentColor={colors.onSurface}
         onPress={onBack}
       />
+      {!popupMode ? (
+        <IconButton
+          icon="picture-in-picture-bottom-right-outline"
+          label="Minimize to floating chat head"
+          contentColor={colors.onSurfaceVariant}
+          onPress={onBack}
+        />
+      ) : null}
       <View style={{flex: 1}} />
+      {sleepBadgeText && onOpenSleep ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Sleep timer active: ${sleepBadgeText}`}
+          onPress={onOpenSleep}
+          style={{
+            alignItems: 'center',
+            backgroundColor: colors.secondaryContainer,
+            borderRadius: 999,
+            flexDirection: 'row',
+            gap: 4,
+            height: 36,
+            paddingHorizontal: 10,
+          }}>
+          <MaterialCommunityIcons
+            name="timer-outline"
+            size={15}
+            color={colors.onSecondaryContainer}
+          />
+          <AppText role="labelSmall" style={{color: colors.onSecondaryContainer}}>
+            {sleepBadgeText}
+          </AppText>
+        </Pressable>
+      ) : null}
       <Pressable
         accessibilityLabel="Playback device"
         accessibilityRole="button"
         onPress={onOpenDevicePicker}
-        android_ripple={{color: colors.onSurfaceVariant}}
+        android_ripple={{color: rippleColor(colors.onSurfaceVariant), borderless: false}}
         style={{
           alignItems: 'center',
           backgroundColor: colors.surfaceContainerHigh,
@@ -84,7 +147,7 @@ export const RemoteHeader: React.FC<RemoteHeaderProps> = ({
           flexDirection: 'row',
           gap: 8,
           height: 40,
-          maxWidth: '70%',
+          maxWidth: '62%',
           overflow: 'hidden',
           paddingLeft: 12,
           paddingRight: 8,
@@ -112,6 +175,17 @@ export const RemoteHeader: React.FC<RemoteHeaderProps> = ({
           color={colors.onSurfaceVariant}
         />
       </Pressable>
+      {!!connectedDevice && (
+        <IconButton
+          icon={effectivelyMuted ? 'volume-off' : 'volume-high'}
+          label={effectivelyMuted ? 'Restore volume' : 'Silence receiver'}
+          contentColor={effectivelyMuted ? colors.primary : colors.onSurface}
+          onPress={() => {
+            const target = effectivelyMuted ? lastVolumeRef.current : 0;
+            remotePlaybackManager.setVolume(target).catch(() => {});
+          }}
+        />
+      )}
       <IconButton
         icon="dots-vertical"
         label="More options"
@@ -120,11 +194,100 @@ export const RemoteHeader: React.FC<RemoteHeaderProps> = ({
       />
       <RemoteSheet
         visible={menuVisible}
-        title="Options"
+        title="Cast options"
         enableContentPanningGesture={false}
         onClose={() => setMenuVisible(false)}>
         <RemoteVolumeRow
           header={<RemoteSheetSectionLabel text="Volume" />}
+        />
+        <View style={{paddingHorizontal: 24, paddingBottom: 8, gap: 8}}>
+          <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'}}>
+            <AppText role="bodySmall" style={{color: colors.onSurfaceVariant}}>
+              Volume boost
+            </AppText>
+            <AppText
+              role="labelMedium"
+              style={{
+                color: volumeBoost > 1.01 ? '#FFB74D' : colors.onSurfaceVariant,
+                fontVariant: ['tabular-nums'],
+              }}>
+              {volumeBoost > 1.01 ? `${Math.round(volumeBoost * 100)}%` : 'Off (100%)'}
+            </AppText>
+          </View>
+          <View style={{flexDirection: 'row', gap: 8}}>
+            {[1.0, 1.25, 1.5, 2.0].map(level => {
+              const selected = Math.abs(volumeBoost - level) < 0.03;
+              const isGain = level > 1.01;
+              return (
+                <Pressable
+                  key={level}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Cast volume boost ${Math.round(level * 100)} percent`}
+                  onPress={() => {
+                    remotePlaybackManager.applyVolumeBoost(level).catch(() => {});
+                  }}
+                  style={{
+                    alignItems: 'center',
+                    backgroundColor: selected
+                      ? isGain
+                        ? 'rgba(255, 183, 77, 0.22)'
+                        : colors.primaryContainer
+                      : colors.surfaceContainerHigh,
+                    borderColor: selected
+                      ? isGain
+                        ? '#FFB74D'
+                        : colors.primary
+                      : 'transparent',
+                    borderRadius: 12,
+                    borderWidth: selected ? 1 : 0,
+                    flex: 1,
+                    paddingVertical: 8,
+                  }}>
+                  <AppText
+                    role="labelSmall"
+                    style={{
+                      color: selected
+                        ? isGain
+                          ? '#FFB74D'
+                          : colors.onPrimaryContainer
+                        : colors.onSurface,
+                      fontVariant: ['tabular-nums'],
+                    }}>
+                    {Math.round(level * 100)}%
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+        {onStopCasting && connectedDevice ? (
+          <MenuRow
+            icon="cast-off"
+            title="Stop casting"
+            detail="Disconnect and end playback on the receiver"
+            onPress={() => {
+              setMenuVisible(false);
+              onStopCasting();
+            }}
+          />
+        ) : null}
+        {onSwitchToPhone ? (
+          <MenuRow
+            icon="cellphone-play"
+            title="Watch on this phone"
+            detail="Continue playback locally from the current timestamp"
+            onPress={() => {
+              setMenuVisible(false);
+              onSwitchToPhone();
+            }}
+          />
+        ) : null}
+        <MenuRow
+          icon="skip-next-circle-outline"
+          title="Auto-play next episode"
+          detail="Automatically advance to the next episode when playback ends"
+          onPress={() => toggleAutoPlayNext(!autoPlayNext)}
+          right={<M3Switch value={autoPlayNext} onChange={toggleAutoPlayNext} />}
         />
         <MenuRow
           icon="playlist-play"
@@ -190,12 +353,14 @@ const MenuRow: React.FC<{
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
-      android_ripple={{color: colors.onSurfaceVariant}}
+      android_ripple={{color: rippleColor(colors.onSurfaceVariant), borderless: false}}
       style={{
         alignItems: 'center',
+        borderRadius: 12,
         flexDirection: 'row',
         gap: 16,
         minHeight: 56,
+        overflow: 'hidden',
         paddingHorizontal: 24,
         paddingVertical: 8,
       }}>

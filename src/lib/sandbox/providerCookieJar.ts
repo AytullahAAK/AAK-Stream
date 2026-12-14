@@ -1,4 +1,7 @@
-import {providerCookieStorage} from '../storage/StorageService';
+import {
+  providerCookieStorage,
+  registerStorageClearHook,
+} from '../storage/StorageService';
 import {providerAuthor} from './providerScope';
 
 /**
@@ -46,10 +49,35 @@ const hostOf = (url: string): string | undefined => {
 const JAR_VERSION = 3;
 const jarVersionKey = (author: string) => `${author}::jarVersion`;
 
-const readJar = (author: string): AuthorJar => {
+const jarCache = new Map<
+  string,
+  {raw: string | undefined; jar: AuthorJar}
+>();
+
+if (typeof registerStorageClearHook === 'function') {
+  registerStorageClearHook(() => {
+    jarCache.clear();
+  });
+}
+
+const cloneJar = (jar: AuthorJar): AuthorJar => {
+  const copy: AuthorJar = {};
+  for (const domain of Object.keys(jar)) {
+    copy[domain] = {...jar[domain]};
+  }
+  return copy;
+};
+
+const readCachedJar = (author: string): AuthorJar => {
   const raw = providerCookieStorage.getString(author);
+  const cached = jarCache.get(author);
+  if (cached && cached.raw === raw) {
+    return cached.jar;
+  }
   if (!raw) {
-    return {};
+    const empty: AuthorJar = {};
+    jarCache.set(author, {raw, jar: empty});
+    return empty;
   }
   try {
     const parsed = JSON.parse(raw);
@@ -66,12 +94,16 @@ const readJar = (author: string): AuthorJar => {
         }
       }
       writeJar(author, jar);
+      return jarCache.get(author)?.jar || jar;
     }
+    jarCache.set(author, {raw, jar});
     return jar;
   } catch {
     return {};
   }
 };
+
+const readJar = (author: string): AuthorJar => cloneJar(readCachedJar(author));
 
 const writeJar = (author: string, jar: AuthorJar): void => {
   const now = Date.now();
@@ -91,8 +123,11 @@ const writeJar = (author: string, jar: AuthorJar): void => {
   }
   if (Object.keys(jar).length === 0) {
     providerCookieStorage.delete(author);
+    jarCache.set(author, {raw: undefined, jar: {}});
   } else {
-    providerCookieStorage.setString(author, JSON.stringify(jar));
+    const serialized = JSON.stringify(jar);
+    providerCookieStorage.setString(author, serialized);
+    jarCache.set(author, {raw: serialized, jar});
   }
   providerCookieStorage.setNumber(jarVersionKey(author), JAR_VERSION);
 };
@@ -201,7 +236,7 @@ export const getJarCookieMap = (
     return map;
   }
   const now = Date.now();
-  const jar = readJar(providerAuthor(author));
+  const jar = readCachedJar(providerAuthor(author));
   for (const domain of Object.keys(jar)) {
     for (const [name, cookie] of Object.entries(jar[domain])) {
       if (

@@ -25,9 +25,15 @@ const AutoNextOverlay = ({
 }: AutoNextOverlayProps) => {
   const [remaining, setRemaining] = useState(seconds);
   const onPlayNowRef = useRef(onPlayNow);
-  onPlayNowRef.current = onPlayNow;
   const onCancelRef = useRef(onCancel);
-  onCancelRef.current = onCancel;
+
+  useEffect(() => {
+    onPlayNowRef.current = onPlayNow;
+  }, [onPlayNow]);
+
+  useEffect(() => {
+    onCancelRef.current = onCancel;
+  }, [onCancel]);
 
   useEffect(() => {
     const interval = setInterval(() => {

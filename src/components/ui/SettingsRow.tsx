@@ -4,6 +4,7 @@ import React, {ReactNode} from 'react';
 import {findNodeHandle, Platform, Pressable, View} from 'react-native';
 import {useM3Colors} from '../../theme/M3PaletteContext';
 import {isTV} from '../../lib/tv';
+import {useResponsiveLayout} from '../../lib/layout/responsive';
 import {TVFocusable} from '../tv';
 import AppText from './Text';
 import {rippleColor} from './rippleColor';
@@ -42,58 +43,70 @@ const SettingsRowContent = ({
   isFocused,
   showChevron,
   colors,
-}: SettingsRowContentProps) => (
-  <SettingsSearchAnchor label={title}>
-    <View
-      className="min-h-16 flex-row items-center px-4 py-3"
-      style={{
-        backgroundColor: isFocused
-          ? colors.surfaceContainerHighest
-          : 'transparent',
-        borderRadius: isFocused ? 12 : 0,
-        borderBottomColor: divider ? colors.outlineVariant : 'transparent',
-        borderBottomWidth: divider ? 1 : 0,
-      }}>
-      {icon ? (
-        <View
-          className="mr-4 h-10 w-10 items-center justify-center rounded-xl"
-          style={{
-            backgroundColor: colors.surfaceContainerHigh,
-            borderColor: colors.outlineVariant,
-            borderWidth: 1,
-          }}>
-          <MaterialCommunityIcons
-            name={icon}
-            size={20}
-            color={colors.primary}
-            pointerEvents="none"
-          />
-        </View>
-      ) : null}
-      <View className="mr-3 flex-1">
-        <AppText role="bodyLarge" className="text-m3-on-surface">
-          {title}
-        </AppText>
-        {description ? (
-          <AppText
-            role="bodySmall"
-            className="mt-1 text-m3-on-surface-variant">
-            {description}
-          </AppText>
+  uiScale = 1,
+}: SettingsRowContentProps & {uiScale?: number}) => {
+  const iconBoxSize = Math.round(28 * uiScale);
+  const iconSize = Math.round(22 * uiScale);
+  const padX = Math.round(16 * uiScale);
+  const padY = Math.round(12 * uiScale);
+  const minRowHeight = Math.round(62 * uiScale);
+  return (
+    <SettingsSearchAnchor label={title}>
+      <View
+        className="flex-row items-center"
+        style={{
+          backgroundColor: isFocused
+            ? colors.surfaceContainerHighest
+            : 'transparent',
+          borderRadius: isFocused ? 12 : 0,
+          borderBottomColor: divider ? colors.outlineVariant : 'transparent',
+          borderBottomWidth: divider ? 1 : 0,
+          minHeight: minRowHeight,
+          paddingHorizontal: padX,
+          paddingVertical: padY,
+        }}>
+        {icon ? (
+          <View
+            style={{
+              alignItems: 'center',
+              height: iconBoxSize,
+              justifyContent: 'center',
+              marginRight: padX,
+              width: iconBoxSize,
+            }}>
+            <MaterialCommunityIcons
+              name={icon}
+              size={iconSize}
+              color={colors.onSurfaceVariant}
+              pointerEvents="none"
+            />
+          </View>
         ) : null}
+        <View className="mr-3 flex-1">
+          <AppText role="bodyLarge" className="text-m3-on-surface">
+            {title}
+          </AppText>
+          {description ? (
+            <AppText
+              role="bodySmall"
+              className="mt-1 text-m3-on-surface-variant">
+              {description}
+            </AppText>
+          ) : null}
+        </View>
+        {trailing ??
+          (showChevron ? (
+            <MaterialCommunityIcons
+              name="chevron-right"
+              size={iconSize}
+              color={colors.onSurfaceVariant}
+              pointerEvents="none"
+            />
+          ) : null)}
       </View>
-      {trailing ??
-        (showChevron ? (
-          <MaterialCommunityIcons
-            name="chevron-right"
-            size={22}
-            color={colors.onSurfaceVariant}
-            pointerEvents="none"
-          />
-        ) : null)}
-    </View>
-  </SettingsSearchAnchor>
-);
+    </SettingsSearchAnchor>
+  );
+};
 
 const TVSettingsRow = React.forwardRef<View, SettingsRowProps>(({
   title,
@@ -184,6 +197,8 @@ const MobileSettingsRow = React.forwardRef<View, SettingsRowProps>(({
   divider = true,
 }: SettingsRowProps, ref) => {
   const colors = useM3Colors();
+  const {uiScale} = useResponsiveLayout(false);
+  const [pressed, setPressed] = React.useState(false);
 
   if (!onPress) {
     return (
@@ -196,6 +211,7 @@ const MobileSettingsRow = React.forwardRef<View, SettingsRowProps>(({
         isFocused={false}
         showChevron={false}
         colors={colors}
+        uiScale={uiScale}
       />
     );
   }
@@ -205,15 +221,12 @@ const MobileSettingsRow = React.forwardRef<View, SettingsRowProps>(({
       ref={ref as any}
       accessibilityRole="button"
       onPress={onPress}
-      // Ripple keeps playing after a quick tap, unlike a pressed-state
-      // opacity change that flips back before it can be seen.
-      android_ripple={{color: rippleColor(colors.onSurface)}}
-      style={({pressed}) => ({
-        backgroundColor:
-          pressed && Platform.OS !== 'android'
-            ? colors.surfaceContainerHighest
-            : 'transparent',
-      })}>
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      style={{
+        backgroundColor: pressed ? rippleColor(colors.onSurface) : 'transparent',
+        opacity: pressed ? 0.88 : 1,
+      }}>
       <SettingsRowContent
         title={title}
         description={description}
@@ -223,6 +236,7 @@ const MobileSettingsRow = React.forwardRef<View, SettingsRowProps>(({
         isFocused={false}
         showChevron={true}
         colors={colors}
+        uiScale={uiScale}
       />
     </Pressable>
   );

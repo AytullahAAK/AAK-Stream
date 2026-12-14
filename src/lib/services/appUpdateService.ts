@@ -13,6 +13,11 @@ import useAppDialogStore, {
 import {notificationService} from './Notification';
 import {verifyUpdateApk} from './apkVerification';
 import {
+  isPersistedMandatoryPolicySatisfied,
+  type PersistedMandatoryPolicy,
+  type VerifiedCachedApkRecord,
+} from './appUpdatePolicy';
+import {
   AAK_GITHUB_RELEASES_API,
   AAK_TRUSTED_RELEASE_DOWNLOAD_PREFIX,
   compareAppVersions,
@@ -25,12 +30,16 @@ import {
 
 // 8-hour startup check cooldown to avoid exhausting GitHub unauthenticated API limits.
 export const STARTUP_UPDATE_COOLDOWN_MS = 8 * 60 * 60 * 1000;
+const LOCKED_REVALIDATION_COOLDOWN_MS = 60 * 1000;
 const REQUEST_TIMEOUT_MS = 12_000;
 
 const ETAG_CACHE_KEY = 'aak_update_github_etag_v1';
 const RELEASES_CACHE_KEY = 'aak_update_cached_releases_v1';
 const LAST_CHECK_MS_KEY = 'aak_update_last_check_ms_v1';
+const LAST_CHECK_BUILD_KEY = 'aak_update_last_check_build_v1';
 const SKIPPED_TAG_KEY = 'aak_update_skipped_tag_v1';
+const MANDATORY_POLICY_KEY = 'aak_update_mandatory_policy_v1';
+const VERIFIED_APK_CACHE_KEY = 'aak_update_verified_apk_v1';
 
 let inFlightCheck: Promise<CheckUpdateOutcome> | null = null;
 let activeDownloadCancel: (() => void) | null = null;
@@ -45,6 +54,7 @@ export interface CheckUpdateOutcome {
   fromCache?: boolean;
   update?: AvailableAppUpdate;
   errorMessage?: string;
+  refreshError?: string;
 }
 
 export function getLastUpdateCheckTimestamp(): number | null {
@@ -57,11 +67,183 @@ export function getSkippedUpdateTag(): string | undefined {
 }
 
 export function skipUpdateVersion(tagName: string): void {
+  const mandatory = useAppUpdateStore.getState().mandatoryPolicy;
+  if (mandatory || useAppUpdateStore.getState().availableUpdate?.isMandatory) {
+    return;
+  }
   mainStorage.setString(SKIPPED_TAG_KEY, tagName);
 }
 
 export function clearSkippedUpdateVersion(): void {
   mainStorage.delete(SKIPPED_TAG_KEY);
+}
+
+export function readPersistedMandatoryPolicy(): PersistedMandatoryPolicy | null {
+  try {
+    const raw = mainStorage.getString(MANDATORY_POLICY_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PersistedMandatoryPolicy;
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      !parsed.update ||
+      typeof parsed.update.tagName !== 'string' ||
+      typeof parsed.update.version !== 'string' ||
+      !isTrustedReleaseAssetUrl(parsed.update.downloadUrl)
+    ) {
+      mainStorage.delete(MANDATORY_POLICY_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    mainStorage.delete(MANDATORY_POLICY_KEY);
+    return null;
+  }
+}
+
+export function persistMandatoryPolicy(
+  policy: PersistedMandatoryPolicy | null,
+): void {
+  if (!policy) {
+    mainStorage.delete(MANDATORY_POLICY_KEY);
+    return;
+  }
+  mainStorage.setString(MANDATORY_POLICY_KEY, JSON.stringify(policy));
+}
+
+function saveVerifiedApkRecord(record: VerifiedCachedApkRecord | null): void {
+  if (!record) {
+    cacheStorage.setString(VERIFIED_APK_CACHE_KEY, '');
+    return;
+  }
+  cacheStorage.setString(VERIFIED_APK_CACHE_KEY, JSON.stringify(record));
+}
+
+function readVerifiedApkRecord(): VerifiedCachedApkRecord | null {
+  try {
+    const raw = cacheStorage.getString(VERIFIED_APK_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as VerifiedCachedApkRecord;
+    if (
+      !parsed ||
+      typeof parsed.filePath !== 'string' ||
+      !parsed.filePath ||
+      typeof parsed.tagName !== 'string' ||
+      typeof parsed.sha256 !== 'string'
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function getInstalledBuildFingerprint(): string {
+  const {versionName, versionCode} = getInstalledAppVersion();
+  return `${versionName}:${versionCode}`;
+}
+
+/**
+ * Synchronously checks any persisted mandatory update policy against the live
+ * native installed build. Clears the lock immediately once satisfied (even
+ * offline), or activates store enforcement before navigation mounts.
+ */
+export function hasUnmetPersistedMandatoryUpdate(): boolean {
+  try {
+    const isPlayStore = Boolean(Constants.expoConfig?.extra?.isPlayStore);
+    if (Platform.OS !== 'android' || isPlayStore) {
+      return false;
+    }
+    const persisted = readPersistedMandatoryPolicy();
+    if (!persisted) return false;
+    return !isPersistedMandatoryPolicySatisfied(
+      persisted,
+      getInstalledAppVersion(),
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function hydrateUpdateEnforcementState(): PersistedMandatoryPolicy | null {
+  const isPlayStore = Boolean(Constants.expoConfig?.extra?.isPlayStore);
+  if (Platform.OS !== 'android' || isPlayStore) {
+    persistMandatoryPolicy(null);
+    useAppUpdateStore.getState().setMandatoryPolicy(null);
+    return null;
+  }
+
+  const persisted = readPersistedMandatoryPolicy();
+  const store = useAppUpdateStore.getState();
+  if (!persisted) {
+    if (store.mandatoryPolicy) {
+      store.setMandatoryPolicy(null);
+    }
+    return null;
+  }
+
+  const installed = getInstalledAppVersion();
+  if (isPersistedMandatoryPolicySatisfied(persisted, installed)) {
+    persistMandatoryPolicy(null);
+    clearSkippedUpdateVersion();
+    saveVerifiedApkRecord(null);
+    store.setUpToDate(getLastUpdateCheckTimestamp() ?? Date.now());
+    return null;
+  }
+
+  store.setMandatoryPolicy(persisted);
+  return persisted;
+}
+
+/**
+ * Re-verifies a cached downloaded APK on disk (e.g., after process restart or
+ * permission return) before offering one-tap installation.
+ */
+export async function restoreVerifiedCachedApkIfValid(
+  expectedUpdate?: AvailableAppUpdate | null,
+): Promise<boolean> {
+  if (Platform.OS !== 'android') return false;
+  const target = expectedUpdate ?? useAppUpdateStore.getState().availableUpdate;
+  if (!target) return false;
+
+  const record = readVerifiedApkRecord();
+  if (!record || record.tagName !== target.tagName) {
+    return false;
+  }
+
+  try {
+    const exists = await RNFS.exists(record.filePath);
+    if (!exists) {
+      saveVerifiedApkRecord(null);
+      return false;
+    }
+    const expectedSha = target.expectedSha256 ?? record.sha256;
+    const meta = await verifyUpdateApk(record.filePath, expectedSha);
+    if (
+      meta.versionName &&
+      compareAppVersions(meta.versionName, target.version) !== 0
+    ) {
+      await safeDeleteFile(record.filePath);
+      saveVerifiedApkRecord(null);
+      return false;
+    }
+    if (
+      target.releaseVersionCode !== undefined &&
+      meta.versionCode !== target.releaseVersionCode
+    ) {
+      await safeDeleteFile(record.filePath);
+      saveVerifiedApkRecord(null);
+      return false;
+    }
+    useAppUpdateStore
+      .getState()
+      .setReadyToInstall(record.filePath, meta, expectedSha);
+    return true;
+  } catch {
+    saveVerifiedApkRecord(null);
+    return false;
+  }
 }
 
 export function getInstalledAppVersion(): {
@@ -71,7 +253,7 @@ export function getInstalledAppVersion(): {
   const versionName =
     Application.nativeApplicationVersion ||
     Constants.expoConfig?.version ||
-    '5.5.0';
+    '5.5.1';
   const rawCode = Application.nativeBuildVersion;
   const parsedCode = rawCode ? Number(rawCode) : 0;
   return {
@@ -200,6 +382,7 @@ export async function handleUpdateChannelChange(
 
   if (Array.isArray(cachedReleases)) {
     const {versionName, versionCode} = getInstalledAppVersion();
+    const checkedAt = getLastUpdateCheckTimestamp() ?? Date.now();
     const reEvaluated = evaluateAvailableUpdate(cachedReleases, {
       installedVersion: versionName,
       installedVersionCode: versionCode,
@@ -209,11 +392,26 @@ export async function handleUpdateChannelChange(
       trustedDownloadPrefix: AAK_TRUSTED_RELEASE_DOWNLOAD_PREFIX,
     });
     if (!reEvaluated) {
-      store.setUpToDate(getLastUpdateCheckTimestamp() ?? Date.now());
+      persistMandatoryPolicy(null);
+      store.setUpToDate(checkedAt);
+    } else if (reEvaluated.isMandatory) {
+      const policy: PersistedMandatoryPolicy = {
+        update: reEvaluated,
+        mandatoryReason: reEvaluated.mandatoryReason ?? 'forced_release',
+        minSupportedVersion: reEvaluated.minSupportedVersion,
+        minSupportedVersionCode: reEvaluated.minSupportedVersionCode,
+        channel,
+        recordedAt: checkedAt,
+      };
+      persistMandatoryPolicy(policy);
+      store.setMandatoryPolicy(policy);
+      store.setAvailable(reEvaluated, checkedAt);
     } else {
-      store.setAvailable(reEvaluated, getLastUpdateCheckTimestamp() ?? Date.now());
+      persistMandatoryPolicy(null);
+      store.setMandatoryPolicy(null);
+      store.setAvailable(reEvaluated, checkedAt);
     }
-  } else {
+  } else if (!readPersistedMandatoryPolicy()) {
     store.setUpToDate(Date.now());
   }
 
@@ -235,12 +433,27 @@ export async function checkForAppUpdate(options?: {
     return {status: 'skipped'};
   }
 
-  if (!force) {
-    if (!settingsStorage.isAutoCheckUpdateEnabled()) {
-      return {status: 'skipped'};
-    }
+  const persistedMandatory = hydrateUpdateEnforcementState();
+  const buildFingerprint = getInstalledBuildFingerprint();
+  const lastCheckBuild = cacheStorage.getString(LAST_CHECK_BUILD_KEY);
+  const buildChangedSinceLastCheck =
+    Boolean(lastCheckBuild) && lastCheckBuild !== buildFingerprint;
+  const autoCheckEnabled = settingsStorage.isAutoCheckUpdateEnabled();
+
+  if (!force && !buildChangedSinceLastCheck) {
     const lastCheck = getLastUpdateCheckTimestamp();
-    if (lastCheck && Date.now() - lastCheck < STARTUP_UPDATE_COOLDOWN_MS) {
+    const cooldownMs = persistedMandatory
+      ? LOCKED_REVALIDATION_COOLDOWN_MS
+      : STARTUP_UPDATE_COOLDOWN_MS;
+    if (lastCheck && Date.now() - lastCheck < cooldownMs) {
+      if (persistedMandatory) {
+        await restoreVerifiedCachedApkIfValid(persistedMandatory.update);
+        return {
+          status: 'available',
+          fromCache: true,
+          update: persistedMandatory.update,
+        };
+      }
       return {status: 'cooldown'};
     }
   }
@@ -256,6 +469,7 @@ export async function checkForAppUpdate(options?: {
       const {releases, fromCache, checkedAt} = await fetchGithubReleasesWithEtag({
         fetchImpl: options?.fetchImpl,
       });
+      cacheStorage.setString(LAST_CHECK_BUILD_KEY, buildFingerprint);
       const channel = options?.channel ?? settingsStorage.getUpdateChannel();
       const {versionName, versionCode} = getInstalledAppVersion();
 
@@ -269,8 +483,42 @@ export async function checkForAppUpdate(options?: {
       });
 
       if (!update) {
+        persistMandatoryPolicy(null);
         store.setUpToDate(checkedAt);
         return {status: 'up_to_date', fromCache};
+      }
+
+      if (update.isMandatory) {
+        clearSkippedUpdateVersion();
+        const policy: PersistedMandatoryPolicy = {
+          update,
+          mandatoryReason: update.mandatoryReason ?? 'forced_release',
+          minSupportedVersion: update.minSupportedVersion,
+          minSupportedVersionCode: update.minSupportedVersionCode,
+          channel,
+          recordedAt: checkedAt,
+        };
+        persistMandatoryPolicy(policy);
+        // Clear any non-mandatory dialog so it cannot obscure the dedicated lock screen.
+        const dialogState = useAppDialogStore.getState() as {
+          dialog?: GlobalAppDialog;
+          dismissDialog?: () => void;
+        };
+        if (dialogState?.dialog) {
+          dialogState.dismissDialog?.();
+        }
+        store.setMandatoryPolicy(policy);
+        store.setAvailable(update, checkedAt);
+        await restoreVerifiedCachedApkIfValid(update);
+        return {status: 'available', fromCache, update};
+      }
+
+      persistMandatoryPolicy(null);
+      store.setMandatoryPolicy(null);
+
+      if (!force && !autoCheckEnabled) {
+        store.setUpToDate(checkedAt);
+        return {status: 'skipped'};
       }
 
       if (force) {
@@ -283,6 +531,17 @@ export async function checkForAppUpdate(options?: {
         error instanceof Error
           ? error.message
           : 'Could not check for updates right now.';
+      const activeMandatory = hydrateUpdateEnforcementState();
+      if (activeMandatory) {
+        store.setRefreshError(msg);
+        await restoreVerifiedCachedApkIfValid(activeMandatory.update);
+        return {
+          status: 'available',
+          fromCache: true,
+          update: activeMandatory.update,
+          refreshError: msg,
+        };
+      }
       store.setError(msg);
       return {status: 'error', errorMessage: msg};
     }
@@ -309,10 +568,14 @@ export function cancelActiveUpdateDownload(): void {
 
 export async function downloadAndInstallUpdate(
   update: AvailableAppUpdate,
-  options?: {useDialog?: boolean},
+  options?: {useDialog?: boolean; forceInAppDownload?: boolean},
 ): Promise<void> {
-  const useDialog = options?.useDialog ?? true;
-  if (!settingsStorage.isAutoDownloadEnabled()) {
+  const isMandatory = Boolean(
+    update.isMandatory || useAppUpdateStore.getState().mandatoryPolicy,
+  );
+  const useDialog = isMandatory ? false : (options?.useDialog ?? true);
+  const forceInApp = Boolean(options?.forceInAppDownload || isMandatory);
+  if (!forceInApp && !settingsStorage.isAutoDownloadEnabled()) {
     await Linking.openURL(update.htmlUrl);
     return;
   }
@@ -325,6 +588,7 @@ export async function downloadAndInstallUpdate(
     return;
   }
 
+  saveVerifiedApkRecord(null);
   const store = useAppUpdateStore.getState();
   let currentDialog: GlobalAppDialog | undefined;
   let cancelled = false;
@@ -535,6 +799,14 @@ export async function downloadAndInstallUpdate(
         `Update APK version code mismatch (expected ${update.releaseVersionCode}, found ${verifiedMeta.versionCode}). File removed.`,
       );
     }
+    saveVerifiedApkRecord({
+      filePath,
+      tagName: update.tagName,
+      version: update.version,
+      releaseVersionCode: verifiedMeta.versionCode,
+      sha256: resolvedSha256 ?? verifiedMeta.sha256,
+      verifiedAt: Date.now(),
+    });
     store.setReadyToInstall(filePath, verifiedMeta, resolvedSha256);
   } catch (error) {
     activeDownloadCancel = null;
@@ -624,7 +896,22 @@ export async function installVerifiedUpdateFromStore(): Promise<
   return 'launched';
 }
 
+export async function recheckUpdateEnforcementOnResume(): Promise<
+  PersistedMandatoryPolicy | null
+> {
+  const locked = hydrateUpdateEnforcementState();
+  if (!locked) {
+    return null;
+  }
+  await restoreVerifiedCachedApkIfValid(locked.update);
+  return locked;
+}
+
 export function promptAvailableUpdateDialog(update: AvailableAppUpdate): void {
+  if (update.isMandatory) {
+    // Dedicated full-screen lock handles mandatory updates; do not show a dismissible dialog.
+    return;
+  }
   const sizeMb =
     update.sizeBytes > 0
       ? `Size: ${(update.sizeBytes / 1048576).toFixed(1)} MB`

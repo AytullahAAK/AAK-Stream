@@ -1,8 +1,8 @@
 import {NativeModules, Platform} from 'react-native';
 import BootSplash from 'react-native-bootsplash';
 
-// Hard safety cap: 1100 ms vector draw animation + 1100 ms buffer.
-export const SPLASH_FALLBACK_HIDE_MS = 2200;
+// Hard safety cap: 1280 ms theater ribbon reveal + exit zoom buffer.
+export const SPLASH_FALLBACK_HIDE_MS = 2400;
 
 interface AnimatedSplashNativeModule {
   hide?: (fade: boolean) => Promise<boolean>;

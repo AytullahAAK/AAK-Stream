@@ -5,6 +5,7 @@ import IconButton from '../ui/IconButton';
 import {useRemoteStore} from '../../lib/remote/remoteStore';
 import {remotePlaybackManager} from '../../lib/remote/remotePlaybackManager';
 import {useM3Colors} from '../../theme/M3PaletteContext';
+import {rippleColor} from '../ui/rippleColor';
 import {isTV} from '../../lib/tv';
 import {settingsStorage} from '../../lib/storage';
 
@@ -26,12 +27,22 @@ const SEEK_FORWARD_ICONS: Record<number, IconName> = {
   60: 'fast-forward-60',
 };
 
-export const RemoteControls: React.FC = () => {
+interface RemoteControlsProps {
+  hasPreviousEpisode?: boolean;
+  hasNextEpisode?: boolean;
+  onPreviousEpisode?: () => void;
+  onNextEpisode?: () => void;
+}
+
+export const RemoteControls: React.FC<RemoteControlsProps> = ({
+  hasPreviousEpisode = false,
+  hasNextEpisode = false,
+  onPreviousEpisode,
+  onNextEpisode,
+}) => {
   const colors = useM3Colors();
   const status = useRemoteStore(state => state.status);
   const seeking = useRemoteStore(state => !!state.pendingSeek);
-  const currentTime = useRemoteStore(state => state.currentTime);
-  const duration = useRemoteStore(state => state.duration);
   const connectedDevice = useRemoteStore(state => state.connectedDevice);
   const [seekSeconds] = useState(() => settingsStorage.getSeekInterval());
 
@@ -57,6 +68,7 @@ export const RemoteControls: React.FC = () => {
   };
 
   const handleSeekOffset = (seconds: number) => {
+    const {currentTime, duration} = useRemoteStore.getState();
     const target = Math.max(
       0,
       duration > 0 ? Math.min(currentTime + seconds, duration) : currentTime + seconds,
@@ -64,14 +76,28 @@ export const RemoteControls: React.FC = () => {
     remotePlaybackManager.seek(target).catch(() => {});
   };
 
+  const showEpisodeTransport = Boolean(onPreviousEpisode || onNextEpisode);
+
   return (
     <View
       style={{
         alignItems: 'center',
         flexDirection: 'row',
-        gap: 32,
+        gap: showEpisodeTransport ? 14 : 30,
         justifyContent: 'center',
       }}>
+      {showEpisodeTransport ? (
+        <IconButton
+          icon="skip-previous"
+          label="Previous episode"
+          size={26}
+          buttonSize={46}
+          contentColor={colors.onSurface}
+          disabled={!hasPreviousEpisode}
+          onPress={() => onPreviousEpisode?.()}
+        />
+      ) : null}
+
       <IconButton
         icon={SEEK_BACK_ICONS[seekSeconds] ?? 'rewind'}
         label={`Back ${seekSeconds} seconds`}
@@ -87,7 +113,11 @@ export const RemoteControls: React.FC = () => {
         accessibilityRole="button"
         onPress={handleCentrePress}
         disabled={!centreEnabled}
-        android_ripple={{color: colors.onPrimary, borderless: true, radius: 36}}
+        android_ripple={{
+          color: rippleColor(colors.onPrimary),
+          borderless: true,
+          radius: 36,
+        }}
         style={{
           alignItems: 'center',
           backgroundColor: colors.primary,
@@ -117,6 +147,18 @@ export const RemoteControls: React.FC = () => {
         disabled={!canControl}
         onPress={() => handleSeekOffset(seekSeconds)}
       />
+
+      {showEpisodeTransport ? (
+        <IconButton
+          icon="skip-next"
+          label="Next episode"
+          size={26}
+          buttonSize={46}
+          contentColor={colors.onSurface}
+          disabled={!hasNextEpisode}
+          onPress={() => onNextEpisode?.()}
+        />
+      ) : null}
     </View>
   );
 };

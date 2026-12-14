@@ -1,13 +1,13 @@
 import {NavigationContext} from '@react-navigation/native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import React from 'react';
-import {Image, Pressable, StyleSheet, TouchableOpacity, View} from 'react-native';
-import Animated from 'react-native-reanimated';
-import {BlurView} from 'expo-blur';
+import {Image, Platform, Pressable, StyleSheet, TouchableOpacity, View} from 'react-native';
 import type {CardPresentationVariant} from '../lib/home/sectionPresentation';
 import {useM3Colors} from '../theme/M3PaletteContext';
 import {getThemeFromColors} from '../theme/tokens';
+import {getViewportUiScale} from '../lib/layout/responsive';
 import AppText from './ui/Text';
+import {rippleColor} from './ui/rippleColor';
 import {isTV} from '../lib/tv/constants';
 import {useTVFocusBorderColor} from '../lib/tv/useTVFocusBorderColor';
 import {useTVRemote} from '../lib/tv/useTVRemote';
@@ -42,13 +42,17 @@ export const parseAspectRatio = (
 };
 
 export const getResponsiveCardWidth = (
-  _windowWidth?: number,
+  windowWidth?: number,
   aspectRatio?: number | string,
 ): number => {
   const ratio = parseAspectRatio(aspectRatio, 2 / 3);
-  if (ratio > 1.2) return 220;
-  if (ratio > 0.85) return 150;
-  return 124;
+  const scale =
+    typeof windowWidth === 'number' && windowWidth > 0
+      ? getViewportUiScale(windowWidth, windowWidth * 2)
+      : 1;
+  if (ratio > 1.2) return Math.round(220 * scale);
+  if (ratio > 0.85) return Math.round(150 * scale);
+  return Math.round(124 * scale);
 };
 
 interface MediaPosterCardProps {
@@ -84,17 +88,21 @@ interface MediaPosterCardProps {
 // Native opacity feedback avoids rerendering poster contents on every phone press.
 const MobilePosterTouchable = React.forwardRef<
   View,
-  React.ComponentProps<typeof Pressable>
->(({style, children, delayLongPress, ...props}, ref) => (
-  <TouchableOpacity
-    {...(props as React.ComponentProps<typeof TouchableOpacity>)}
-    delayLongPress={delayLongPress ?? undefined}
-    ref={ref as any}
-    activeOpacity={0.65}
-    style={typeof style === 'function' ? style({pressed: false, focused: false}) : style}>
-    {typeof children === 'function' ? children({pressed: false, focused: false}) : children}
-  </TouchableOpacity>
-));
+  React.ComponentProps<typeof Pressable> & {rippleSurfaceColor?: string}
+>(({style, children, delayLongPress, rippleSurfaceColor: _rippleSurfaceColor, ...props}, ref) => {
+  const baseStyle =
+    typeof style === 'function' ? style({pressed: false, focused: false}) : style;
+  return (
+    <TouchableOpacity
+      {...(props as React.ComponentProps<typeof TouchableOpacity>)}
+      delayLongPress={delayLongPress ?? undefined}
+      ref={ref as any}
+      activeOpacity={0.82}
+      style={baseStyle}>
+      {typeof children === 'function' ? children({pressed: false, focused: false}) : children}
+    </TouchableOpacity>
+  );
+});
 const PosterTouchable = isTV ? Pressable : MobilePosterTouchable;
 
 const MediaPosterCardBase = React.forwardRef<View, MediaPosterCardProps>(
@@ -208,7 +216,7 @@ const MediaPosterCardBase = React.forwardRef<View, MediaPosterCardProps>(
     );
 
     return (
-      <Animated.View
+      <View
         onTouchEnd={onTouchRelease}
         onTouchCancel={onTouchRelease}
         style={{
@@ -220,6 +228,9 @@ const MediaPosterCardBase = React.forwardRef<View, MediaPosterCardProps>(
         <PosterTouchable
           ref={pressableRef as any}
           onLayout={onLayout}
+          accessibilityRole="button"
+          accessibilityLabel={title}
+          {...(!isTV ? {rippleSurfaceColor: colors?.onSurface} : null)}
           focusable={isCurrentlyFocusable}
           isTVSelectable={isCurrentlyFocusable}
           hasTVPreferredFocus={preferredFocus}
@@ -243,30 +254,16 @@ const MediaPosterCardBase = React.forwardRef<View, MediaPosterCardProps>(
             isCurrentlyFocusable && onLongPress ? handleLongPress : undefined
           }
           delayLongPress={350}
-          style={({pressed, focused}: any) => {
-            const activeFocused = isTV ? isFocused : focused || isFocused;
-            return {
-              opacity: pressed ? 0.86 : 1,
-              transform: [
-                {
-                  scale: pressed
-                    ? 0.96
-                    : activeFocused
-                      ? isTV
-                        ? 1.05
-                        : 1.04
-                      : 1,
-                },
-              ],
-              borderRadius: activeBorderRadius + 4,
-              backgroundColor: selected
-                ? colors.primaryContainer
-                : 'transparent',
-              padding: selected ? 4 : 0,
-              paddingBottom: selected ? 8 : 0,
-              overflow: selected && !isTV ? 'hidden' : 'visible',
-              zIndex: activeFocused ? 999 : 1,
-            };
+          style={{
+            borderRadius: activeBorderRadius + 4,
+            backgroundColor: selected
+              ? colors.primaryContainer
+              : 'transparent',
+            padding: selected ? 4 : 0,
+            paddingBottom: selected ? 8 : 0,
+            overflow: selected && !isTV ? 'hidden' : 'visible',
+            transform: isTV ? [{scale: isFocused ? 1.05 : 1}] : undefined,
+            zIndex: isFocused ? 999 : 1,
           }}>
           {({focused}: any) => {
             const activeFocused = isTV ? isFocused : focused || isFocused;
@@ -290,23 +287,8 @@ const MediaPosterCardBase = React.forwardRef<View, MediaPosterCardProps>(
                     borderColor: selected
                       ? colors.primary
                       : isSculpted
-                        ? isDark
-                          ? 'rgba(244, 242, 237, 0.2)'
-                          : colors.outline
-                        : isFramed
-                          ? isDark
-                            ? glass.border
-                            : colors.outlineVariant
-                          : glass.border,
-                    ...(isDark
-                      ? {}
-                      : {
-                          shadowColor: '#181A1F',
-                          shadowOffset: {width: 0, height: isRanked || isFramed ? 5 : 3},
-                          shadowOpacity: isRanked || isFramed ? 0.11 : 0.08,
-                          shadowRadius: isRanked || isFramed ? 12 : 8,
-                          elevation: isRanked || isFramed ? 4 : 3,
-                        }),
+                        ? colors.outline
+                        : colors.outlineVariant,
                   }}>
                   <View style={{position: 'relative', width: '100%'}}>
                     {badge != null ? (
@@ -327,8 +309,8 @@ const MediaPosterCardBase = React.forwardRef<View, MediaPosterCardProps>(
                           role="labelSmallEmphasized"
                           style={{
                             color: colors.onPrimaryContainer,
-                            fontWeight: '800',
                             fontSize: 11,
+                            paddingHorizontal: 1,
                           }}>
                           {badge}
                         </AppText>
@@ -351,9 +333,9 @@ const MediaPosterCardBase = React.forwardRef<View, MediaPosterCardProps>(
                           role="labelSmallEmphasized"
                           style={{
                             color: '#F5F3EE',
-                            fontWeight: '800',
                             fontSize: 11,
                             letterSpacing: 0.5,
+                            paddingHorizontal: 1,
                           }}>
                           {String(rank).padStart(2, '0')}
                         </AppText>
@@ -369,15 +351,8 @@ const MediaPosterCardBase = React.forwardRef<View, MediaPosterCardProps>(
                           borderRadius: Math.min(8, activeBorderRadius),
                           overflow: 'hidden',
                           zIndex: 5,
-                          shadowColor: '#000',
-                          shadowOffset: {width: 0, height: 2},
-                          shadowOpacity: 0.35,
-                          shadowRadius: 4,
-                          elevation: 4,
                         }}>
-                        <BlurView
-                          intensity={45}
-                          tint="systemMaterialDark"
+                        <View
                           style={{
                             backgroundColor: glass.artworkPillFill,
                             borderColor: glass.artworkBorder,
@@ -390,16 +365,13 @@ const MediaPosterCardBase = React.forwardRef<View, MediaPosterCardProps>(
                             role="labelSmallEmphasized"
                             style={{
                               color: '#F5F3EE',
-                              fontWeight: '800',
+                              fontWeight: '700',
                               fontSize: 10,
-                              letterSpacing: 0.6,
-                              textShadowColor: 'rgba(0, 0, 0, 0.85)',
-                              textShadowOffset: {width: 0, height: 1},
-                              textShadowRadius: 3,
+                              letterSpacing: 0.5,
                             }}>
                             {activeTag.trim().toUpperCase()}
                           </AppText>
-                        </BlurView>
+                        </View>
                       </View>
                     ) : null}
 
@@ -441,6 +413,7 @@ const MediaPosterCardBase = React.forwardRef<View, MediaPosterCardProps>(
                         // images at full resolution, which wastes memory and
                         // causes jank while scrolling on low-end phones and TVs.
                         resizeMethod="resize"
+                        fadeDuration={0}
                         style={{
                           aspectRatio: activeAspectRatio,
                           width: '100%',
@@ -467,58 +440,16 @@ const MediaPosterCardBase = React.forwardRef<View, MediaPosterCardProps>(
                       <View
                         pointerEvents="none"
                         style={{
+                          backgroundColor: isLandscape
+                            ? 'rgba(10, 12, 16, 0.68)'
+                            : 'rgba(10, 12, 16, 0.22)',
                           bottom: 0,
-                          height: isLandscape ? '72%' : '32%',
+                          height: isLandscape ? '52%' : '30%',
                           left: 0,
                           position: 'absolute',
                           right: 0,
-                        }}>
-                        {isLandscape ? (
-                          <>
-                            <View
-                              style={{
-                                backgroundColor: 'rgba(10, 12, 16, 0.22)',
-                                bottom: 0,
-                                height: '100%',
-                                left: 0,
-                                position: 'absolute',
-                                right: 0,
-                              }}
-                            />
-                            <View
-                              style={{
-                                backgroundColor: 'rgba(10, 12, 16, 0.42)',
-                                bottom: 0,
-                                height: '68%',
-                                left: 0,
-                                position: 'absolute',
-                                right: 0,
-                              }}
-                            />
-                            <View
-                              style={{
-                                backgroundColor: 'rgba(10, 12, 16, 0.72)',
-                                bottom: 0,
-                                height: '40%',
-                                left: 0,
-                                position: 'absolute',
-                                right: 0,
-                              }}
-                            />
-                          </>
-                        ) : (
-                          <View
-                            style={{
-                              backgroundColor: 'rgba(10, 12, 16, 0.20)',
-                              bottom: 0,
-                              height: '100%',
-                              left: 0,
-                              position: 'absolute',
-                              right: 0,
-                            }}
-                          />
-                        )}
-                      </View>
+                        }}
+                      />
                     ) : null}
 
                     {isLandscape ? (
@@ -534,12 +465,7 @@ const MediaPosterCardBase = React.forwardRef<View, MediaPosterCardProps>(
                           role="titleSmallEmphasized"
                           ellipsizeMode="tail"
                           numberOfLines={resolvedTitleLines}
-                          style={{
-                            color: '#F7F5F0',
-                            textShadowColor: 'rgba(0, 0, 0, 0.72)',
-                            textShadowOffset: {width: 0, height: 1},
-                            textShadowRadius: 4,
-                          }}>
+                          style={{color: '#F7F5F0'}}>
                           {title}
                         </AppText>
                         {subtitle ? (
@@ -614,7 +540,7 @@ const MediaPosterCardBase = React.forwardRef<View, MediaPosterCardProps>(
             );
           }}
         </PosterTouchable>
-      </Animated.View>
+      </View>
     );
   },
 );

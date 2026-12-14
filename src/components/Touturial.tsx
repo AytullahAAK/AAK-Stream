@@ -1,4 +1,4 @@
-import {View, Text, StatusBar, TouchableOpacity, UIManager, findNodeHandle} from 'react-native';
+import {View, TouchableOpacity, UIManager, findNodeHandle} from 'react-native';
 import React from 'react';
 import {useState} from 'react';
 import useContentStore from '../lib/zustand/contentStore';
@@ -24,9 +24,8 @@ const Tutorial = () => {
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const colors = useM3Colors();
   const {isDark, glass} = getThemeFromColors(colors);
-  const {provider: currentProvider, installedProviders} = useContentStore(
-    state => state,
-  );
+  const currentProvider = useContentStore(state => state.provider);
+  const installedProviders = useContentStore(state => state.installedProviders);
   const hasNoProvider =
     !currentProvider ||
     !currentProvider.value ||
@@ -65,18 +64,7 @@ const Tutorial = () => {
     }
   }, [installedProviders, currentProvider]);
 
-  // Handle status bar color
-  useFocusEffect(
-    React.useCallback(() => {
-      StatusBar.setBackgroundColor(colors.background);
-      StatusBar.setBarStyle(isDark ? 'light-content' : 'dark-content');
-
-      return () => {
-        StatusBar.setBackgroundColor(colors.background);
-        StatusBar.setBarStyle(isDark ? 'light-content' : 'dark-content');
-      };
-    }, [colors.background, isDark]),
-  );
+  // Edge-to-edge status bar styling is managed declaratively by active screens.
 
   const handleGoToExtensions = () => {
     // Add haptic feedback
@@ -219,7 +207,8 @@ const Tutorial = () => {
               size={20}
               color={colors.onPrimary}
             />
-            <Text
+            <AppText
+              role="labelLargeEmphasized"
               style={{
                 color: colors.onPrimary,
                 fontSize: 15,
@@ -228,7 +217,7 @@ const Tutorial = () => {
                 letterSpacing: 0.2,
               }}>
               Install Cloud Providers
-            </Text>
+            </AppText>
           </View>
         </TVFocusable>
         <TVFocusable
@@ -255,7 +244,8 @@ const Tutorial = () => {
               size={20}
               color={colors.onSurface}
             />
-            <Text
+            <AppText
+              role="labelLargeEmphasized"
               style={{
                 color: colors.onSurface,
                 fontSize: 15,
@@ -263,7 +253,7 @@ const Tutorial = () => {
                 marginLeft: 8,
               }}>
               Play local file
-            </Text>
+            </AppText>
           </View>
         </TVFocusable>
       </Animated.View>

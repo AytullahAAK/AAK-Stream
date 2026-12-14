@@ -4,6 +4,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import {TVFocusable, TVFocusGuide} from './tv';
 import {PlayerControl, PlayerControlIcon} from './PlayerControlBar';
 import {PlayerControlStyle} from '../lib/player/controlStyle';
+import {AAK_DARK_GLASS} from '../theme/tokens';
 
 export default function PlayerMoreMenu({
   controls,
@@ -42,8 +43,8 @@ export default function PlayerMoreMenu({
             maxWidth: 440,
             maxHeight: '90%',
             padding: 16,
-            backgroundColor: 'rgba(15, 19, 28, 0.94)',
-            borderColor: 'rgba(255, 255, 255, 0.16)',
+            backgroundColor: AAK_DARK_GLASS.playerSurface,
+            borderColor: AAK_DARK_GLASS.playerBorder,
             borderWidth: 1,
             borderRadius: 24,
           }}>

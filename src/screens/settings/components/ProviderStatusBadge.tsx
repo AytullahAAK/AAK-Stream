@@ -1,7 +1,9 @@
 import {MaterialCommunityIcons} from '@expo/vector-icons';
 import React from 'react';
-import {ActivityIndicator, Text, View} from 'react-native';
+import {ActivityIndicator, View} from 'react-native';
+import AppText from '../../../components/ui/Text';
 import {useM3Colors} from '../../../theme/M3PaletteContext';
+import {getThemeFromColors} from '../../../theme/tokens';
 import {TVFocusable} from '../../../components/tv';
 
 export type ProviderTestStatus = 'untested' | 'testing' | 'working' | 'failed';
@@ -28,15 +30,14 @@ export const ProviderStatusBadge = ({
           borderRadius: 16,
         }}>
         <ActivityIndicator size={14} color={colors.onSecondaryContainer} />
-        <Text
+        <AppText
+          role="label"
           style={{
             marginLeft: 8,
-            fontSize: 12,
-            fontWeight: 'bold',
             color: colors.onSecondaryContainer,
           }}>
           Testing
-        </Text>
+        </AppText>
       </View>
     );
   }
@@ -72,15 +73,14 @@ export const ProviderStatusBadge = ({
         size={status === 'untested' ? 9 : 16}
         color={contentColor}
       />
-      <Text
+      <AppText
+        role="label"
         style={{
           marginLeft: 8,
-          fontSize: 12,
-          fontWeight: 'bold',
           color: contentColor,
         }}>
         {label}
-      </Text>
+      </AppText>
     </View>
   );
 };
@@ -93,6 +93,7 @@ export const MetadataChip = ({
   label: string;
 }) => {
   const colors = useM3Colors();
+  const {glass} = getThemeFromColors(colors);
   return (
     <View
       style={{
@@ -103,8 +104,8 @@ export const MetadataChip = ({
         alignItems: 'center',
         paddingHorizontal: 10,
         paddingVertical: 6,
-        backgroundColor: colors.surfaceContainerHighest,
-        borderColor: 'rgba(255, 255, 255, 0.06)',
+        backgroundColor: glass.pillFill,
+        borderColor: glass.border,
         borderRadius: 10,
         borderWidth: 1,
       }}>
@@ -113,16 +114,16 @@ export const MetadataChip = ({
         size={15}
         color={colors.onSurfaceVariant}
       />
-      <Text
+      <AppText
+        role="metadata"
         style={{
           marginLeft: 6,
-          fontSize: 12,
           textTransform: 'capitalize',
           color: colors.onSurfaceVariant,
         }}
         numberOfLines={1}>
         {label}
-      </Text>
+      </AppText>
     </View>
   );
 };
@@ -163,17 +164,17 @@ export const DeprecatedProviderChip = ({
         size={18}
         color={colors.onErrorContainer}
       />
-      <Text
+      <AppText
+        role="secondaryBody"
         style={{
           flex: 1,
           marginLeft: 8,
-          fontSize: 13,
           fontWeight: '600',
           color: colors.onErrorContainer,
         }}
         numberOfLines={1}>
         Deprecated · removed by its author
-      </Text>
+      </AppText>
       <MaterialCommunityIcons
         name="chevron-right"
         size={18}

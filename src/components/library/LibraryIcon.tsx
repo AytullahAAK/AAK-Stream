@@ -1,9 +1,10 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import React from 'react';
-import {Text, View} from 'react-native';
+import {View} from 'react-native';
 import {isLibraryIconKey, LIBRARY_ICONS} from '../../lib/library/libraryIcons';
 import {useM3Colors} from '../../theme/M3PaletteContext';
 import {readableOnColor} from '../../theme/seeds';
+import AppText from '../ui/Text';
 
 interface LibraryIconProps {
   icon: string;
@@ -39,9 +40,9 @@ const LibraryIcon = ({
       color={foreground}
     />
   ) : (
-    <Text style={{fontSize: size * 0.9, lineHeight: size * 1.15}}>
+    <AppText style={{fontSize: size * 0.9, lineHeight: size * 1.15}}>
       {icon}
-    </Text>
+    </AppText>
   );
 
   if (!tile) {

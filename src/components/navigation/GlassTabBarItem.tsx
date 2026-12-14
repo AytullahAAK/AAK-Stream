@@ -1,9 +1,6 @@
 import React, {useCallback} from 'react';
 import {StyleSheet, View} from 'react-native';
-import Animated, {
-  type SharedValue,
-  useAnimatedStyle,
-} from 'react-native-reanimated';
+import type {SharedValue} from 'react-native-reanimated';
 import AppText from '../ui/Text';
 import {useM3Colors} from '../../theme/M3PaletteContext';
 import {AnimatedTabIcon, type AnimatedTabIconName} from './AnimatedTabIcon';
@@ -32,17 +29,11 @@ export const GlassTabBarItem = React.memo(function GlassTabBarItem({
   isFocused,
   showLabels,
   compactText,
-  position,
+  position: _position,
   onSelect,
 }: GlassTabBarItemProps) {
   const colors = useM3Colors();
-  const itemColor = isFocused ? colors.onSurface : colors.onSurfaceVariant;
-  const contentOpacityStyle = useAnimatedStyle(() => {
-    const focus = Math.max(0, 1 - Math.abs(position.get() - index));
-    return {
-      opacity: 0.56 + 0.44 * focus,
-    };
-  });
+  const itemColor = isFocused ? colors.primary : colors.onSurfaceVariant;
 
   const handleAccessibilityActivate = useCallback(() => {
     onSelect(index);
@@ -57,7 +48,7 @@ export const GlassTabBarItem = React.memo(function GlassTabBarItem({
       accessibilityActions={[{name: 'activate'}]}
       onAccessibilityAction={handleAccessibilityActivate}
       style={[styles.tabItem, showLabels && styles.tabItemWithLabel]}>
-      <Animated.View style={[styles.itemContent, contentOpacityStyle]}>
+      <View style={[styles.itemContent, {opacity: isFocused ? 1 : 0.78}]}>
         <AnimatedTabIcon
           name={item.icon}
           active={isFocused}
@@ -85,7 +76,7 @@ export const GlassTabBarItem = React.memo(function GlassTabBarItem({
             {item.label}
           </AppText>
         ) : null}
-      </Animated.View>
+      </View>
     </View>
   );
 });

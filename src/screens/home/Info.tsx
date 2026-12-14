@@ -5,16 +5,15 @@ import {
   NativeStackScreenProps,
 } from '@react-navigation/native-stack';
 import {StatusBar} from 'expo-status-bar';
-import React, {useCallback, useMemo, useRef, useState} from 'react';
-import AmbientBackdrop from '../../components/AmbientBackdrop';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   BackHandler,
   FlatList,
   Image,
+  Pressable,
   RefreshControl,
   StyleSheet,
   ToastAndroid,
-  TouchableOpacity,
   UIManager,
   View,
   findNodeHandle,
@@ -50,6 +49,8 @@ import useWatchListStore from '../../lib/zustand/watchListStore';
 import {M3PaletteContext, useM3Colors} from '../../theme/M3PaletteContext';
 import type {MaterialColors} from '../../theme/colors';
 import {buildDetailPalette} from '../../theme/detailPalette';
+import {useSmoothedPalette} from '../../theme/colorTransition';
+import {useAdaptivePerformanceStore} from '../../lib/performance/adaptivePerformance';
 import {getThemeFromColors} from '../../theme/tokens';
 import ContentOverview from './components/ContentOverview';
 import RecommendedTab from './components/RecommendedTab';
@@ -58,11 +59,18 @@ import LibraryCollectionDialog from '../../components/library/LibraryCollectionD
 import ProviderMetadataDialog from '../../components/metadata/ProviderMetadataDialog';
 import LocalMetadataDialog from '../../components/metadata/LocalMetadataDialog';
 import InfoSkeleton from './components/InfoSkeleton';
+import AmbientBackdrop from '../../components/AmbientBackdrop';
+import BackToTopButton from '../../components/BackToTopButton';
 import StatusBarScrim from '../../components/ui/StatusBarScrim';
+import {
+  LiquidGlassBackdrop,
+  getLiquidGlassBorderColor,
+} from '../../components/ui/LiquidGlassBackdrop';
 import {TVFocusable, TVFocusGuide} from '../../components/tv';
 import {isTV} from '../../lib/tv';
 import useTVNavigationStore from '../../lib/zustand/tvNavigationStore';
 import {useFloatingTabBarInset} from '../../components/navigation/FloatingTabBarInsetContext';
+import {scheduleWhenIdle} from '../../lib/performance/idleWork';
 
 type Props = NativeStackScreenProps<HomeStackParamList, 'Info'>;
 
@@ -107,7 +115,25 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
   const [storyVisible, setStoryVisible] = useState(false);
   const [activeTab, setActiveTab] = useState<'sources' | 'recommended'>('sources');
   const [resolvingRecId, setResolvingRecId] = useState<string | null>(null);
+  const [contentSectionReady, setContentSectionReady] = useState(isTV);
   const screenFocused = useIsFocused();
+
+  useEffect(() => {
+    if (isTV) {
+      setContentSectionReady(true);
+      return;
+    }
+    const cancelIdle = scheduleWhenIdle(
+      () => setContentSectionReady(true),
+      0,
+      true,
+    );
+    const fallbackTimer = setTimeout(() => setContentSectionReady(true), 220);
+    return () => {
+      cancelIdle();
+      clearTimeout(fallbackTimer);
+    };
+  }, [route.params.link]);
   const backButtonRef = useRef<View>(null);
   const registerBackFocus = useCallback(() => {
     if (!isTV || !screenFocused) return;
@@ -144,16 +170,21 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [isAtTop, setIsAtTop] = useState(true);
   const [statusBarScrimVisible, setStatusBarScrimVisible] = useState(false);
+  const [showBackToTop, setShowBackToTop] = useState(false);
+  const isAtTopRef = useRef(true);
+  const statusBarScrimRef = useRef(false);
+  const showBackToTopRef = useRef(false);
+  const infoListRef = useRef<FlatList<any>>(null);
   const dynamicInfoAccentEnabled = settingsStorage.isDynamicInfoAccentEnabled();
   const usingProviderMetadata = metadataSource === 'provider';
-  const {accent: imageAccent, ready: initialAccentReady} = useInfoAccent({
+  const {accent: imageAccent} = useInfoAccent({
     poster: route.params.poster,
     background: isMetaLoading
       ? undefined
       : (!usingProviderMetadata
           ? meta?.background || meta?.poster
           : undefined) || info?.image,
-    pageKey: JSON.stringify([providerValue, route.params.link]),
+    pageKey: `${providerValue}:${route.params.link}`,
     enabled: dynamicInfoAccentEnabled,
   });
   const contentProviderName = useMemo(
@@ -180,6 +211,7 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
   const backgroundImage =
     (!usingProviderMetadata ? meta?.background || meta?.poster : undefined) ||
     info?.image ||
+    route.params.poster ||
     'https://placehold.jp/24/0D0F14/F5F3EE/900x1200.png?text=AAK';
   const storyImdbId =
     info?.imdbId || (!usingProviderMetadata ? (meta as any)?.imdb_id : undefined);
@@ -225,11 +257,25 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
   );
 
   const {colorScheme, isDark} = getThemeFromColors(colors);
-  const detailColors = useMemo<MaterialColors>(
+  const rawDetailColors = useMemo<MaterialColors>(
     () => (imageAccent ? buildDetailPalette(colors, imageAccent, colorScheme) : colors),
     [colorScheme, colors, imageAccent],
   );
-  const {glass: detailGlass} = getThemeFromColors(detailColors);
+  const paletteStepMs = useAdaptivePerformanceStore(
+    state => state.policy.paletteStepMs,
+  );
+  const detailColors = useSmoothedPalette(rawDetailColors, 1400, {
+    stepMs: Math.max(88, paletteStepMs),
+    paused: !screenFocused,
+  });
+  const seasonListPoster = useMemo(
+    () => ({
+      logo: displayLogo,
+      poster: posterImage,
+      background: backgroundImage,
+    }),
+    [displayLogo, posterImage, backgroundImage],
+  );
 
   const linkList = info?.linkList;
   const filteredLinkList = useMemo(() => {
@@ -254,20 +300,39 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
       refetch(),
       new Promise(resolve => setTimeout(resolve, 10000)),
     ]);
-    return refresh.catch(cause => {
-      ToastAndroid.show(cause instanceof Error ? cause.message : 'Unable to refresh this title', ToastAndroid.LONG);
-    }).finally(() => {
-      refreshInFlight.current = false;
-      setTimeout(() => {
-        setRefreshing(false);
-      }, 50);
-    });
+    return refresh
+      .catch(cause => {
+        ToastAndroid.show(cause instanceof Error ? cause.message : 'Unable to refresh this title', ToastAndroid.LONG);
+      })
+      .then(() => {
+        refreshInFlight.current = false;
+        setTimeout(() => {
+          setRefreshing(false);
+        }, 50);
+      });
   }, [refetch, localTitle]);
 
   const handleScroll = useCallback((event: any) => {
     const offsetY = event.nativeEvent?.contentOffset?.y ?? 0;
-    setStatusBarScrimVisible(offsetY > 12);
-    setIsAtTop(offsetY <= 0);
+    const nextScrim = offsetY > 12;
+    if (nextScrim !== statusBarScrimRef.current) {
+      statusBarScrimRef.current = nextScrim;
+      setStatusBarScrimVisible(nextScrim);
+    }
+    const nextAtTop = offsetY <= 0;
+    if (nextAtTop !== isAtTopRef.current) {
+      isAtTopRef.current = nextAtTop;
+      setIsAtTop(nextAtTop);
+    }
+    const nextBackToTop = offsetY > 340;
+    if (nextBackToTop !== showBackToTopRef.current) {
+      showBackToTopRef.current = nextBackToTop;
+      setShowBackToTop(nextBackToTop);
+    }
+  }, []);
+
+  const handleBackToTop = useCallback(() => {
+    infoListRef.current?.scrollToOffset({offset: 0, animated: true});
   }, []);
 
   const toggleLibrary = useCallback(() => {
@@ -340,6 +405,8 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
       setResolvingRecId(item.id);
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 2400);
+      let exactMatchLink: string | undefined;
+      let exactMatchImage: string | undefined;
       try {
         const posts = await providerManager.getSearchPosts({
           searchQuery: item.title,
@@ -352,18 +419,22 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
           post => normalizeTitleKey(post?.title) === targetKey && post?.link,
         );
         if (exactMatch?.link) {
-          navigation.push('Info', {
-            link: exactMatch.link,
-            provider: providerValue,
-            poster: exactMatch.image || item.poster,
-          });
-          return;
+          exactMatchLink = exactMatch.link;
+          exactMatchImage = exactMatch.image;
         }
       } catch {
         // Fall through to multi-provider search when current provider doesn't respond in time.
-      } finally {
-        clearTimeout(timeoutId);
-        setResolvingRecId(null);
+      }
+      clearTimeout(timeoutId);
+      setResolvingRecId(null);
+
+      if (exactMatchLink) {
+        navigation.push('Info', {
+          link: exactMatchLink,
+          provider: providerValue,
+          poster: exactMatchImage || item.poster,
+        });
+        return;
       }
 
       searchNavigation.navigate('SearchStack', {
@@ -448,36 +519,45 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
     );
   }
 
-  const isContentLoading =
-    !info || (dynamicInfoAccentEnabled && !initialAccentReady);
-  if (isContentLoading) {
-    return (
-      <View style={{backgroundColor: colors.background, flex: 1}}>
-        <AmbientBackdrop overridePrimary={imageAccent} />
-        <StatusBar style={isDark ? 'light' : 'dark'} />
-        <InfoSkeleton onBack={navigation.goBack} />
-      </View>
-    );
-  }
+  const isContentLoading = !info;
 
   return (
     <QueryErrorBoundary>
       <M3PaletteContext.Provider value={detailColors}>
         <View style={{backgroundColor: detailColors.background, flex: 1}}>
-          <AmbientBackdrop overridePrimary={imageAccent} />
-          <StatusBarScrim visible={statusBarScrimVisible} />
-          <StatusBar style={isDark || (screenFocused && !statusBarScrimVisible) ? 'light' : 'dark'} />
-          <TVFocusGuide autoFocus={true} trapFocusDown={true} trapFocusRight={true} style={{flex: 1}}>
-          <ScreenOverlayHost>
-          <FlatList
-            style={{backgroundColor: 'transparent'}}
-            data={[]}
-            keyExtractor={(_, index) => String(index)}
-            renderItem={() => null}
-            ListHeaderComponent={
-              <>
-                <ContentOverview
-                  backgroundImage={backgroundImage}
+          <AmbientBackdrop
+            overridePrimary={imageAccent}
+            overrideSecondary={detailColors.secondary}
+            paused={!screenFocused}
+          />
+          <StatusBarScrim
+            visible={statusBarScrimVisible}
+            ambientTint={imageAccent || detailColors.background}
+          />
+          <StatusBar
+            style={
+              isDark || (screenFocused && !statusBarScrimVisible)
+                ? 'light'
+                : 'dark'
+            }
+          />
+          {isContentLoading ? (
+            <InfoSkeleton onBack={navigation.goBack} />
+          ) : (
+            <TVFocusGuide autoFocus={true} trapFocusDown={true} trapFocusRight={true} style={{flex: 1}}>
+            <ScreenOverlayHost>
+            <FlatList
+              ref={infoListRef}
+              style={{backgroundColor: 'transparent'}}
+              data={[]}
+              keyExtractor={(_, index) => String(index)}
+              renderItem={() => null}
+              ListHeaderComponent={
+                <>
+                  <ContentOverview
+                    ambientPrimary={imageAccent}
+                    ambientSecondary={detailColors.secondary}
+                    backgroundImage={backgroundImage}
                   backdropReady={backdropReady}
                   backdropPosterLike={backdropPosterLike}
                   headerPoster={backdropPosterLike ? backgroundImage : undefined}
@@ -518,14 +598,16 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
                   }}>
                   <View
                     style={{
-                      backgroundColor: detailGlass.fill,
-                      borderColor: detailGlass.border,
+                      backgroundColor: 'transparent',
+                      borderColor: getLiquidGlassBorderColor(isDark),
                       borderRadius: 16,
                       borderWidth: StyleSheet.hairlineWidth,
                       flexDirection: 'row',
                       marginBottom: 18,
+                      overflow: 'hidden',
                       padding: 4,
                     }}>
+                    <LiquidGlassBackdrop variant="card" isDark={isDark} topRimInset={14} />
                     {([
                       {
                         key: 'sources' as const,
@@ -547,13 +629,15 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
                       const tabStyle = {
                         alignItems: 'center' as const,
                         backgroundColor: active
-                          ? detailColors.primary
+                          ? detailColors.secondaryContainer
                           : 'transparent',
                         borderRadius: 12,
                         flex: 1,
                         justifyContent: 'center' as const,
+                        minHeight: 40,
+                        overflow: 'hidden' as const,
                         paddingHorizontal: 10,
-                        paddingVertical: 9,
+                        paddingVertical: 8,
                       };
                       const labelEl = (
                         <AppText
@@ -561,7 +645,7 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
                           numberOfLines={1}
                           style={{
                             color: active
-                              ? detailColors.onPrimary
+                              ? detailColors.onSecondaryContainer
                               : detailColors.onSurfaceVariant,
                             fontWeight: active ? '700' : '600',
                           }}>
@@ -582,15 +666,20 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
                         );
                       }
                       return (
-                        <TouchableOpacity
+                        <Pressable
                           key={tab.key}
-                          activeOpacity={0.78}
                           accessibilityRole="tab"
                           accessibilityState={{selected: active}}
+                          android_ripple={{
+                            color: isDark
+                              ? 'rgba(255, 255, 255, 0.12)'
+                              : 'rgba(0, 0, 0, 0.08)',
+                            borderless: false,
+                          }}
                           onPress={() => setActiveTab(tab.key)}
                           style={tabStyle}>
                           {labelEl}
-                        </TouchableOpacity>
+                        </Pressable>
                       );
                     })}
                   </View>
@@ -603,7 +692,7 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
                       sourceGenres={meta?.genres}
                       onPressItem={handleOpenRecommendation}
                     />
-                  ) : isLoading && !info ? (
+                  ) : !contentSectionReady || (isLoading && !info) ? (
                     <View style={{gap: 12}}>
                       <SkeletonLoader show height={28} width={120} />
                       <SkeletonLoader show height={72} width="100%" />
@@ -616,11 +705,7 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
                       refreshVersion={refreshVersion}
                       providerValue={providerValue}
                       LinkList={filteredLinkList}
-                      poster={{
-                        logo: displayLogo,
-                        poster: posterImage,
-                        background: backgroundImage,
-                      }}
+                      poster={seasonListPoster}
                       type={info?.type || 'series'}
                       metaTitle={displayTitle}
                       imdbId={storyImdbId}
@@ -656,6 +741,12 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
           />
           </ScreenOverlayHost>
           </TVFocusGuide>
+          )}
+          <BackToTopButton
+            visible={showBackToTop && !storyVisible && !metadataMenuVisible && !collectionPickerVisible}
+            bottomInset={floatingTabBarInset}
+            onPress={handleBackToTop}
+          />
           <InfoStoryModal
             fallbackBackdrop={backgroundImage}
             fallbackOverview={synopsis}

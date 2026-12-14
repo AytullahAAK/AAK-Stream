@@ -1,19 +1,20 @@
 import React from 'react';
 import {
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   View,
   type ViewStyle,
 } from 'react-native';
 import {useNavigation} from '@react-navigation/native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import AppText from '../ui/Text';
+import {rippleColor} from '../ui/rippleColor';
 import {TVFocusable, TVFocusGuide} from '../tv';
 import {isTV} from '../../lib/tv';
-import {useAAKTheme, useM3Colors} from '../../theme/M3PaletteContext';
-import {AAK_DARK_GLASS, AAK_LIGHT_GLASS} from '../../theme/tokens';
+import {useM3Colors} from '../../theme/M3PaletteContext';
+import {isColorDark} from '../../theme/tokens';
 import {useFloatingTabBarInset} from '../navigation/FloatingTabBarInsetContext';
 
 interface AccountScreenLayoutProps {
@@ -24,6 +25,10 @@ interface AccountScreenLayoutProps {
   contentContainerStyle?: ViewStyle;
 }
 
+/**
+ * Stock Android 15 Pixel Settings sub-screen layout for Account & Activation pages.
+ * Note: SettingsStackScreen already wraps non-root screens in insets.top padding.
+ */
 export default function AccountScreenLayout({
   title,
   subtitle,
@@ -32,11 +37,8 @@ export default function AccountScreenLayout({
   contentContainerStyle,
 }: AccountScreenLayoutProps) {
   const navigation = useNavigation();
-  const insets = useSafeAreaInsets();
   const floatingTabBarInset = useFloatingTabBarInset();
   const colors = useM3Colors();
-  const {isDark} = useAAKTheme();
-  const glass = isDark ? AAK_DARK_GLASS : AAK_LIGHT_GLASS;
 
   return (
     <TVFocusGuide
@@ -47,40 +49,54 @@ export default function AccountScreenLayout({
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        style={{flex: 1, backgroundColor: colors.background}}
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingTop: Math.max(insets.top + 12, isTV ? 28 : 20),
+            paddingTop: isTV ? 24 : 12,
             paddingBottom: (isTV ? 48 : 36) + floatingTabBarInset,
-            paddingHorizontal: isTV ? 36 : 18,
+            paddingHorizontal: isTV ? 36 : 16,
           },
           contentContainerStyle,
         ]}>
         <View style={styles.headerRow}>
-          <TVFocusable
-            hasTVPreferredFocus={isTV}
-            accessibilityLabel="Go back"
-            accessibilityRole="button"
-            onPress={() => navigation.goBack()}
-            borderRadius={22}
-            style={[
-              styles.backBtn,
-              {
-                backgroundColor: glass.pillFill,
-                borderColor: glass.border,
-              },
-            ]}>
-            <MaterialCommunityIcons
-              name="arrow-left"
-              size={22}
-              color={colors.onSurface}
-            />
-          </TVFocusable>
+          {isTV ? (
+            <TVFocusable
+              hasTVPreferredFocus={true}
+              accessibilityLabel="Go back"
+              accessibilityRole="button"
+              onPress={() => navigation.goBack()}
+              borderRadius={24}
+              style={styles.backBtn}>
+              <MaterialCommunityIcons
+                name="arrow-left"
+                size={24}
+                color={colors.onSurface}
+              />
+            </TVFocusable>
+          ) : (
+            <Pressable
+              accessibilityLabel="Go back"
+              accessibilityRole="button"
+              onPress={() => navigation.goBack()}
+              android_ripple={{
+                color: rippleColor(colors.onSurface),
+                borderless: true,
+                radius: 24,
+              }}
+              style={styles.backBtn}>
+              <MaterialCommunityIcons
+                name="arrow-left"
+                size={24}
+                color={colors.onSurface}
+              />
+            </Pressable>
+          )}
 
           <View style={{flex: 1, gap: 2}}>
             <View style={styles.titleLine}>
               <AppText
-                role="headlineSmallEmphasized"
+                role="headlineSmall"
                 numberOfLines={1}
                 style={{color: colors.onSurface, flexShrink: 1}}>
                 {title}
@@ -89,14 +105,11 @@ export default function AccountScreenLayout({
                 <View
                   style={[
                     styles.badgePill,
-                    {
-                      backgroundColor: glass.pillFill,
-                      borderColor: glass.borderStrong,
-                    },
+                    {backgroundColor: colors.secondaryContainer},
                   ]}>
                   <AppText
                     role="labelSmall"
-                    style={{color: colors.onSurfaceVariant}}>
+                    style={{color: colors.onSecondaryContainer}}>
                     {badgeText}
                   </AppText>
                 </View>
@@ -118,6 +131,7 @@ export default function AccountScreenLayout({
   );
 }
 
+/** Opaque Material 3 tonal container for Account & Device sections. */
 export function AccountGlassCard({
   children,
   style,
@@ -125,15 +139,16 @@ export function AccountGlassCard({
   children: React.ReactNode;
   style?: ViewStyle;
 }) {
-  const {isDark} = useAAKTheme();
-  const glass = isDark ? AAK_DARK_GLASS : AAK_LIGHT_GLASS;
+  const colors = useM3Colors();
+  const isDark = isColorDark(colors?.background || colors?.surface);
   return (
     <View
       style={[
         styles.card,
         {
-          backgroundColor: glass.fillStrong,
-          borderColor: glass.borderStrong,
+          backgroundColor: isDark
+            ? colors.surfaceContainerLow
+            : colors.surfaceContainerLowest,
         },
         style,
       ]}>
@@ -149,14 +164,13 @@ const styles = StyleSheet.create({
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 8,
     marginBottom: 18,
   },
   backBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 1,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -167,10 +181,9 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   badgePill: {
-    paddingHorizontal: 9,
+    paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
   },
   body: {
     gap: 14,
@@ -179,8 +192,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   card: {
-    borderRadius: 22,
-    borderWidth: 1,
+    borderRadius: 20,
     padding: 16,
     gap: 12,
   },

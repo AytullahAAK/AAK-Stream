@@ -44,19 +44,15 @@ export const DownloadsSelectionBottomBar: React.FC<DownloadsSelectionBottomBarPr
       <View
         style={{
           alignItems: 'center',
-          backgroundColor: colors.surfaceContainerHighest,
+          backgroundColor: colors.surfaceContainerHigh,
           borderColor: colors.outlineVariant,
           borderRadius: 24,
           borderWidth: 1,
-          elevation: 8,
+          elevation: 6,
           flexDirection: 'row',
           justifyContent: 'space-between',
           paddingHorizontal: 16,
           paddingVertical: 10,
-          shadowColor: '#000',
-          shadowOffset: {width: 0, height: 4},
-          shadowOpacity: 0.35,
-          shadowRadius: 10,
         }}>
         <View style={{alignItems: 'center', flexDirection: 'row', gap: onExitSelection ? 8 : 16}}>
           {onExitSelection && <TVFocusable accessibilityRole="button" accessibilityLabel="Exit selection" disabled={isDeleting} onPress={onExitSelection} borderRadius={18} focusScale={1.1} focusBorderColor={focusBorderColor} style={{minWidth: 36, minHeight: 36, alignItems: 'center', justifyContent: 'center'}}><MaterialCommunityIcons name="close" size={24} color={colors.onSurfaceVariant} /></TVFocusable>}

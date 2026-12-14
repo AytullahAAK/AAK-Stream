@@ -91,7 +91,7 @@ export const TopControls = memo(
             {marginTop: topInset},
             horizontalInset > 0 && {paddingHorizontal: horizontalInset},
           ]}>
-          <View style={[_styles.sideControl, {marginRight: Math.max(0, headerRightInset - 48)}]}>
+          <View style={[_styles.sideControl, {marginRight: portrait ? 0 : Math.max(0, headerRightInset - 28)}]}>
             <View collapsable={false} testID="player-title-background" style={[
               {flexDirection: 'row', alignItems: 'center', flexShrink: 1, maxWidth: '100%'},
               titleBackground && {

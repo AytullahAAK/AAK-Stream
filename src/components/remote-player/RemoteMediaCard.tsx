@@ -21,8 +21,13 @@ export const RemoteMediaCard: React.FC<RemoteMediaCardProps> = ({
   const colors = useM3Colors();
   const servers = useRemoteStore(state => state.servers);
   const activeServerId = useRemoteStore(state => state.activeServerId);
+  const qualities = useRemoteStore(state => state.qualities);
+  const activeQualityId = useRemoteStore(state => state.activeQualityId);
   const audioTracks = useRemoteStore(state => state.audioTracks);
   const activeAudioTrackId = useRemoteStore(state => state.activeAudioTrackId);
+  const subtitleTracks = useRemoteStore(state => state.subtitleTracks);
+  const activeSubtitleTrackId = useRemoteStore(state => state.activeSubtitleTrackId);
+  const playbackRate = useRemoteStore(state => state.playbackRate);
   const [artworkSize, setArtworkSize] = useState<{uri: string; ratio: number} | null>(null);
   const [availableSize, setAvailableSize] = useState({width: 0, height: 0});
 
@@ -40,10 +45,23 @@ export const RemoteMediaCard: React.FC<RemoteMediaCardProps> = ({
   if (isTV) return null;
 
   const serverName = servers.find(s => s.id === activeServerId)?.name;
+  const activeQuality = qualities.find(q => q.id === activeQualityId);
+  const qualityBadge = activeQuality
+    ? activeQuality.height
+      ? `${activeQuality.height}p`
+      : activeQuality.label
+    : undefined;
   const audio = audioTracks.find(a => a.id === activeAudioTrackId);
-  const details = [subtitle, serverName, audio?.title].filter(Boolean).join(' · ');
+  const activeSubtitle = subtitleTracks.find(s => s.id === activeSubtitleTrackId);
+  const details = [subtitle, serverName].filter(Boolean).join(' · ');
+  const badges = [
+    qualityBadge,
+    audio?.title || audio?.language?.toUpperCase(),
+    activeSubtitle ? `CC: ${activeSubtitle.language || activeSubtitle.title || 'On'}` : undefined,
+    playbackRate !== 1 ? `${playbackRate}x` : undefined,
+  ].filter(Boolean) as string[];
   const aspectRatio = artworkSize && artworkSize.uri === poster ? artworkSize.ratio : 2 / 3;
-  const artworkHeight = Math.max(0, Math.min(420, availableSize.height - 32, availableSize.width / aspectRatio));
+  const artworkHeight = Math.max(0, Math.min(400, availableSize.height - 28, availableSize.width / aspectRatio));
 
   return (
     <View style={{flex: 1, paddingHorizontal: 24}}>
@@ -106,6 +124,33 @@ export const RemoteMediaCard: React.FC<RemoteMediaCardProps> = ({
           style={{color: colors.onSurfaceVariant, marginTop: 2, textAlign: 'center'}}>
           {details}
         </AppText>
+      )}
+      {badges.length > 0 && (
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 6,
+            justifyContent: 'center',
+            marginTop: 8,
+          }}>
+          {badges.slice(0, 4).map((badge, index) => (
+            <View
+              key={`${badge}:${index}`}
+              style={{
+                backgroundColor: colors.surfaceContainerHigh,
+                borderColor: 'rgba(245, 243, 238, 0.14)',
+                borderRadius: 999,
+                borderWidth: 1,
+                paddingHorizontal: 10,
+                paddingVertical: 3,
+              }}>
+              <AppText role="labelSmall" style={{color: colors.onSurfaceVariant}}>
+                {badge}
+              </AppText>
+            </View>
+          ))}
+        </View>
       )}
     </View>
   );

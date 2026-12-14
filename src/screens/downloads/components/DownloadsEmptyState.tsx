@@ -34,7 +34,7 @@ export const DownloadsEmptyState: React.FC<DownloadsEmptyStateProps> = ({
       />
       <AppText
         role="bodyLarge"
-        className="mt-4 text-center text-m3-on-surface-variant">
+        className="mt-4 w-full px-6 text-center text-m3-on-surface-variant">
         Your downloaded library is empty
       </AppText>
       <View className="mt-6">

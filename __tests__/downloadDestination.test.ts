@@ -310,7 +310,7 @@ describe('download destination service', () => {
     ).rejects.toThrow('SAF download location is required');
   });
 
-  it('moves a TV download into Vega app storage', async () => {
+  it('moves a TV download into AAK Stream app storage', async () => {
     (Platform as any).isTV = true;
     expect(getTVDefaultDownloadLocation().path).toBe('/app-files/Vega Downloads');
     const stagingDirectory = getDownloadStagingDirectory('movie');
@@ -323,7 +323,7 @@ describe('download destination service', () => {
       location: {
         type: 'path',
         path: '/app-files/Vega Downloads',
-        label: 'Vega app storage',
+        label: 'AAK Stream app storage',
       },
       stagingPath,
       fileName: 'movie',

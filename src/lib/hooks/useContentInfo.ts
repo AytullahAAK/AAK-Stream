@@ -16,6 +16,7 @@ import {
   type AutoImdbMatch,
 } from '../services/imdbSuggestions';
 import {cacheStorage} from '../storage';
+import {scheduleWhenIdle} from '../performance/idleWork';
 import axios from 'axios';
 import {shouldShowSynopsisSkeleton} from '../synopsisLoading';
 
@@ -128,9 +129,12 @@ export const useContentInfo = (
   });
 
   useEffect(() => {
-    if (query.data) {
-      cacheStorage.setString(cacheKey, JSON.stringify(query.data));
+    if (!query.data) {
+      return;
     }
+    return scheduleWhenIdle(() => {
+      cacheStorage.setString(cacheKey, JSON.stringify(query.data));
+    });
   }, [cacheKey, query.data]);
 
   return query;
@@ -214,10 +218,13 @@ export const useEnhancedMetadata = (
   });
 
   useEffect(() => {
-    if (query.data && imdbId) {
+    if (!query.data || !imdbId) {
+      return;
+    }
+    return scheduleWhenIdle(() => {
       cacheStorage.setString(cacheKey, JSON.stringify(query.data));
       cacheStorage.setString(imdbId, JSON.stringify(query.data));
-    }
+    });
   }, [cacheKey, imdbId, query.data]);
 
   return query;

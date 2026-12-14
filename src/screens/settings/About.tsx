@@ -1,18 +1,21 @@
 import {SettingsSearchScrollView} from '../../components/ui/SettingsSearchTarget';
 import {useFocusEffect} from '@react-navigation/native';
-import {View, ToastAndroid, BackHandler, findNodeHandle} from 'react-native';
-// import pkg from '../../../package.json';
+import {
+  View,
+  ToastAndroid,
+  BackHandler,
+  findNodeHandle,
+} from 'react-native';
 import React, {useState, useRef, useCallback} from 'react';
 import {settingsStorage} from '../../lib/storage';
 import * as Application from 'expo-application';
 import Constants from 'expo-constants';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import {useM3Colors} from '../../theme/M3PaletteContext';
-import {getThemeFromColors} from '../../theme/tokens';
+import {isColorDark} from '../../theme/tokens';
 import AakBrandMark from '../../components/AakBrandMark';
 import {TVFocusable, TVFocusGuide} from '../../components/tv';
 import {isTV} from '../../lib/tv';
-import SettingsChoiceDialog from '../../components/ui/SettingsChoiceDialog';
 import SettingsRow from '../../components/ui/SettingsRow';
 import SettingsSection from '../../components/ui/SettingsSection';
 import SettingsSwitchRow from '../../components/ui/SettingsSwitchRow';
@@ -29,12 +32,10 @@ import {
   handleUpdateChannelChange,
   promptAvailableUpdateDialog,
 } from '../../lib/services/appUpdateService';
-import {useAppUpdateStore} from '../../lib/zustand/appUpdateStore';
 import {useRemoteStore} from '../../lib/remote/remoteStore';
 import AppUpdateExperienceCard from '../../components/settings/AppUpdateExperienceCard';
 import {useFloatingTabBarInset} from '../../components/navigation/FloatingTabBarInsetContext';
 
-// handle check for update
 export const checkForUpdate = async (
   setUpdateLoading: React.Dispatch<React.SetStateAction<boolean>>,
   _autoDownload: boolean,
@@ -60,25 +61,18 @@ export const checkForUpdate = async (
   }
 };
 
-const updateChannels = [
-  {value: 'stable', label: 'Stable', description: 'Receive stable releases only.'},
-  {value: 'beta', label: 'Beta', description: 'Receive stable releases and prereleases.'},
-] as const;
-
 const About = ({navigation}: any) => {
   const isPlayStore = Boolean(Constants.expoConfig?.extra?.isPlayStore);
   const colors = useM3Colors();
-  const {glass} = getThemeFromColors(colors);
+  const isDark = isColorDark(colors?.background || colors?.surface);
   const floatingTabBarInset = useFloatingTabBarInset();
   const backRef = useRef<View>(null);
   const autoDownloadRef = useRef<View>(null);
   const [backHandle, setBackHandle] = useState<number | null>(null);
   const [autoDownloadHandle, setAutoDownloadHandle] = useState<number | null>(null);
-  const [updateLoading, setUpdateLoading] = useState(false);
   const [autoDownload, setAutoDownload] = useState(
     settingsStorage.isAutoDownloadEnabled(),
   );
-  const [channelChooserOpen, setChannelChooserOpen] = useState(false);
   const [updateChannel, setUpdateChannel] = useState(() => settingsStorage.getUpdateChannel());
   const [autoCheckUpdate, setAutoCheckUpdate] = useState<boolean>(
     settingsStorage.isAutoCheckUpdateEnabled(),
@@ -88,9 +82,6 @@ const About = ({navigation}: any) => {
   );
   const [exportingLogs, setExportingLogs] = useState(false);
   const [clearingLogs, setClearingLogs] = useState(false);
-  const updateStatus = useAppUpdateStore(state => state.status);
-  const availableUpdate = useAppUpdateStore(state => state.availableUpdate);
-  const updateErrorMessage = useAppUpdateStore(state => state.errorMessage);
 
   const handleClearLogs = async () => {
     setClearingLogs(true);
@@ -125,8 +116,6 @@ const About = ({navigation}: any) => {
     }
   };
 
-  // Register only while this screen is focused. A hidden screen in a
-  // mounted tab or stack must not swallow back presses.
   useFocusEffect(
     useCallback(() => {
       if (!isTV) {
@@ -148,14 +137,14 @@ const About = ({navigation}: any) => {
       <SettingsSearchScrollView
         focusable={false}
         accessible={false}
-        style={{flex: 1, backgroundColor: 'transparent'}}
+        style={{flex: 1, backgroundColor: colors.background}}
         contentContainerStyle={{
-          padding: 20,
+          padding: 16,
           paddingBottom: 40 + floatingTabBarInset,
         }}
         showsVerticalScrollIndicator={false}>
-        <View className="mb-7">
-          <View style={{flexDirection: 'row', alignItems: 'center', marginBottom: 12}}>
+        <View className="mb-6">
+          <View style={{flexDirection: 'row', alignItems: 'center', marginBottom: 8}}>
             <TVFocusable
               ref={backRef}
               onLayout={() => setBackHandle(findNodeHandle(backRef.current))}
@@ -164,82 +153,57 @@ const About = ({navigation}: any) => {
               accessibilityLabel="Go back"
               accessibilityRole="button"
               onPress={() => navigation.goBack()}
-              borderRadius={22}
+              borderRadius={24}
               style={{
                 alignItems: 'center',
-                height: 44,
+                height: 48,
                 justifyContent: 'center',
-                marginRight: 10,
-                width: 44,
+                marginRight: 8,
+                width: 48,
               }}>
               <MaterialCommunityIcons
                 name="arrow-left"
-                size={28}
+                size={24}
                 color={colors.onBackground}
               />
             </TVFocusable>
             <AppText
-              role="headlineLargeEmphasized"
+              role="headlineSmall"
               className="text-m3-on-background">
               {isPlayStore ? 'About AAK Stream' : 'About & updates'}
             </AppText>
           </View>
-          <AppText role="bodyLarge" className="mt-1 text-m3-on-surface-variant">
-            {isPlayStore ? 'App information' : 'App information and updates'}
+          <AppText role="bodyMedium" style={{color: colors.onSurfaceVariant, marginLeft: 8}}>
+            {isPlayStore ? 'App information' : 'Build status and release channel'}
           </AppText>
         </View>
 
         <View
+          accessibilityLabel="AAK Stream"
           style={{
             alignItems: 'center',
-            backgroundColor: colors.surfaceContainerLow,
-            borderColor: glass.border,
-            borderRadius: 24,
-            borderWidth: 1,
+            backgroundColor: isDark
+              ? colors.surfaceContainerLow
+              : colors.surfaceContainerLowest,
+            borderRadius: 20,
             marginBottom: 16,
             paddingHorizontal: 20,
             paddingVertical: 20,
           }}>
           <AakBrandMark size="lg" showWordmark />
-          <View
-            style={{
-              backgroundColor: glass.pillFill,
-              borderColor: glass.border,
-              borderRadius: 999,
-              borderWidth: 1,
-              marginTop: 12,
-              paddingHorizontal: 12,
-              paddingVertical: 4,
-            }}>
-            <AppText
-              role="labelMediumEmphasized"
-              style={{color: colors.onSurfaceVariant}}>
-              {`Build ${Application.nativeApplicationVersion || '1.0'}`}
-            </AppText>
-          </View>
         </View>
 
-        {!isPlayStore && (
-          <AppUpdateExperienceCard
-            updateChannel={updateChannel}
-            autoDownloadEnabled={autoDownload}
-            onSelectChannel={channel => {
-              setUpdateChannel(channel);
-              void handleUpdateChannelChange(channel).catch(() => {});
-            }}
-          />
-        )}
-
-        <SettingsSection title="App">
-          <SettingsRow
-            title="Version"
-            description={`AAK Stream ${Application.nativeApplicationVersion || ''}`}
-            icon="information-outline"
-            divider={isPlayStore}
-          />
-
-          {!isPlayStore && (
-            <>
+        {!isPlayStore ? (
+          <>
+            <AppUpdateExperienceCard
+              updateChannel={updateChannel}
+              autoDownloadEnabled={autoDownload}
+              onSelectChannel={channel => {
+                setUpdateChannel(channel);
+                void handleUpdateChannelChange(channel).catch(() => {});
+              }}
+            />
+            <SettingsSection title="Update preferences">
               <SettingsSwitchRow
                 ref={autoDownloadRef}
                 nextFocusUp={backHandle}
@@ -253,48 +217,26 @@ const About = ({navigation}: any) => {
               />
               <SettingsSwitchRow
                 title="Check on startup"
-                description="Look for a new release when AAK Stream opens"
+                description="Show prompts for optional updates when AAK Stream opens (mandatory updates always check automatically)"
                 value={autoCheckUpdate}
+                divider={false}
                 onValueChange={next => {
                   setAutoCheckUpdate(next);
                   settingsStorage.setAutoCheckUpdateEnabled(next);
                 }}
               />
-              <SettingsRow
-                title="Update channel"
-                description={updateChannel === 'beta' ? 'Beta' : 'Stable'}
-                icon="source-branch"
-                onPress={() => setChannelChooserOpen(true)}
-              />
-              <SettingsRow
-                title="Check for updates"
-                description={
-                  updateStatus === 'available' && availableUpdate
-                    ? `Update available: v${availableUpdate.version} · Tap to view changelog`
-                    : updateStatus === 'ready_to_install' && availableUpdate
-                      ? `Verified v${availableUpdate.version} ready to install`
-                      : updateStatus === 'error' && updateErrorMessage
-                        ? updateErrorMessage
-                        : updateStatus === 'up_to_date'
-                          ? `AAK Stream v${Application.nativeApplicationVersion || ''} is up to date`
-                          : 'Compare this build with the latest GitHub release'
-                }
-                icon="update"
-                divider={false}
-                trailing={
-                  updateLoading || updateStatus === 'checking' ? (
-                    <LoadingIndicator size={14} />
-                  ) : undefined
-                }
-                onPress={
-                  updateLoading
-                    ? undefined
-                    : () => checkForUpdate(setUpdateLoading, autoDownload, true)
-                }
-              />
-            </>
-          )}
-        </SettingsSection>
+            </SettingsSection>
+          </>
+        ) : (
+          <SettingsSection title="App">
+            <SettingsRow
+              title="Version"
+              description={`AAK Stream ${Application.nativeApplicationVersion || ''}`}
+              icon="information-outline"
+              divider={false}
+            />
+          </SettingsSection>
+        )}
 
         {!isTV && (
           <SettingsSection title="Troubleshooting">
@@ -327,19 +269,6 @@ const About = ({navigation}: any) => {
           </SettingsSection>
         )}
       </SettingsSearchScrollView>
-      {!isPlayStore && channelChooserOpen && (
-        <SettingsChoiceDialog
-          title="Update channel"
-          choices={updateChannels}
-          selected={updateChannel}
-          onDismiss={() => setChannelChooserOpen(false)}
-          onSelect={channel => {
-            setUpdateChannel(channel);
-            setChannelChooserOpen(false);
-            void handleUpdateChannelChange(channel).catch(() => {});
-          }}
-        />
-      )}
     </TVFocusGuide>
   );
 };

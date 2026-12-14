@@ -14,6 +14,15 @@ jest.mock('../src/lib/performance/idleWork', () => ({
   scheduleWhenIdle: (run: () => void) => { mockIdle = run; return mockCancel; },
 }));
 
+jest.mock('expo-blur', () => ({BlurView: 'BlurView'}));
+jest.mock('../src/components/BackToTopButton', () => ({
+  __esModule: true,
+  default: () => null,
+  useBackToTopControl: () => ({
+    showBackToTop: false,
+    handleBackToTopScroll: jest.fn(),
+  }),
+}));
 jest.mock('../src/lib/tv', () => ({isTV: false}));
 jest.mock('@react-navigation/native', () => ({
   NavigationRouteContext: require('react').createContext(undefined),
@@ -29,7 +38,6 @@ jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'Icon');
 it.each([
   'Theme mode',
   'Accent color',
-  'Launcher icon',
   'Dynamic info accent',
 ])('routes the %s search result to Appearance', label => {
   expect(searchSettings(label, {isTV: false, isPlayStore: false})).toContainEqual(
@@ -37,7 +45,7 @@ it.each([
   );
 });
 
-it.each(['Followed shows', 'Bottom bar style', 'Hide glass bar on subpages', 'Continue watching'])(
+it.each(['Followed shows', 'Bottom bar style', 'Hide glass bar on subpages', 'Continue watching', 'Launcher icon'])(
   'omits removed %s entry from settings search results',
   label => {
     expect(searchSettings(label, {isTV: false, isPlayStore: false})).toEqual([]);

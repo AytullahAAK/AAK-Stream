@@ -22,7 +22,7 @@ const DOWNLOAD_LOCATION_PREFIX = 'download-location:';
 export const getTVDefaultDownloadLocation = (): PathDownloadLocation => ({
   type: 'path',
   path: `${RNFS.ExternalDirectoryPath || RNFS.DocumentDirectoryPath}/Vega Downloads`,
-  label: 'Vega app storage',
+  label: 'AAK Stream app storage',
 });
 
 export const serializeDownloadLocation = (
@@ -61,10 +61,15 @@ export const parseDownloadLocation = (
     if (parsed.type === 'path' && parsed.path &&
         (Platform.OS !== 'android' ||
           (Platform.isTV && parsed.path === getTVDefaultDownloadLocation().path))) {
+      const normalizedLabel =
+        parsed.path === getTVDefaultDownloadLocation().path &&
+        parsed.label === 'Vega app storage'
+          ? getTVDefaultDownloadLocation().label
+          : parsed.label;
       return {
         type: 'path',
         path: parsed.path,
-        label: parsed.label || parsed.path,
+        label: normalizedLabel || parsed.path,
       };
     }
   } catch (error) {

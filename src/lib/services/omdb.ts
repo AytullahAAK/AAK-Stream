@@ -3,7 +3,10 @@ import type {OMDBResult, OMDBResponse} from '../../types/omdb';
 const OMDB_API_KEY = '7755307f';
 const BASE_URL = 'https://www.omdbapi.com';
 
-export const searchOMDB = async (query: string): Promise<OMDBResult[]> => {
+export const searchOMDB = async (
+  query: string,
+  signal?: AbortSignal,
+): Promise<OMDBResult[]> => {
   if (!query) {
     return [];
   }
@@ -11,10 +14,14 @@ export const searchOMDB = async (query: string): Promise<OMDBResult[]> => {
   try {
     const response = await fetch(
       `${BASE_URL}/?apikey=${OMDB_API_KEY}&s=${encodeURIComponent(query)}`,
+      signal ? {signal} : undefined,
     );
     const data: OMDBResponse = await response.json();
     return data.Response === 'True' ? data.Search : [];
   } catch (error) {
+    if ((error as {name?: string})?.name === 'AbortError') {
+      return [];
+    }
     console.error('OMDB search error:', error);
     return [];
   }

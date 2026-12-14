@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Obsidian Gold shield outline -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,24L76,33V53C76,68 66.5,79.5 54,84C41.5,79.5 32,68 32,53V33L54,24Z"
+        android:strokeWidth="4"
+        android:strokeColor="#E2B96F"
+        android:strokeLineJoin="round" />
+    <!-- Gold Key glyph inside shield -->
+    <path
+        android:fillColor="#E2B96F"
+        android:pathData="M54,40A7,7 0 1,0 54,54A7,7 0 1,0 54,40ZM54,44A3,3 0 1,1 54,50A3,3 0 1,1 54,44Z" />
+    <path
+        android:fillColor="#E2B96F"
+        android:pathData="M52,53h4v17h-4z" />
+    <path
+        android:fillColor="#E2B96F"
+        android:pathData="M56,60h6v3.5h-6z" />
+    <path
+        android:fillColor="#E2B96F"
+        android:pathData="M56,66h4.5v3.5h-4.5z" />
+</vector>

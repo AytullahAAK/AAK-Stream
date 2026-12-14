@@ -24,6 +24,10 @@ import {
 import {useM3Colors} from '../../theme/M3PaletteContext';
 import {getThemeFromColors} from '../../theme/tokens';
 import {TVFocusable, TVFocusGuide} from '../tv';
+import {
+  LiquidGlassBackdrop,
+  getLiquidGlassBorderColor,
+} from '../ui/LiquidGlassBackdrop';
 import AppText from '../ui/Text';
 
 interface SeasonVariantSelectorsProps {
@@ -43,7 +47,6 @@ const MetadataTag = ({
   highlighted?: boolean;
 }) => {
   const colors = useM3Colors();
-  const {glass} = getThemeFromColors(colors);
 
   return (
     <View
@@ -52,7 +55,7 @@ const MetadataTag = ({
         backgroundColor: highlighted
           ? colors.primaryContainer
           : colors.surfaceContainerHigh,
-        borderColor: highlighted ? colors.primary : glass.border,
+        borderColor: highlighted ? colors.primary : colors.outlineVariant,
         borderRadius: 10,
         borderWidth: 1,
         flexDirection: 'row',
@@ -94,7 +97,6 @@ const FilterPill = ({
   onPress: () => void;
 }) => {
   const colors = useM3Colors();
-  const {glass} = getThemeFromColors(colors);
   const focusBorderColor = useTVFocusBorderColor();
 
   return (
@@ -113,7 +115,7 @@ const FilterPill = ({
         backgroundColor: selected
           ? colors.primary
           : colors.surfaceContainerHigh,
-        borderColor: selected ? colors.primary : glass.border,
+        borderColor: selected ? colors.primary : colors.outlineVariant,
         borderRadius: 14,
         borderWidth: 1,
         flexDirection: 'row',
@@ -155,7 +157,6 @@ const SourceOptionCard = React.memo(
     onSelect: (entry: ParsedLinkVariant) => void;
   }) => {
     const colors = useM3Colors();
-    const {glass} = getThemeFromColors(colors);
     const focusBorderColor = useTVFocusBorderColor();
 
     const titleText = entry.link.title?.trim() || `Source ${entry.index + 1}`;
@@ -181,7 +182,7 @@ const SourceOptionCard = React.memo(
           backgroundColor: selected
             ? colors.secondaryContainer
             : colors.surfaceContainerLow,
-          borderColor: selected ? colors.primary : glass.border,
+          borderColor: selected ? colors.primary : colors.outlineVariant,
           borderRadius: 18,
           borderWidth: selected ? 1.5 : 1,
           marginBottom: 10,
@@ -200,7 +201,7 @@ const SourceOptionCard = React.memo(
               backgroundColor: selected
                 ? colors.primary
                 : colors.surfaceContainerHigh,
-              borderColor: selected ? colors.primary : glass.border,
+              borderColor: selected ? colors.primary : colors.outlineVariant,
               borderRadius: 10,
               borderWidth: 1,
               justifyContent: 'center',
@@ -290,7 +291,6 @@ export const SeasonVariantSelectors: React.FC<SeasonVariantSelectorsProps> = ({
   type,
 }) => {
   const colors = useM3Colors();
-  const {glass} = getThemeFromColors(colors);
   const focusBorderColor = useTVFocusBorderColor();
   const [modalVisible, setModalVisible] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -520,14 +520,20 @@ export const SeasonVariantSelectors: React.FC<SeasonVariantSelectorsProps> = ({
         focusBorderColor={focusBorderColor}
         onPress={canSwitch ? openModal : undefined}
         style={{
-          backgroundColor: colors.surfaceContainerLow,
-          borderColor: glass.border,
+          backgroundColor: 'transparent',
+          borderColor: getLiquidGlassBorderColor(getThemeFromColors(colors).isDark),
           borderRadius: 20,
-          borderWidth: 1,
+          borderWidth: StyleSheet.hairlineWidth,
           gap: 10,
           marginBottom: 12,
+          overflow: 'hidden',
           padding: 14,
         }}>
+        <LiquidGlassBackdrop
+          variant="card"
+          isDark={getThemeFromColors(colors).isDark}
+          topRimInset={14}
+        />
         <View
           style={{
             alignItems: 'center',
@@ -557,7 +563,7 @@ export const SeasonVariantSelectors: React.FC<SeasonVariantSelectorsProps> = ({
               style={{
                 alignItems: 'center',
                 backgroundColor: colors.secondaryContainer,
-                borderColor: glass.border,
+                borderColor: colors.outlineVariant,
                 borderRadius: 999,
                 borderWidth: 1,
                 flexDirection: 'row',
@@ -659,7 +665,7 @@ export const SeasonVariantSelectors: React.FC<SeasonVariantSelectorsProps> = ({
         <View
           style={{
             alignItems: 'center',
-            backgroundColor: glass.backdrop,
+            backgroundColor: 'rgba(0, 0, 0, 0.48)',
             flex: 1,
             justifyContent: 'center',
             paddingHorizontal: isTV ? 36 : 16,
@@ -677,11 +683,11 @@ export const SeasonVariantSelectors: React.FC<SeasonVariantSelectorsProps> = ({
             trapFocusLeft
             trapFocusRight
             style={{
-              backgroundColor: colors.surfaceContainer,
-              borderColor: glass.borderStrong,
-              borderRadius: 26,
-              borderWidth: 1,
-              elevation: 16,
+              backgroundColor: 'transparent',
+              borderColor: getLiquidGlassBorderColor(getThemeFromColors(colors).isDark),
+              borderRadius: 28,
+              borderWidth: StyleSheet.hairlineWidth,
+              elevation: 6,
               maxHeight: '88%',
               maxWidth: 580,
               overflow: 'hidden',
@@ -689,6 +695,11 @@ export const SeasonVariantSelectors: React.FC<SeasonVariantSelectorsProps> = ({
               paddingTop: 18,
               width: '100%',
             }}>
+            <LiquidGlassBackdrop
+              variant="modal"
+              isDark={getThemeFromColors(colors).isDark}
+              topRimInset={22}
+            />
             {/* Modal Header */}
             <View
               style={{
@@ -717,19 +728,17 @@ export const SeasonVariantSelectors: React.FC<SeasonVariantSelectorsProps> = ({
               <TVFocusable
                 accessibilityRole="button"
                 accessibilityLabel="Close source selector"
-                borderRadius={18}
+                borderRadius={20}
                 focusScale={1.06}
                 focusBorderColor={focusBorderColor}
                 onPress={closeModal}
                 style={{
                   alignItems: 'center',
-                  backgroundColor: colors.surfaceContainerHigh,
-                  borderColor: glass.border,
-                  borderRadius: 18,
-                  borderWidth: 1,
-                  height: 36,
+                  backgroundColor: colors.surfaceContainerHighest,
+                  borderRadius: 20,
+                  height: 40,
                   justifyContent: 'center',
-                  width: 36,
+                  width: 40,
                 }}>
                 <MaterialCommunityIcons
                   name="close"
@@ -745,8 +754,8 @@ export const SeasonVariantSelectors: React.FC<SeasonVariantSelectorsProps> = ({
                 <View
                   style={{
                     alignItems: 'center',
-                    backgroundColor: colors.surfaceContainerHigh,
-                    borderColor: glass.border,
+                    backgroundColor: colors.surfaceContainerLow,
+                    borderColor: colors.outlineVariant,
                     borderRadius: 14,
                     borderWidth: 1,
                     flexDirection: 'row',
@@ -928,7 +937,7 @@ export const SeasonVariantSelectors: React.FC<SeasonVariantSelectorsProps> = ({
 
             <View
               style={{
-                backgroundColor: glass.border,
+                backgroundColor: colors.outlineVariant,
                 height: StyleSheet.hairlineWidth,
                 marginTop: 8,
               }}
@@ -993,7 +1002,7 @@ export const SeasonVariantSelectors: React.FC<SeasonVariantSelectorsProps> = ({
             <View
               style={{
                 alignItems: 'center',
-                borderTopColor: glass.border,
+                borderTopColor: colors.outlineVariant,
                 borderTopWidth: StyleSheet.hairlineWidth,
                 flexDirection: 'row',
                 justifyContent: 'space-between',
@@ -1032,7 +1041,7 @@ export const SeasonVariantSelectors: React.FC<SeasonVariantSelectorsProps> = ({
                 onPress={closeModal}
                 style={{
                   backgroundColor: colors.secondaryContainer,
-                  borderColor: glass.border,
+                  borderColor: colors.outlineVariant,
                   borderRadius: 14,
                   borderWidth: 1,
                   paddingHorizontal: 18,

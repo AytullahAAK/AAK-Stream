@@ -1,6 +1,5 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import axios from 'axios';
-import {BlurView} from 'expo-blur';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   ActivityIndicator,
@@ -9,10 +8,9 @@ import {
   BackHandler,
   Image,
   Linking,
-  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
-  TouchableOpacity,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -26,8 +24,12 @@ import {isTV} from '../lib/tv';
 import type {ActiveTitlePreview} from '../lib/zustand/titlePreviewStore';
 import {useM3Colors} from '../theme/M3PaletteContext';
 import {getThemeFromColors} from '../theme/tokens';
-import {TVFocusable} from './tv';
+import {getAdaptiveModalSize} from '../lib/layout/responsive';
 import AppText from './ui/Text';
+import {
+  LiquidGlassBackdrop,
+  getLiquidGlassBorderColor,
+} from './ui/LiquidGlassBackdrop';
 
 interface ResolvedQuickPreview {
   title: string;
@@ -90,8 +92,8 @@ const RichTitlePreviewModal = ({
 }) => {
   const rich = activePreview.richTitle!;
   const colors = useM3Colors();
-  const {isDark} = getThemeFromColors(colors);
-  const {width: windowWidth} = useWindowDimensions();
+  const {isDark, glass} = getThemeFromColors(colors);
+  const {width: windowWidth, height: windowHeight} = useWindowDimensions();
   const [muted, setMuted] = useState(true);
   const [loading, setLoading] = useState(true);
   const [webViewReady, setWebViewReady] = useState(false);
@@ -263,7 +265,14 @@ const RichTitlePreviewModal = ({
     open?.();
   }, [activePreview.onOpenDetails, onDismiss]);
 
-  const cardWidth = Math.min(windowWidth - 32, 404);
+  const {width: cardWidth, maxHeight: cardMaxHeight} = getAdaptiveModalSize(
+    windowWidth,
+    windowHeight,
+    404,
+    640,
+    32,
+    48,
+  );
   const scale = entrance.interpolate({
     inputRange: [0, 1],
     outputRange: [0.88, 1],
@@ -285,22 +294,12 @@ const RichTitlePreviewModal = ({
         StyleSheet.absoluteFill,
         {
           alignItems: 'center',
-          backgroundColor: isDark
-            ? 'rgba(7, 10, 16, 0.56)'
-            : 'rgba(22, 19, 16, 0.32)',
+          backgroundColor: 'rgba(0, 0, 0, 0.50)',
           justifyContent: 'center',
           padding: 16,
           zIndex: 1200,
         },
       ]}>
-      <BlurView
-        experimentalBlurMethod="dimezisBlurView"
-        blurReductionFactor={2}
-        intensity={isDark ? 38 : 42}
-        tint={isDark ? 'dark' : 'light'}
-        pointerEvents="none"
-        style={StyleSheet.absoluteFill}
-      />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Dismiss preview"
@@ -311,38 +310,25 @@ const RichTitlePreviewModal = ({
 
       <Animated.View
         style={{
-          backgroundColor: isDark
-            ? 'rgba(18, 22, 32, 0.84)'
-            : 'rgba(246, 241, 233, 0.86)',
-          borderColor: isDark
-            ? 'rgba(255, 255, 255, 0.24)'
-            : 'rgba(255, 255, 255, 0.72)',
-          borderRadius: 26,
-          borderWidth: 1,
-          elevation: 24,
+          backgroundColor: 'transparent',
+          borderColor: getLiquidGlassBorderColor(isDark),
+          borderRadius: 28,
+          borderWidth: StyleSheet.hairlineWidth,
+          elevation: 6,
           opacity: entrance,
           overflow: 'hidden',
-          shadowColor: '#000000',
-          shadowOffset: {width: 0, height: 18},
-          shadowOpacity: 0.36,
-          shadowRadius: 28,
           transform: [{scale}],
           width: cardWidth,
+          maxHeight: cardMaxHeight,
         }}>
-        <BlurView
-          experimentalBlurMethod="dimezisBlurView"
-          blurReductionFactor={2}
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
-          tint={isDark ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'}
-          intensity={isDark ? 80 : 84}
-        />
+        <LiquidGlassBackdrop variant="modal" isDark={isDark} topRimInset={22} />
+        <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
 
         {/* Top 16:9 trailer / backdrop stage */}
         <View
           style={{
             aspectRatio: 16 / 9,
-            backgroundColor: '#0F131C',
+            backgroundColor: colors.surfaceContainer,
             overflow: 'hidden',
             position: 'relative',
             width: '100%',
@@ -351,6 +337,7 @@ const RichTitlePreviewModal = ({
             <Image
               source={{uri: details.backdrop}}
               resizeMode="cover"
+              resizeMethod="resize"
               style={StyleSheet.absoluteFill}
             />
           ) : null}
@@ -399,7 +386,7 @@ const RichTitlePreviewModal = ({
             </View>
           ) : (
             <LinearGradient
-              colors={['rgba(15, 19, 28, 0.12)', 'rgba(15, 19, 28, 0.68)']}
+              colors={['transparent', 'rgba(0, 0, 0, 0.56)']}
               style={StyleSheet.absoluteFill}
             />
           )}
@@ -409,7 +396,7 @@ const RichTitlePreviewModal = ({
               pointerEvents="none"
               style={{
                 alignItems: 'center',
-                backgroundColor: 'rgba(15, 19, 28, 0.64)',
+                backgroundColor: 'rgba(17, 19, 22, 0.72)',
                 borderRadius: 999,
                 bottom: 12,
                 flexDirection: 'row',
@@ -437,45 +424,45 @@ const RichTitlePreviewModal = ({
               zIndex: 10,
             }}>
             {details.trailerUrl ? (
-              <TouchableOpacity
-                activeOpacity={0.78}
+              <Pressable
+                hitSlop={4}
                 accessibilityRole="button"
                 accessibilityLabel={muted ? 'Unmute trailer' : 'Mute trailer'}
+                android_ripple={{color: 'rgba(255, 255, 255, 0.22)', borderless: true}}
                 onPress={() => setMuted(value => !value)}
                 style={{
                   alignItems: 'center',
-                  backgroundColor: 'rgba(15, 19, 28, 0.70)',
-                  borderColor: 'rgba(255, 255, 255, 0.24)',
+                  backgroundColor: 'rgba(17, 19, 22, 0.72)',
                   borderRadius: 18,
-                  borderWidth: StyleSheet.hairlineWidth,
-                  height: 34,
+                  height: 36,
                   justifyContent: 'center',
-                  width: 34,
+                  overflow: 'hidden',
+                  width: 36,
                 }}>
                 <MaterialCommunityIcons
                   name={muted ? 'volume-off' : 'volume-high'}
-                  size={17}
+                  size={18}
                   color="#F5F3EE"
                 />
-              </TouchableOpacity>
+              </Pressable>
             ) : null}
-            <TouchableOpacity
-              activeOpacity={0.78}
+            <Pressable
+              hitSlop={4}
               accessibilityRole="button"
               accessibilityLabel="Close preview"
+              android_ripple={{color: 'rgba(255, 255, 255, 0.22)', borderless: true}}
               onPress={onDismiss}
               style={{
                 alignItems: 'center',
-                backgroundColor: 'rgba(15, 19, 28, 0.70)',
-                borderColor: 'rgba(255, 255, 255, 0.24)',
+                backgroundColor: 'rgba(17, 19, 22, 0.72)',
                 borderRadius: 18,
-                borderWidth: StyleSheet.hairlineWidth,
-                height: 34,
+                height: 36,
                 justifyContent: 'center',
-                width: 34,
+                overflow: 'hidden',
+                width: 36,
               }}>
               <MaterialCommunityIcons name="close" size={18} color="#F5F3EE" />
-            </TouchableOpacity>
+            </Pressable>
           </View>
         </View>
 
@@ -515,10 +502,10 @@ const RichTitlePreviewModal = ({
                   <View
                     key={String(chip)}
                     style={{
-                      backgroundColor: colors.surfaceContainerHigh,
+                      backgroundColor: colors.surfaceContainerLow,
                       borderColor: colors.outlineVariant,
                       borderRadius: 999,
-                      borderWidth: StyleSheet.hairlineWidth,
+                      borderWidth: 1,
                       paddingHorizontal: 9,
                       paddingVertical: 2.5,
                     }}>
@@ -543,10 +530,10 @@ const RichTitlePreviewModal = ({
 
           <View style={{alignItems: 'center', flexDirection: 'row', gap: 10, marginTop: 4}}>
             {activePreview.onOpenDetails ? (
-              <TouchableOpacity
-                activeOpacity={0.82}
+              <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="View full details"
+                android_ripple={{color: 'rgba(255, 255, 255, 0.2)', borderless: false}}
                 onPress={handleOpenDetails}
                 style={{
                   alignItems: 'center',
@@ -556,6 +543,8 @@ const RichTitlePreviewModal = ({
                   flexDirection: 'row',
                   gap: 6,
                   justifyContent: 'center',
+                  minHeight: 44,
+                  overflow: 'hidden',
                   paddingVertical: 11,
                 }}>
                 <MaterialCommunityIcons
@@ -568,13 +557,16 @@ const RichTitlePreviewModal = ({
                   style={{color: colors.onPrimary, fontWeight: '700'}}>
                   View Details
                 </AppText>
-              </TouchableOpacity>
+              </Pressable>
             ) : null}
             {details.youtubeKey && !isTV ? (
-              <TouchableOpacity
-                activeOpacity={0.78}
+              <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Open trailer on YouTube"
+                android_ripple={{
+                  color: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.08)',
+                  borderless: false,
+                }}
                 onPress={() =>
                   Linking.openURL(
                     `https://www.youtube.com/watch?v=${encodeURIComponent(
@@ -584,12 +576,14 @@ const RichTitlePreviewModal = ({
                 }
                 style={{
                   alignItems: 'center',
-                  backgroundColor: colors.surfaceContainerHigh,
+                  backgroundColor: colors.surfaceContainerLow,
                   borderColor: colors.outlineVariant,
                   borderRadius: 999,
-                  borderWidth: StyleSheet.hairlineWidth,
+                  borderWidth: 1,
                   flexDirection: 'row',
                   gap: 5,
+                  minHeight: 44,
+                  overflow: 'hidden',
                   paddingHorizontal: 14,
                   paddingVertical: 11,
                 }}>
@@ -599,10 +593,11 @@ const RichTitlePreviewModal = ({
                   style={{color: colors.onSurface, fontWeight: '600'}}>
                   YouTube
                 </AppText>
-              </TouchableOpacity>
+              </Pressable>
             ) : null}
           </View>
         </View>
+        </ScrollView>
       </Animated.View>
     </View>
   );

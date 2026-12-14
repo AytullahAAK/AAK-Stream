@@ -3,16 +3,19 @@ import RemovableSubtitleRow from '../RemovableSubtitleRow';
 import {languageLabel} from '../../lib/player/languageLabel';
 import {isRemotePlaybackCanceled} from '../../lib/remote/remotePlaybackErrors';
 import * as DocumentPicker from 'expo-document-picker';
-import React, {useEffect, useState} from 'react';
-import {Pressable, View} from 'react-native';
+import React, {useEffect, useRef, useState} from 'react';
+import {ActivityIndicator, Pressable, View} from 'react-native';
+import {Host, Slider} from '@expo/ui/jetpack-compose';
+import {fillMaxWidth} from '@expo/ui/jetpack-compose/modifiers';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import {MAX_PLAYER_DELAY_MS, formatDelay} from '../PlayerDelayControl';
 import AppText from '../ui/Text';
-import {useM3Colors} from '../../theme/M3PaletteContext';
+import {useM3Colors, useM3HostTheme} from '../../theme/M3PaletteContext';
+import {rippleColor} from '../ui/rippleColor';
 import SearchSubtitles, {FoundSubtitle} from '../SearchSubtitles';
 import {useRemoteStore} from '../../lib/remote/remoteStore';
 import {remotePlaybackManager} from '../../lib/remote/remotePlaybackManager';
-import {vegaCastService} from '../../lib/remote/vegaCastService';
+import {RemoteVolumeRow} from './RemoteVolumeRow';
 import {
   RemoteAudioTrack,
   RemoteQuality,
@@ -55,7 +58,11 @@ export type RemoteSheetType =
   | 'subtitles'
   | 'quality'
   | 'speed'
+  | 'volume'
+  | 'sleep'
   | 'episodes';
+
+export type RemoteSleepOption = 'off' | 'end' | number;
 
 interface RemoteSettingsSheetsProps {
   savedSubtitles?: SavedSubtitle[];
@@ -70,18 +77,220 @@ interface RemoteSettingsSheetsProps {
   onSelectAudio?: (track: RemoteAudioTrack) => void;
   onSelectSubtitle?: (track?: RemoteSubtitleTrack) => void;
   onSelectQuality?: (q: RemoteQuality) => void;
+  sleepOption?: RemoteSleepOption;
+  sleepRemainingSec?: number | null;
+  onSelectSleep?: (option: RemoteSleepOption) => void;
   /** Starting text for the online subtitle search. */
   subtitleSearchQuery?: string;
 }
 
-const SPEEDS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+const SPEEDS = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+const VOLUME_BOOST_PRESETS = [1.0, 1.25, 1.5, 1.75, 2.0];
+const BOOST_AMBER = '#FFB74D';
+
+const RemoteVolumeBoostControl: React.FC = () => {
+  const colors = useM3Colors();
+  const hostTheme = useM3HostTheme();
+  const applied = useRemoteStore(state => state.volumeBoost);
+  const [draft, setDraft] = useState(applied);
+  const [applying, setApplying] = useState(false);
+  const [error, setError] = useState<string>();
+  const dragRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setDraft(applied);
+  }, [applied]);
+
+  const apply = (nextBoost: number) => {
+    const snapped = Math.round(Math.max(1, Math.min(2, nextBoost)) * 20) / 20;
+    setDraft(snapped);
+    dragRef.current = null;
+    if (Math.abs(snapped - useRemoteStore.getState().volumeBoost) < 0.01) return;
+    setApplying(true);
+    setError(undefined);
+    remotePlaybackManager
+      .applyVolumeBoost(snapped)
+      .catch((err: Error) => {
+        if (!isRemotePlaybackCanceled(err)) {
+          setError(err.message || 'Unable to apply volume boost');
+        }
+      })
+      .finally(() => setApplying(false));
+  };
+
+  const boosted = draft > 1.01;
+  const percent = Math.round(draft * 100);
+
+  return (
+    <View style={{paddingHorizontal: 16, paddingTop: 14, gap: 10}}>
+      <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'}}>
+        <View style={{flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1}}>
+          <MaterialCommunityIcons
+            name="volume-vibrate"
+            size={20}
+            color={boosted ? BOOST_AMBER : colors.onSurfaceVariant}
+          />
+          <View style={{flex: 1}}>
+            <AppText role="titleSmall" style={{color: colors.onSurface}}>
+              Volume boost
+            </AppText>
+            <AppText role="bodySmall" style={{color: colors.onSurfaceVariant}}>
+              Amplifies quiet dialogue up to 200%
+            </AppText>
+          </View>
+        </View>
+        <View style={{flexDirection: 'row', alignItems: 'center', gap: 6}}>
+          {applying ? <ActivityIndicator size="small" color={BOOST_AMBER} /> : null}
+          <View
+            style={{
+              backgroundColor: boosted ? 'rgba(255, 183, 77, 0.18)' : colors.surfaceContainerHighest,
+              borderColor: boosted ? 'rgba(255, 183, 77, 0.45)' : 'transparent',
+              borderRadius: 999,
+              borderWidth: boosted ? 1 : 0,
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+            }}>
+            <AppText
+              role="labelMedium"
+              style={{
+                color: boosted ? BOOST_AMBER : colors.onSurfaceVariant,
+                fontVariant: ['tabular-nums'],
+              }}>
+              {boosted ? `${percent}% (+${percent - 100}%)` : 'Off · 100%'}
+            </AppText>
+          </View>
+        </View>
+      </View>
+
+      <View style={{flexDirection: 'row', alignItems: 'center', gap: 6}}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Decrease volume boost"
+          disabled={applying || draft <= 1.01}
+          onPress={() => apply(draft - 0.1)}
+          style={{
+            alignItems: 'center',
+            backgroundColor: colors.surfaceContainerHighest,
+            borderRadius: 18,
+            height: 36,
+            justifyContent: 'center',
+            opacity: applying || draft <= 1.01 ? 0.38 : 1,
+            width: 36,
+          }}>
+          <MaterialCommunityIcons name="minus" size={18} color={colors.onSurface} />
+        </Pressable>
+        <View style={{flex: 1, minHeight: 40, justifyContent: 'center'}}>
+          <Host matchContents={{vertical: true}} style={{width: '100%'}} {...hostTheme}>
+            <Slider
+              value={draft}
+              min={1}
+              max={2}
+              colors={{
+                thumbColor: boosted ? BOOST_AMBER : colors.primary,
+                activeTrackColor: boosted ? BOOST_AMBER : colors.primary,
+                inactiveTrackColor: colors.surfaceContainerHighest,
+              }}
+              onValueChange={next => {
+                dragRef.current = next;
+                setDraft(Math.round(Math.max(1, Math.min(2, next)) * 20) / 20);
+              }}
+              onValueChangeFinished={() => {
+                if (dragRef.current !== null) apply(dragRef.current);
+              }}
+              modifiers={[fillMaxWidth()]}
+            />
+          </Host>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Increase volume boost"
+          disabled={applying || draft >= 1.99}
+          onPress={() => apply(draft + 0.1)}
+          style={{
+            alignItems: 'center',
+            backgroundColor: colors.surfaceContainerHighest,
+            borderRadius: 18,
+            height: 36,
+            justifyContent: 'center',
+            opacity: applying || draft >= 1.99 ? 0.38 : 1,
+            width: 36,
+          }}>
+          <MaterialCommunityIcons name="plus" size={18} color={colors.onSurface} />
+        </Pressable>
+      </View>
+
+      <View style={{flexDirection: 'row', gap: 8}}>
+        {VOLUME_BOOST_PRESETS.map(level => {
+          const active = Math.abs(applied - level) < 0.03;
+          const isBoostedPreset = level > 1.01;
+          return (
+            <Pressable
+              key={level}
+              accessibilityRole="button"
+              accessibilityLabel={`Set volume boost to ${Math.round(level * 100)} percent`}
+              disabled={applying}
+              onPress={() => apply(level)}
+              style={{
+                alignItems: 'center',
+                backgroundColor: active
+                  ? isBoostedPreset
+                    ? 'rgba(255, 183, 77, 0.22)'
+                    : colors.primaryContainer
+                  : colors.surfaceContainerHigh,
+                borderColor: active
+                  ? isBoostedPreset
+                    ? BOOST_AMBER
+                    : colors.primary
+                  : 'transparent',
+                borderRadius: 14,
+                borderWidth: active ? 1 : 0,
+                flex: 1,
+                opacity: applying ? 0.65 : 1,
+                paddingVertical: 10,
+              }}>
+              <AppText
+                role="labelMedium"
+                style={{
+                  color: active
+                    ? isBoostedPreset
+                      ? BOOST_AMBER
+                      : colors.onPrimaryContainer
+                    : colors.onSurface,
+                  fontVariant: ['tabular-nums'],
+                }}>
+                {Math.round(level * 100)}%
+              </AppText>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {error ? (
+        <AppText role="bodySmall" style={{color: colors.error}}>
+          {error}
+        </AppText>
+      ) : null}
+    </View>
+  );
+};
+const SLEEP_PRESETS: Array<{value: RemoteSleepOption; label: string; detail?: string}> = [
+  {value: 'off', label: 'Off', detail: 'Play continuously'},
+  {value: 15, label: '15 minutes'},
+  {value: 30, label: '30 minutes'},
+  {value: 45, label: '45 minutes'},
+  {value: 60, label: '1 hour'},
+  {value: 90, label: '1 hour 30 minutes'},
+  {value: 'end', label: 'End of episode', detail: 'Pause when current video finishes'},
+];
 
 const TITLES: Record<RemoteSheetType, string> = {
-  server: 'Server',
+  server: 'Server & Source',
   audio: 'Audio',
   subtitles: 'Subtitles',
   quality: 'Quality',
   speed: 'Playback speed',
+  volume: 'Receiver volume',
+  sleep: 'Sleep timer',
   episodes: 'Episodes',
 };
 
@@ -104,7 +313,7 @@ const DelayStepButton: React.FC<{
       disabled={disabled}
       onPress={onPress}
       onLongPress={onLongPress}
-      android_ripple={{color: colors.onSurface, borderless: true}}
+      android_ripple={{color: rippleColor(colors.onSurface), borderless: true}}
       style={{
         alignItems: 'center',
         backgroundColor: colors.surfaceContainerHighest,
@@ -295,6 +504,9 @@ export const RemoteSettingsSheets: React.FC<RemoteSettingsSheetsProps> = ({
   onSelectAudio,
   onSelectSubtitle,
   onSelectQuality,
+  sleepOption = 'off',
+  sleepRemainingSec,
+  onSelectSleep,
   subtitleSearchQuery,
 }) => {
   const [searchQuery, setSearchQuery] = useState(subtitleSearchQuery || '');
@@ -311,6 +523,14 @@ export const RemoteSettingsSheets: React.FC<RemoteSettingsSheetsProps> = ({
   const activeQualityId = useRemoteStore(state => state.activeQualityId);
   const playbackRate = useRemoteStore(state => state.playbackRate);
   const connectedDevice = useRemoteStore(state => state.connectedDevice);
+  const volume = useRemoteStore(state => state.volume);
+  const isMuted = useRemoteStore(state => state.isMuted);
+  const lastVolumeRef = React.useRef(volume > 0.05 ? volume : 0.5);
+  useEffect(() => {
+    if (volume > 0.05 && !isMuted) {
+      lastVolumeRef.current = volume;
+    }
+  }, [volume, isMuted]);
 
   if (isTV) return null;
 
@@ -320,9 +540,6 @@ export const RemoteSettingsSheets: React.FC<RemoteSettingsSheetsProps> = ({
   };
 
   const handleSelectSpeed = (speed: number) => {
-    if(connectedDevice?.type==='vega-cast'){
-      void vegaCastService.command('SPEED',speed).catch(error=>useRemoteStore.getState().setErrorMessage(error.message));return;
-    }
     const client = remotePlaybackManager.getCastClient();
     if (!client || connectedDevice?.type !== 'cast') {
       useRemoteStore
@@ -566,11 +783,84 @@ export const RemoteSettingsSheets: React.FC<RemoteSettingsSheetsProps> = ({
         return SPEEDS.map(speed => (
           <RemoteSheetOption
             key={speed}
-            title={speed === 1 ? 'Normal' : `${speed}x`}
+            icon="speedometer"
+            title={speed === 1 ? 'Normal (1.0x)' : `${speed}x`}
             selected={playbackRate === speed}
             onPress={() => select(() => handleSelectSpeed(speed))}
           />
         ));
+
+      case 'volume':
+        return (
+          <View style={{paddingBottom: 12}}>
+            {!connectedDevice ? (
+              <RemoteSheetEmpty text="Connect to a Google Cast or DLNA device to adjust receiver volume" />
+            ) : (
+              <>
+                <RemoteVolumeRow
+                  header={<RemoteSheetSectionLabel text={connectedDevice.name} />}
+                />
+                <RemoteSheetOption
+                  icon={isMuted || volume <= 0 ? 'volume-high' : 'volume-off'}
+                  title={isMuted || volume <= 0 ? 'Restore audio (50%+)' : 'Silence TV audio'}
+                  supportingText={isMuted || volume <= 0 ? 'Restore previous volume level' : 'Set receiver volume to 0% without pausing'}
+                  selected={isMuted || volume <= 0}
+                  onPress={() => {
+                    const target = isMuted || volume <= 0 ? lastVolumeRef.current : 0;
+                    remotePlaybackManager.setVolume(target).catch(() => {});
+                  }}
+                />
+                <RemoteSheetSectionLabel text="Quick presets" />
+                <View style={{flexDirection: 'row', gap: 8, paddingHorizontal: 16}}>
+                  {[0.25, 0.5, 0.75, 1.0].map(level => (
+                    <Pressable
+                      key={level}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Set volume to ${Math.round(level * 100)} percent`}
+                      onPress={() => {
+                        remotePlaybackManager.setVolume(level).catch(() => {});
+                      }}
+                      style={{
+                        alignItems: 'center',
+                        backgroundColor: colors.surfaceContainerHigh,
+                        borderRadius: 14,
+                        flex: 1,
+                        paddingVertical: 11,
+                      }}>
+                      <AppText role="labelLarge" style={{color: colors.onSurface}}>
+                        {Math.round(level * 100)}%
+                      </AppText>
+                    </Pressable>
+                  ))}
+                </View>
+                <RemoteVolumeBoostControl />
+              </>
+            )}
+          </View>
+        );
+
+      case 'sleep':
+        return (
+          <>
+            {sleepRemainingSec !== null && sleepRemainingSec !== undefined && sleepRemainingSec > 0 ? (
+              <AppText
+                role="bodyMedium"
+                style={{color: colors.primary, paddingHorizontal: 16, paddingBottom: 6}}>
+                {`Pausing in ${Math.floor(sleepRemainingSec / 60)}m ${(sleepRemainingSec % 60).toString().padStart(2, '0')}s`}
+              </AppText>
+            ) : null}
+            {SLEEP_PRESETS.map(preset => (
+              <RemoteSheetOption
+                key={String(preset.value)}
+                icon={preset.value === 'off' ? 'timer-off-outline' : 'timer-outline'}
+                title={preset.label}
+                supportingText={preset.detail}
+                selected={sleepOption === preset.value}
+                onPress={() => select(() => onSelectSleep?.(preset.value))}
+              />
+            ))}
+          </>
+        );
 
       case 'episodes':
         return !episodes || episodes.length === 0 ? (
@@ -599,6 +889,7 @@ export const RemoteSettingsSheets: React.FC<RemoteSettingsSheetsProps> = ({
     <RemoteSheet
       visible={Boolean(sheetType)}
       title={sheetType ? TITLES[sheetType] : ''}
+      enableContentPanningGesture={sheetType !== 'volume'}
       onClose={onClose}>
       {renderContent()}
     </RemoteSheet>

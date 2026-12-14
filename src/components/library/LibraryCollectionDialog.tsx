@@ -6,6 +6,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  StyleSheet,
   TextInput,
   useWindowDimensions,
   View,
@@ -27,8 +28,13 @@ import useWatchListStore from '../../lib/zustand/watchListStore';
 import useLocalContentStore from '../../lib/zustand/localContentStore';
 import {localContentId, localLibraryItem} from '../../lib/localContent/library';
 import {useM3Colors} from '../../theme/M3PaletteContext';
+import {getThemeFromColors} from '../../theme/tokens';
 import {readableOnColor} from '../../theme/seeds';
 import {TVFocusable} from '../tv';
+import {
+  LiquidGlassBackdrop,
+  getLiquidGlassBorderColor,
+} from '../ui/LiquidGlassBackdrop';
 import AppText from '../ui/Text';
 import LibraryIcon from './LibraryIcon';
 
@@ -61,6 +67,7 @@ const LibraryCollectionDialog = ({
   onSaved,
 }: LibraryCollectionDialogProps) => {
   const colors = useM3Colors();
+  const {isDark} = getThemeFromColors(colors);
   const focusBorderColor = useTVFocusBorderColor();
   const {width: screenWidth, height: screenHeight} = useWindowDimensions();
   const watchList = useWatchListStore(state => state.watchList);
@@ -647,14 +654,16 @@ const LibraryCollectionDialog = ({
         />
         <View
           style={{
-            backgroundColor: colors.surfaceContainerHigh,
-            borderColor: colors.outlineVariant,
+            backgroundColor: 'transparent',
+            borderColor: getLiquidGlassBorderColor(isDark),
             borderRadius: 28,
-            borderWidth: isTV ? 1 : 0,
+            borderWidth: StyleSheet.hairlineWidth,
             maxHeight: maxDialogHeight,
+            overflow: 'hidden',
             padding: isTV ? 28 : 22,
             width: dialogWidth,
           }}>
+          <LiquidGlassBackdrop variant="modal" isDark={isDark} topRimInset={22} />
           {view === 'pick' ? renderPicker() : renderEditor()}
         </View>
       </View>

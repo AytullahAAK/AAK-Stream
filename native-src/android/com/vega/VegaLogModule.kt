@@ -59,7 +59,8 @@ class VegaLogModule(reactContext: ReactApplicationContext) : ReactContextBaseJav
                     if (!extraHeader.isNullOrBlank()) appendLine(VegaLog.sanitize(extraHeader))
                     appendLine("----")
                 }
-                val file = File(context.cacheDir, "vega-logs.txt")
+                File(context.cacheDir, "vega-logs.txt").delete()
+                val file = File(context.cacheDir, "aak-stream-logs.txt")
                 file.writeText(header + VegaLog.readAll())
                 val uri = FileProvider.getUriForFile(
                     context, "${context.packageName}.FileSystemFileProvider", file,

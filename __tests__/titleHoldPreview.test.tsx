@@ -1,6 +1,13 @@
 import React from 'react';
 import renderer, {act} from 'react-test-renderer';
-import {Image, Text, TouchableOpacity, View} from 'react-native';
+import {Image, Text, View} from 'react-native';
+
+const findPosterCards = (root: renderer.ReactTestInstance) =>
+  root.findAll(
+    node =>
+      node.props?.delayLongPress === 350 &&
+      Boolean(node.props?.android_ripple),
+  );
 
 const mockNavigate = jest.fn();
 const mockHapticTrigger = jest.fn();
@@ -350,7 +357,7 @@ describe('Slider and TitlePreviewHost interactions', () => {
       tree = renderSliderWithHost(true);
     });
 
-    const cards = tree.root.findAllByType(TouchableOpacity);
+    const cards = findPosterCards(tree.root);
     expect(cards).toHaveLength(3);
 
     act(() => {
@@ -421,7 +428,7 @@ describe('Slider and TitlePreviewHost interactions', () => {
       tree = renderSliderWithHost(true);
     });
 
-    const cards = tree.root.findAllByType(TouchableOpacity);
+    const cards = findPosterCards(tree.root);
     expect(cards[2].props.onLongPress).toBeDefined();
     act(() => {
       cards[2].props.onLongPress();
@@ -437,7 +444,7 @@ describe('Slider and TitlePreviewHost interactions', () => {
     act(() => {
       useNavigationPreferencesStore.setState({holdPreviewEnabled: false});
     });
-    const disabledCards = tree.root.findAllByType(TouchableOpacity);
+    const disabledCards = findPosterCards(tree.root);
     expect(disabledCards[0].props.onLongPress).toBeUndefined();
     act(() => tree.unmount());
 
@@ -445,7 +452,7 @@ describe('Slider and TitlePreviewHost interactions', () => {
     act(() => {
       nonPreviewTree = renderSliderWithHost(false);
     });
-    const otherCards = nonPreviewTree.root.findAllByType(TouchableOpacity);
+    const otherCards = findPosterCards(nonPreviewTree.root);
     expect(otherCards[0].props.onLongPress).toBeUndefined();
     act(() => nonPreviewTree.unmount());
   });
@@ -461,7 +468,7 @@ describe('Slider and TitlePreviewHost interactions', () => {
       tree = renderSliderWithHost(true);
     });
 
-    const cards = tree.root.findAllByType(TouchableOpacity);
+    const cards = findPosterCards(tree.root);
     act(() => {
       cards[0].props.onLongPress();
     });

@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Platform,
   StyleSheet,
+  Text as SystemText,
   TextInput,
   ToastAndroid,
   View,
@@ -22,11 +23,16 @@ import {
   AAK_DARK_GLASS,
   AAK_LIGHT_GLASS,
 } from '../../theme/tokens';
+import {useResponsiveLayout, scaleValue} from '../../lib/layout/responsive';
+import {isTV} from '../../lib/tv';
 import {useAccountStore} from '../../lib/zustand/accountStore';
-import {localDemoAccountAdapter} from '../../lib/account/accountService';
+import {onlineAccountService} from '../../lib/account/accountService';
 
 type Props = NativeStackScreenProps<SettingsStackParamList, 'AccountAuth'>;
 type AuthTab = 'signin' | 'signup' | 'forgot';
+type AccountModeChoice = 'offline' | 'online';
+
+const SANS_FONT = Platform.select({android: 'sans-serif', ios: 'System'});
 
 const notify = (msg: string) => {
   if (Platform.OS === 'android') {
@@ -36,61 +42,67 @@ const notify = (msg: string) => {
 
 export default function AccountAuthScreen({navigation, route}: Props) {
   const initialMode = (route.params?.initialTab as AuthTab | undefined) ?? 'signin';
+  const [accountMode, setAccountMode] = useState<AccountModeChoice>('offline');
   const [tab, setTab] = useState<AuthTab>(initialMode);
   const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [resetNotice, setResetNotice] = useState<string | null>(null);
 
   const colors = useM3Colors();
   const {isDark} = useAAKTheme();
   const glass = isDark ? AAK_DARK_GLASS : AAK_LIGHT_GLASS;
+  const {uiScale} = useResponsiveLayout(isTV);
 
+  const localAccounts = useAccountStore(state => state.localAccounts);
   const isSigningIn = useAccountStore(state => state.isSigningIn);
-  const signInDemoEmail = useAccountStore(state => state.signInDemoEmail);
-  const signInDemoGoogle = useAccountStore(state => state.signInDemoGoogle);
-  const createDemoAccount = useAccountStore(state => state.createDemoAccount);
+  const createOfflineAccount = useAccountStore(state => state.createOfflineAccount);
+  const signInOfflineAccount = useAccountStore(state => state.signInOfflineAccount);
+  const signInOnlineAccount = useAccountStore(state => state.signInOnlineAccount);
+  const createOnlineAccount = useAccountStore(state => state.createOnlineAccount);
+
+  const onlineConfigured = onlineAccountService.isConfigured();
 
   const fieldBg = isDark
     ? 'rgba(10, 14, 22, 0.72)'
-    : 'rgba(255, 252, 246, 0.80)';
+    : 'rgba(255, 252, 246, 0.84)';
 
   const switchTab = (next: AuthTab) => {
     setError(null);
-    setResetNotice(null);
+    setPassword('');
+    setConfirmPassword('');
     setTab(next);
   };
 
-  const handleEmailSignIn = async () => {
+  const handleSignIn = async () => {
     setError(null);
-    if (!email.trim().includes('@')) {
-      setError('Enter a valid email address for the demo sign-in preview.');
+    if (!identifier.trim()) {
+      setError(
+        accountMode === 'offline'
+          ? 'Enter your Account ID (AAK-...), username, or email.'
+          : 'Enter your account email, username, or Account ID.',
+      );
       return;
     }
-    if (password.length < 4) {
-      setError('Enter at least 4 characters for the demo preview.');
+    if (!password) {
+      setError('Enter your password.');
       return;
     }
+
     try {
-      await signInDemoEmail(email, password);
-      notify('Signed in (Local UI Demo Preview)');
+      if (accountMode === 'online') {
+        await signInOnlineAccount(identifier, password);
+      } else {
+        const signedIn = await signInOfflineAccount(identifier, password);
+        notify(`Signed in (${signedIn.accountId})`);
+      }
       navigation.replace('AccountProfile');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to sign in');
-    }
-  };
-
-  const handleGoogleSignIn = async () => {
-    setError(null);
-    try {
-      await signInDemoGoogle();
-      notify('Google Preview Profile Active (Offline Demo)');
-      navigation.replace('AccountProfile');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to preview Google login');
     }
   };
 
@@ -100,8 +112,12 @@ export default function AccountAuthScreen({navigation, route}: Props) {
       setError('Enter your display name (at least 2 characters).');
       return;
     }
-    if (!email.trim().includes('@')) {
-      setError('Enter a valid email address.');
+    if (accountMode === 'online' && !email.trim().includes('@')) {
+      setError('Online accounts require a valid email address.');
+      return;
+    }
+    if (email.trim() && !email.trim().includes('@')) {
+      setError('Enter a valid email address or leave it blank.');
       return;
     }
     if (password.length < 6) {
@@ -112,23 +128,23 @@ export default function AccountAuthScreen({navigation, route}: Props) {
       setError('Passwords do not match.');
       return;
     }
+
     try {
-      await createDemoAccount(name, email, password);
-      notify('Local demo profile created');
+      if (accountMode === 'online') {
+        await createOnlineAccount(name, email, password);
+      } else {
+        const created = await createOfflineAccount({
+          displayName: name,
+          username: username.trim() || undefined,
+          email: email.trim() || undefined,
+          password,
+        });
+        notify(`Offline Account created: ${created.accountId}`);
+      }
       navigation.replace('AccountProfile');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to create profile');
+      setError(e instanceof Error ? e.message : 'Unable to create account');
     }
-  };
-
-  const handleForgotPassword = async () => {
-    setError(null);
-    if (!email.trim().includes('@')) {
-      setError('Enter the email address associated with your account.');
-      return;
-    }
-    const res = await localDemoAccountAdapter.requestPasswordReset(email);
-    setResetNotice(res.message);
   };
 
   return (
@@ -138,35 +154,97 @@ export default function AccountAuthScreen({navigation, route}: Props) {
           ? 'Sign In'
           : tab === 'signup'
             ? 'Create Account'
-            : 'Forgot Password'
+            : 'Account Recovery'
       }
-      subtitle="AAK Stream Account Ecosystem"
-      badgeText="UI Demo Preview">
-      {/* Honest Demo Banner */}
+      subtitle="AAK Stream Hybrid Identity"
+      badgeText={accountMode === 'offline' ? 'Offline Mode' : 'Cloud Backend'}>
+      {/* Mode Selector: Offline Local vs Online Cloud */}
+      <View
+        style={[
+          styles.modeSwitchWrap,
+          {backgroundColor: glass.fillStrong, borderColor: glass.borderStrong},
+        ]}>
+        {(
+          [
+            {id: 'offline', label: 'Offline Account', icon: 'shield-lock-outline'},
+            {id: 'online', label: 'Online Account', icon: 'cloud-outline'},
+          ] as const
+        ).map(opt => {
+          const active = accountMode === opt.id;
+          return (
+            <TVFocusable
+              key={opt.id}
+              onPress={() => {
+                setError(null);
+                setAccountMode(opt.id);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={opt.label}
+              borderRadius={14}
+              style={[
+                styles.modeBtn,
+                active && {backgroundColor: colors.primaryContainer},
+              ]}>
+              <MaterialCommunityIcons
+                name={opt.icon}
+                size={16}
+                color={active ? colors.onPrimaryContainer : colors.onSurfaceVariant}
+              />
+              <AppText
+                role={active ? 'labelMediumEmphasized' : 'labelMedium'}
+                style={{
+                  color: active
+                    ? colors.onPrimaryContainer
+                    : colors.onSurfaceVariant,
+                }}>
+                {opt.label}
+              </AppText>
+            </TVFocusable>
+          );
+        })}
+      </View>
+
+      {/* Honest Mode Info Banner */}
       <AccountGlassCard
         style={{
-          backgroundColor: isDark
-            ? 'rgba(59, 130, 246, 0.14)'
-            : 'rgba(59, 130, 246, 0.10)',
-          borderColor: 'rgba(59, 130, 246, 0.35)',
+          backgroundColor:
+            accountMode === 'offline'
+              ? isDark
+                ? 'rgba(52, 211, 153, 0.12)'
+                : 'rgba(16, 185, 129, 0.10)'
+              : isDark
+                ? 'rgba(217, 155, 48, 0.14)'
+                : 'rgba(217, 155, 48, 0.11)',
+          borderColor:
+            accountMode === 'offline'
+              ? 'rgba(52, 211, 153, 0.35)'
+              : 'rgba(217, 155, 48, 0.38)',
         }}>
         <View style={styles.bannerRow}>
           <MaterialCommunityIcons
-            name="cloud-sync-outline"
+            name={
+              accountMode === 'offline'
+                ? 'database-lock-outline'
+                : 'cloud-alert-outline'
+            }
             size={20}
-            color={AAK_BRAND.accentSteel}
+            color={accountMode === 'offline' ? '#34D399' : AAK_BRAND.accentGold}
           />
-          <AppText
-            role="bodySmall"
-            style={{color: colors.onSurface, flex: 1, lineHeight: 18}}>
-            Cloud authentication & server sync are scheduled for the backend
-            phase. Signing in below previews the profile experience locally
-            without transmitting credentials.
-          </AppText>
+          <SystemText
+            style={[
+              styles.sansInfo,
+              {color: colors.onSurface},
+            ]}>
+            {accountMode === 'offline'
+              ? 'Offline Accounts work without internet, assign a unique AAK Account ID, and seal credentials inside Android Keystore. Offline identities stay on this device until future cloud sync.'
+              : onlineConfigured
+                ? 'Sign in or register using the AAK Stream cloud server.'
+                : 'Cloud authentication, server sync, bKash/Nagad billing & admin lookup require the AAK Cloud Server, which is not connected in this build. Use Offline Account on this device.'}
+          </SystemText>
         </View>
       </AccountGlassCard>
 
-      {/* Mode Switcher */}
+      {/* Action Tabs */}
       <View
         style={[
           styles.tabBar,
@@ -176,7 +254,7 @@ export default function AccountAuthScreen({navigation, route}: Props) {
           [
             {id: 'signin', label: 'Sign In'},
             {id: 'signup', label: 'Create Account'},
-            {id: 'forgot', label: 'Reset'},
+            {id: 'forgot', label: 'Recovery'},
           ] as const
         ).map(item => {
           const active = tab === item.id;
@@ -184,12 +262,11 @@ export default function AccountAuthScreen({navigation, route}: Props) {
             <TVFocusable
               key={item.id}
               onPress={() => switchTab(item.id)}
+              accessibilityRole="button"
               borderRadius={14}
               style={[
                 styles.tabBtn,
-                active && {
-                  backgroundColor: colors.primaryContainer,
-                },
+                active && {backgroundColor: colors.primaryContainer},
               ]}>
               <AppText
                 role={active ? 'labelLargeEmphasized' : 'labelLarge'}
@@ -209,62 +286,97 @@ export default function AccountAuthScreen({navigation, route}: Props) {
         <AccountGlassCard>
           <View style={styles.brandIntro}>
             <AakBrandMark size="sm" showWordmark={false} />
-            <View style={{flex: 1}}>
+            <View style={{flex: 1, gap: 2}}>
               <AppText role="titleMediumEmphasized" style={{color: colors.onSurface}}>
-                Welcome back to AAK Stream
+                {accountMode === 'offline'
+                  ? 'Sign In to Offline Account'
+                  : 'Sign In with Cloud Account'}
               </AppText>
-              <AppText role="bodySmall" style={{color: colors.onSurfaceVariant}}>
-                Preview your AAK Stream identity & membership dashboard
-              </AppText>
+              <SystemText style={[styles.sansHint, {color: colors.onSurfaceVariant}]}>
+                {accountMode === 'offline'
+                  ? 'Verify password against this device’s Android Keystore vault'
+                  : 'Requires live AAK Cloud Server connectivity'}
+              </SystemText>
             </View>
           </View>
 
-          {/* Google Sign-In Presentation */}
-          <TVFocusable
-            disabled={isSigningIn}
-            onPress={handleGoogleSignIn}
-            borderRadius={16}
-            style={[
-              styles.googleButton,
-              {
-                backgroundColor: isDark ? '#F4F2ED' : '#1D1B18',
-              },
-            ]}>
-            <MaterialCommunityIcons
-              name="google"
-              size={20}
-              color={isDark ? '#1D1B18' : '#F4F2ED'}
-            />
-            <AppText
-              role="titleSmallEmphasized"
-              style={{color: isDark ? '#1D1B18' : '#F4F2ED'}}>
-              Continue with Google (Demo UI)
-            </AppText>
-          </TVFocusable>
+          {accountMode === 'offline' && localAccounts.length > 0 ? (
+            <View style={styles.savedListBlock}>
+              <SystemText style={[styles.sansLabel, {color: colors.onSurfaceVariant}]}>
+                Saved Accounts on This Device
+              </SystemText>
+              <View style={styles.savedChipsWrap}>
+                {localAccounts.map(acc => {
+                  const selected =
+                    identifier.trim().toUpperCase() === acc.accountId;
+                  return (
+                    <TVFocusable
+                      key={acc.accountId}
+                      onPress={() => {
+                        setError(null);
+                        setIdentifier(acc.accountId);
+                      }}
+                      borderRadius={12}
+                      style={[
+                        styles.savedChip,
+                        {
+                          backgroundColor: selected
+                            ? colors.primaryContainer
+                            : glass.pillFill,
+                          borderColor: selected
+                            ? colors.primary
+                            : glass.borderStrong,
+                        },
+                      ]}>
+                      <SystemText
+                        style={[
+                          styles.sansChipTitle,
+                          {
+                            color: selected
+                              ? colors.onPrimaryContainer
+                              : colors.onSurface,
+                          },
+                        ]}>
+                        {`${acc.displayName} (@${acc.username})`}
+                      </SystemText>
+                      <SystemText
+                        style={[
+                          styles.monoMini,
+                          {
+                            color: selected
+                              ? colors.onPrimaryContainer
+                              : colors.onSurfaceVariant,
+                          },
+                        ]}>
+                        {acc.accountId}
+                      </SystemText>
+                    </TVFocusable>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
 
-          <View style={styles.orRow}>
-            <View style={[styles.orLine, {backgroundColor: glass.border}]} />
-            <AppText role="labelSmall" style={{color: colors.onSurfaceVariant}}>
-              OR EMAIL LOGIN PREVIEW
-            </AppText>
-            <View style={[styles.orLine, {backgroundColor: glass.border}]} />
-          </View>
-
-          {/* Email Login Form */}
           <View style={styles.fieldGroup}>
-            <AppText role="labelMedium" style={{color: colors.onSurfaceVariant}}>
-              Email Address
-            </AppText>
+            <SystemText style={[styles.sansLabel, {color: colors.onSurfaceVariant}]}>
+              {accountMode === 'offline'
+                ? 'Account ID, Username, or Email'
+                : 'Account ID or Email'}
+            </SystemText>
             <TextInput
-              value={email}
+              value={identifier}
               onChangeText={t => {
                 setError(null);
-                setEmail(t);
+                setIdentifier(t);
               }}
-              keyboardType="email-address"
               autoCapitalize="none"
               autoCorrect={false}
-              placeholder="name@example.com"
+              accessibilityLabel="Account identifier"
+              placeholder={
+                accountMode === 'offline'
+                  ? 'AAK-XXXX-XXXX-XXXX or @username'
+                  : 'name@example.com'
+              }
               placeholderTextColor={colors.onSurfaceVariant}
               style={[
                 styles.input,
@@ -278,9 +390,9 @@ export default function AccountAuthScreen({navigation, route}: Props) {
           </View>
 
           <View style={styles.fieldGroup}>
-            <AppText role="labelMedium" style={{color: colors.onSurfaceVariant}}>
+            <SystemText style={[styles.sansLabel, {color: colors.onSurfaceVariant}]}>
               Password
-            </AppText>
+            </SystemText>
             <View
               style={[
                 styles.passwordWrap,
@@ -293,12 +405,14 @@ export default function AccountAuthScreen({navigation, route}: Props) {
                   setPassword(t);
                 }}
                 secureTextEntry={!showPassword}
-                placeholder="Enter demo password"
+                accessibilityLabel="Password"
+                placeholder="Enter your password"
                 placeholderTextColor={colors.onSurfaceVariant}
                 style={[styles.passwordInput, {color: colors.onSurface}]}
               />
               <TVFocusable
                 onPress={() => setShowPassword(v => !v)}
+                accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
                 borderRadius={10}
                 style={styles.eyeBtn}>
                 <MaterialCommunityIcons
@@ -310,24 +424,21 @@ export default function AccountAuthScreen({navigation, route}: Props) {
             </View>
           </View>
 
-          <View style={styles.inlineLinkRow}>
-            <TVFocusable
-              onPress={() => switchTab('forgot')}
-              borderRadius={10}
-              style={{paddingVertical: 4, paddingHorizontal: 6}}>
-              <AppText role="labelMediumEmphasized" style={{color: colors.primary}}>
-                Forgot Password?
-              </AppText>
-            </TVFocusable>
-          </View>
-
           {error ? <ErrorBox text={error} /> : null}
 
           <TVFocusable
             disabled={isSigningIn}
-            onPress={handleEmailSignIn}
+            onPress={handleSignIn}
+            accessibilityRole="button"
             borderRadius={16}
-            style={[styles.primaryCta, {backgroundColor: colors.primary}]}>
+            style={[
+              styles.primaryCta,
+              {
+                backgroundColor: colors.primary,
+                minHeight: scaleValue(48, uiScale),
+                opacity: isSigningIn ? 0.68 : 1,
+              },
+            ]}>
             {isSigningIn ? (
               <ActivityIndicator size="small" color={colors.onPrimary} />
             ) : (
@@ -338,7 +449,11 @@ export default function AccountAuthScreen({navigation, route}: Props) {
               />
             )}
             <AppText role="titleSmallEmphasized" style={{color: colors.onPrimary}}>
-              Sign In (Demo Preview)
+              {isSigningIn
+                ? 'Verifying Credentials…'
+                : accountMode === 'offline'
+                  ? 'Sign In Offline'
+                  : 'Sign In Online'}
             </AppText>
           </TVFocusable>
         </AccountGlassCard>
@@ -347,22 +462,27 @@ export default function AccountAuthScreen({navigation, route}: Props) {
       {tab === 'signup' ? (
         <AccountGlassCard>
           <AppText role="titleMediumEmphasized" style={{color: colors.onSurface}}>
-            Create Your AAK Profile
+            {accountMode === 'offline'
+              ? 'Create Offline AAK Account'
+              : 'Register Cloud Account'}
           </AppText>
-          <AppText role="bodySmall" style={{color: colors.onSurfaceVariant}}>
-            Set up your display name and email layout ahead of cloud sync launch.
-          </AppText>
+          <SystemText style={[styles.sansHint, {color: colors.onSurfaceVariant}]}>
+            {accountMode === 'offline'
+              ? 'Generates a persistent, unique Account ID (AAK-...) stored privately on this device. Works without internet.'
+              : 'Requires AAK Cloud Server API connectivity.'}
+          </SystemText>
 
           <View style={styles.fieldGroup}>
-            <AppText role="labelMedium" style={{color: colors.onSurfaceVariant}}>
-              Full Name
-            </AppText>
+            <SystemText style={[styles.sansLabel, {color: colors.onSurfaceVariant}]}>
+              Display Name
+            </SystemText>
             <TextInput
               value={name}
               onChangeText={t => {
                 setError(null);
                 setName(t);
               }}
+              accessibilityLabel="Display Name"
               placeholder="Your name"
               placeholderTextColor={colors.onSurfaceVariant}
               style={[
@@ -377,9 +497,37 @@ export default function AccountAuthScreen({navigation, route}: Props) {
           </View>
 
           <View style={styles.fieldGroup}>
-            <AppText role="labelMedium" style={{color: colors.onSurfaceVariant}}>
-              Email Address
-            </AppText>
+            <SystemText style={[styles.sansLabel, {color: colors.onSurfaceVariant}]}>
+              Username Handle (optional)
+            </SystemText>
+            <TextInput
+              value={username}
+              onChangeText={t => {
+                setError(null);
+                setUsername(t);
+              }}
+              autoCapitalize="none"
+              autoCorrect={false}
+              accessibilityLabel="Username handle"
+              placeholder="e.g. rahim_cinema"
+              placeholderTextColor={colors.onSurfaceVariant}
+              style={[
+                styles.input,
+                {
+                  color: colors.onSurface,
+                  backgroundColor: fieldBg,
+                  borderColor: glass.borderStrong,
+                },
+              ]}
+            />
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <SystemText style={[styles.sansLabel, {color: colors.onSurfaceVariant}]}>
+              {accountMode === 'offline'
+                ? 'Email Address (optional)'
+                : 'Email Address'}
+            </SystemText>
             <TextInput
               value={email}
               onChangeText={t => {
@@ -388,6 +536,8 @@ export default function AccountAuthScreen({navigation, route}: Props) {
               }}
               keyboardType="email-address"
               autoCapitalize="none"
+              autoCorrect={false}
+              accessibilityLabel="Email address"
               placeholder="name@example.com"
               placeholderTextColor={colors.onSurfaceVariant}
               style={[
@@ -402,33 +552,44 @@ export default function AccountAuthScreen({navigation, route}: Props) {
           </View>
 
           <View style={styles.fieldGroup}>
-            <AppText role="labelMedium" style={{color: colors.onSurfaceVariant}}>
+            <SystemText style={[styles.sansLabel, {color: colors.onSurfaceVariant}]}>
               Password
-            </AppText>
-            <TextInput
-              value={password}
-              onChangeText={t => {
-                setError(null);
-                setPassword(t);
-              }}
-              secureTextEntry={!showPassword}
-              placeholder="At least 6 characters"
-              placeholderTextColor={colors.onSurfaceVariant}
+            </SystemText>
+            <View
               style={[
-                styles.input,
-                {
-                  color: colors.onSurface,
-                  backgroundColor: fieldBg,
-                  borderColor: glass.borderStrong,
-                },
-              ]}
-            />
+                styles.passwordWrap,
+                {backgroundColor: fieldBg, borderColor: glass.borderStrong},
+              ]}>
+              <TextInput
+                value={password}
+                onChangeText={t => {
+                  setError(null);
+                  setPassword(t);
+                }}
+                secureTextEntry={!showPassword}
+                accessibilityLabel="New password"
+                placeholder="At least 6 characters"
+                placeholderTextColor={colors.onSurfaceVariant}
+                style={[styles.passwordInput, {color: colors.onSurface}]}
+              />
+              <TVFocusable
+                onPress={() => setShowPassword(v => !v)}
+                accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                borderRadius={10}
+                style={styles.eyeBtn}>
+                <MaterialCommunityIcons
+                  name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                  size={20}
+                  color={colors.onSurfaceVariant}
+                />
+              </TVFocusable>
+            </View>
           </View>
 
           <View style={styles.fieldGroup}>
-            <AppText role="labelMedium" style={{color: colors.onSurfaceVariant}}>
+            <SystemText style={[styles.sansLabel, {color: colors.onSurfaceVariant}]}>
               Confirm Password
-            </AppText>
+            </SystemText>
             <TextInput
               value={confirmPassword}
               onChangeText={t => {
@@ -436,6 +597,7 @@ export default function AccountAuthScreen({navigation, route}: Props) {
                 setConfirmPassword(t);
               }}
               secureTextEntry={!showPassword}
+              accessibilityLabel="Confirm password"
               placeholder="Re-enter password"
               placeholderTextColor={colors.onSurfaceVariant}
               style={[
@@ -454,15 +616,31 @@ export default function AccountAuthScreen({navigation, route}: Props) {
           <TVFocusable
             disabled={isSigningIn}
             onPress={handleCreateAccount}
+            accessibilityRole="button"
             borderRadius={16}
-            style={[styles.primaryCta, {backgroundColor: colors.primary}]}>
-            <MaterialCommunityIcons
-              name="account-plus-outline"
-              size={19}
-              color={colors.onPrimary}
-            />
+            style={[
+              styles.primaryCta,
+              {
+                backgroundColor: colors.primary,
+                minHeight: scaleValue(48, uiScale),
+                opacity: isSigningIn ? 0.68 : 1,
+              },
+            ]}>
+            {isSigningIn ? (
+              <ActivityIndicator size="small" color={colors.onPrimary} />
+            ) : (
+              <MaterialCommunityIcons
+                name="account-plus-outline"
+                size={19}
+                color={colors.onPrimary}
+              />
+            )}
             <AppText role="titleSmallEmphasized" style={{color: colors.onPrimary}}>
-              Create Account (Demo Preview)
+              {isSigningIn
+                ? 'Creating Vault Identity…'
+                : accountMode === 'offline'
+                  ? 'Create Offline Account'
+                  : 'Create Cloud Account'}
             </AppText>
           </TVFocusable>
         </AccountGlassCard>
@@ -471,71 +649,26 @@ export default function AccountAuthScreen({navigation, route}: Props) {
       {tab === 'forgot' ? (
         <AccountGlassCard>
           <AppText role="titleMediumEmphasized" style={{color: colors.onSurface}}>
-            Reset Password
+            Password Recovery Boundary
           </AppText>
-          <AppText role="bodySmall" style={{color: colors.onSurfaceVariant}}>
-            Enter your account email to preview the recovery confirmation flow.
-          </AppText>
-
-          <View style={styles.fieldGroup}>
-            <AppText role="labelMedium" style={{color: colors.onSurfaceVariant}}>
-              Account Email
-            </AppText>
-            <TextInput
-              value={email}
-              onChangeText={t => {
-                setError(null);
-                setResetNotice(null);
-                setEmail(t);
-              }}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              placeholder="name@example.com"
-              placeholderTextColor={colors.onSurfaceVariant}
-              style={[
-                styles.input,
-                {
-                  color: colors.onSurface,
-                  backgroundColor: fieldBg,
-                  borderColor: glass.borderStrong,
-                },
-              ]}
-            />
-          </View>
-
-          {error ? <ErrorBox text={error} /> : null}
-
-          {resetNotice ? (
-            <View
-              style={[
-                styles.noticeBox,
-                {
-                  backgroundColor: glass.pillFill,
-                  borderColor: glass.borderStrong,
-                },
-              ]}>
-              <MaterialCommunityIcons
-                name="email-check-outline"
-                size={18}
-                color={colors.primary}
-              />
-              <AppText role="bodySmall" style={{color: colors.onSurface, flex: 1}}>
-                {resetNotice}
-              </AppText>
-            </View>
-          ) : null}
-
+          <SystemText style={[styles.sansInfo, {color: colors.onSurfaceVariant}]}>
+            Offline Account passwords are derived locally with PBKDF2-HMAC-SHA256
+            inside Android Keystore and are never uploaded or recoverable over email.
+            If you are signed in, you can change your password inside Manage Account.
+          </SystemText>
+          <SystemText style={[styles.sansInfo, {color: colors.onSurfaceVariant}]}>
+            Online email password recovery will activate once the AAK Cloud Server
+            backend is deployed.
+          </SystemText>
           <TVFocusable
-            onPress={handleForgotPassword}
-            borderRadius={16}
-            style={[styles.primaryCta, {backgroundColor: colors.primary}]}>
-            <MaterialCommunityIcons
-              name="lock-reset"
-              size={19}
-              color={colors.onPrimary}
-            />
-            <AppText role="titleSmallEmphasized" style={{color: colors.onPrimary}}>
-              Request Reset Link
+            onPress={() => switchTab('signin')}
+            borderRadius={14}
+            style={[
+              styles.secondaryBtn,
+              {backgroundColor: glass.pillFill, borderColor: glass.borderStrong},
+            ]}>
+            <AppText role="labelLargeEmphasized" style={{color: colors.onSurface}}>
+              Back to Sign In
             </AppText>
           </TVFocusable>
         </AccountGlassCard>
@@ -547,23 +680,20 @@ export default function AccountAuthScreen({navigation, route}: Props) {
         borderRadius={18}
         style={[
           styles.guestCard,
-          {
-            backgroundColor: glass.fill,
-            borderColor: glass.border,
-          },
+          {backgroundColor: glass.fill, borderColor: glass.border},
         ]}>
         <MaterialCommunityIcons
           name="incognito"
           size={20}
           color={colors.onSurfaceVariant}
         />
-        <View style={{flex: 1}}>
+        <View style={{flex: 1, gap: 2}}>
           <AppText role="labelLargeEmphasized" style={{color: colors.onSurface}}>
             Continue in Guest Mode
           </AppText>
-          <AppText role="bodySmall" style={{color: colors.onSurfaceVariant}}>
-            All local library, history, downloads & playback stay active offline
-          </AppText>
+          <SystemText style={[styles.sansHint, {color: colors.onSurfaceVariant}]}>
+            Library, Watch History, Downloads & Device Activation stay active without an account
+          </SystemText>
         </View>
       </TVFocusable>
     </AccountScreenLayout>
@@ -578,17 +708,32 @@ function ErrorBox({text}: {text: string}) {
         size={16}
         color="#F87171"
       />
-      <AppText role="bodySmall" style={{color: '#F87171', flex: 1}}>
-        {text}
-      </AppText>
+      <SystemText style={styles.errorText}>{text}</SystemText>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  bannerRow: {
+  modeSwitchWrap: {
+    flexDirection: 'row',
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 4,
+    gap: 4,
+  },
+  modeBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    borderRadius: 14,
+  },
+  bannerRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     gap: 10,
   },
   tabBar: {
@@ -610,28 +755,51 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
-  googleButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    paddingVertical: 13,
-    borderRadius: 16,
+  savedListBlock: {
+    gap: 6,
   },
-  orRow: {
+  savedChipsWrap: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginVertical: 2,
+    flexWrap: 'wrap',
+    gap: 8,
   },
-  orLine: {
+  savedChip: {
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    gap: 2,
+  },
+  sansInfo: {
+    fontFamily: SANS_FONT,
+    fontSize: 13,
+    lineHeight: 19,
     flex: 1,
-    height: StyleSheet.hairlineWidth,
+  },
+  sansHint: {
+    fontFamily: SANS_FONT,
+    fontSize: 12.5,
+    lineHeight: 18,
+  },
+  sansLabel: {
+    fontFamily: SANS_FONT,
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  sansChipTitle: {
+    fontFamily: SANS_FONT,
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  monoMini: {
+    fontFamily: Platform.select({android: 'monospace', ios: 'Courier'}),
+    fontSize: 11,
   },
   fieldGroup: {
     gap: 6,
   },
   input: {
+    fontFamily: SANS_FONT,
     borderRadius: 14,
     borderWidth: 1,
     paddingHorizontal: 14,
@@ -647,6 +815,7 @@ const styles = StyleSheet.create({
     paddingRight: 6,
   },
   passwordInput: {
+    fontFamily: SANS_FONT,
     flex: 1,
     paddingVertical: 11,
     fontSize: 15,
@@ -654,30 +823,34 @@ const styles = StyleSheet.create({
   eyeBtn: {
     padding: 8,
   },
-  inlineLinkRow: {
-    alignItems: 'flex-end',
-  },
   primaryCta: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 14,
+    paddingVertical: 13,
     borderRadius: 16,
     marginTop: 2,
+  },
+  secondaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
   },
   errorRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  noticeBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    borderRadius: 14,
-    borderWidth: 1,
-    padding: 12,
+  errorText: {
+    fontFamily: SANS_FONT,
+    fontSize: 13,
+    color: '#F87171',
+    flex: 1,
   },
   guestCard: {
     flexDirection: 'row',

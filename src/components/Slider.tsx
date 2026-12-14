@@ -172,7 +172,6 @@ const Slider = ({
   const focusBorderColor = useTVFocusBorderColor();
   const navigation =
     useNavigation<NativeStackNavigationProp<HomeStackParamList>>();
-  const [isSelected, setSelected] = React.useState('');
   const listRef = useRef<FlatList<Post>>(null);
   const holdPreviewActive = useTitlePreviewStore(
     state => enableHoldPreview && state.activePreview?.dismissOnRelease === true,
@@ -188,7 +187,6 @@ const Slider = ({
   );
   useLayoutEffect(() => {
     if (isTV || !scrollKey || isLoading) return;
-    setSelected('');
     pendingOffset.current = rowOffsets.get(scrollKey) ?? 0;
     listRef.current?.scrollToOffset({
       offset: pendingOffset.current,
@@ -226,10 +224,22 @@ const Slider = ({
     Math.ceil(windowWidth / skeletonSpan) + 1,
   );
 
-  const hasTonalBand =
-    !isSearch &&
-    (presentation.mode === 'collectionStrip' ||
-      presentation.mode === 'animeSculpted');
+  const getItemLayout = useCallback(
+    (_data: ArrayLike<Post> | null | undefined, index: number) => ({
+      length: skeletonSpan,
+      offset: skeletonSpan * index,
+      index,
+    }),
+    [skeletonSpan],
+  );
+  const flatListContentStyle = useMemo(
+    () => ({
+      paddingVertical: 10,
+      paddingHorizontal: 20,
+      overflow: 'visible' as const,
+    }),
+    [],
+  );
 
   const handleMorePress = useCallback(() => {
     navigation.navigate('ScrollList', {
@@ -251,7 +261,6 @@ const Slider = ({
 
   const handleItemPress = useCallback(
     (item: Post) => {
-      setSelected('');
       navigation.navigate('Info', {
         link: item.link,
         provider: item.provider || providerValue || fallbackProviderValue,
@@ -327,11 +336,17 @@ const Slider = ({
 
   const keyExtractor = useCallback(
     (item: Post, index: number) =>
-      JSON.stringify([
-        item.provider || providerValue || fallbackProviderValue || '',
-        item.link || index,
-      ]),
+      `${item.provider || providerValue || fallbackProviderValue || ''}:${item.link || index}`,
     [providerValue, fallbackProviderValue],
+  );
+
+  const handleHorizontalScroll = useCallback(
+    (event: any) => {
+      if (scrollKey && pendingOffset.current === undefined) {
+        saveRowOffset(scrollKey, event.nativeEvent.contentOffset.x);
+      }
+    },
+    [scrollKey],
   );
 
   const SeparatorComponent =
@@ -340,26 +355,11 @@ const Slider = ({
   return (
     <TVFocusGuide
       autoFocus={false}
-      style={[
-        {
-          gap: 10,
-          marginTop: rowIndex === 0 ? 22 : 24,
-          overflow: 'visible',
-        },
-        hasTonalBand
-          ? {
-              backgroundColor: isDark
-                ? 'rgba(21, 25, 35, 0.44)'
-                : 'rgba(250, 248, 244, 0.56)',
-              borderBottomColor: glass.border,
-              borderBottomWidth: StyleSheet.hairlineWidth,
-              borderTopColor: glass.border,
-              borderTopWidth: StyleSheet.hairlineWidth,
-              paddingBottom: 12,
-              paddingTop: 18,
-            }
-          : null,
-      ]}>
+      style={{
+        gap: 10,
+        marginTop: rowIndex === 0 ? 22 : 24,
+        overflow: 'visible',
+      }}>
       <View
         style={{
           alignItems: 'center',
@@ -386,7 +386,7 @@ const Slider = ({
                 numberOfLines={1}
                 style={{
                   color: colors.primary,
-                  fontSize: 10,
+                  fontSize: 10.5,
                   letterSpacing: 1.2,
                 }}>
                 {presentation.kicker}
@@ -394,7 +394,7 @@ const Slider = ({
             </View>
           ) : null}
           <AppText
-            role="titleLargeEmphasized"
+            role="sectionTitle"
             style={{color: colors.onBackground}}
             numberOfLines={1}>
             {title}
@@ -411,15 +411,13 @@ const Slider = ({
             focusBorderColor={focusBorderColor}
             style={{
               alignItems: 'center',
-              backgroundColor: glass.pillFill,
-              borderColor: glass.border,
+              backgroundColor: colors.secondaryContainer,
               borderRadius: 18,
-              borderWidth: StyleSheet.hairlineWidth,
               flexShrink: 0,
               justifyContent: 'center',
-              minHeight: 34,
-              paddingLeft: 13,
-              paddingRight: 7,
+              minHeight: 38,
+              paddingLeft: 14,
+              paddingRight: 8,
             }}>
             <View
               style={{
@@ -432,12 +430,12 @@ const Slider = ({
               <AppText
                 role="labelLargeEmphasized"
                 numberOfLines={1}
-                style={{color: colors.onSurface, marginRight: 2}}>
+                style={{color: colors.onSecondaryContainer, marginRight: 2}}>
                 See all
               </AppText>
               <MaterialCommunityIcons
                 name="chevron-right"
-                color={colors.primary}
+                color={colors.onSecondaryContainer}
                 size={18}
               />
             </View>
@@ -453,7 +451,7 @@ const Slider = ({
             borderRadius: presentation.cardRadius,
             backgroundColor: colors.surfaceContainerLow,
             borderWidth: StyleSheet.hairlineWidth,
-            borderColor: glass.border,
+            borderColor: colors.outlineVariant,
           }}
         />
       ) : isLoading ? (
@@ -488,7 +486,6 @@ const Slider = ({
       ) : (
         <FlatList
           scrollEnabled={!holdPreviewActive}
-          key={isTV ? undefined : scrollKey}
           ref={listRef}
           onScrollBeginDrag={() => {
             restoreOffset();
@@ -502,32 +499,21 @@ const Slider = ({
             endUIInteraction(interactionKey + ':momentum')
           }
           onContentSizeChange={restoreOffset}
-          onScroll={
-            isTV || !scrollKey
-              ? undefined
-              : event => {
-                  if (pendingOffset.current === undefined)
-                    saveRowOffset(scrollKey, event.nativeEvent.contentOffset.x);
-                }
-          }
+          onScroll={isTV || !scrollKey ? undefined : handleHorizontalScroll}
           scrollEventThrottle={100}
           showsHorizontalScrollIndicator={false}
           data={uniquePosts}
-          extraData={isSelected}
           horizontal
           style={{overflow: 'visible'}}
-          contentContainerStyle={{
-            paddingVertical: 10,
-            paddingHorizontal: 20,
-            overflow: 'visible',
-          }}
+          contentContainerStyle={flatListContentStyle}
+          getItemLayout={getItemLayout}
           ItemSeparatorComponent={SeparatorComponent}
           renderItem={renderItem}
           keyExtractor={keyExtractor}
           initialNumToRender={skeletonCount}
           maxToRenderPerBatch={isTV ? 8 : 4}
           windowSize={isTV ? 5 : 3}
-          removeClippedSubviews={false}
+          removeClippedSubviews={!isTV}
           ListFooterComponent={
             !isLoading && error ? (
               <View className="flex flex-row w-96 justify-center h-10 items-center">

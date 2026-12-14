@@ -94,9 +94,16 @@ export class WatchProgressStorage {
   setProgress(key: string, position: number, duration: number): void {
     if (key === '__keys__') return;
     if (!key) return;
+    const hasPersistedKeys =
+      typeof this.storage.indexer?.hasKey === 'function'
+        ? this.storage.indexer.hasKey('__keys__')
+        : Boolean(this.storage.getString('__keys__'));
+    const needsKeyIndexUpdate = !this.knownKeys.has(key) || !hasPersistedKeys;
     this.storage.setString(key, JSON.stringify({position, duration}));
-    this.knownKeys.add(key);
-    this.persistKnownKeys();
+    if (needsKeyIndexUpdate) {
+      this.knownKeys.add(key);
+      this.persistKnownKeys();
+    }
     this.revision++;
     this.notifyListeners();
   }
@@ -104,8 +111,10 @@ export class WatchProgressStorage {
   removeProgress(key: string): void {
     if (!key) return;
     this.storage.removeItem(key);
-    this.knownKeys.delete(key);
-    this.persistKnownKeys();
+    const hadKey = this.knownKeys.delete(key);
+    if (hadKey) {
+      this.persistKnownKeys();
+    }
     this.revision++;
     this.notifyListeners();
   }

@@ -4,6 +4,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  StyleSheet,
   View,
 } from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -17,6 +18,10 @@ import useMetadataOverrideStore, {
 } from '../../lib/zustand/metadataOverrideStore';
 import AppText from '../ui/Text';
 import {TVFocusable, TVFocusGuide} from '../tv';
+import {
+  LiquidGlassBackdrop,
+  getLiquidGlassBorderColor,
+} from '../ui/LiquidGlassBackdrop';
 import MetadataEpisodeSwitch from './MetadataEpisodeSwitch';
 import {MetadataPicker} from './MetadataPicker';
 
@@ -36,7 +41,7 @@ export default function ProviderMetadataDialog({
   onSearchTitle?: () => void;
 }) {
   const colors = useM3Colors();
-  const {glass} = getThemeFromColors(colors);
+  const {isDark} = getThemeFromColors(colors);
   const insets = useSafeAreaInsets();
   const [picker, setPicker] = useState(false);
   const overrideKey = metadataOverrideKey(provider, link);
@@ -148,16 +153,18 @@ export default function ProviderMetadataDialog({
               top: isTV ? 90 : insets.top + 60,
               width: 242,
               paddingVertical: 8,
-              borderRadius: 18,
-              borderWidth: 1,
-              borderColor: glass.border,
-              backgroundColor: colors.surfaceContainerHigh,
+              borderRadius: 20,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: getLiquidGlassBorderColor(isDark),
+              backgroundColor: 'transparent',
+              overflow: 'hidden',
               elevation: 10,
               shadowColor: '#000',
               shadowOpacity: 0.22,
               shadowRadius: 14,
               shadowOffset: {width: 0, height: 6},
             }}>
+            <LiquidGlassBackdrop variant="popup" isDark={isDark} topRimInset={14} />
             {onSearchTitle && (
               <TVFocusable
                 hasTVPreferredFocus={isTV}

@@ -1,5 +1,5 @@
 import {topControlPillStyle} from '../lib/player/topControlPillStyle';
-import React, {useCallback} from 'react';
+import React, {useCallback, useState} from 'react';
 import {
   ScrollView,
   Text,
@@ -96,6 +96,7 @@ type Props = {
   controls: PlayerControl[];
   top?: boolean;
   compact?: boolean;
+  portrait?: boolean;
   appearance?: PlayerControlStyle;
   onEdit: () => void;
   getTVFocusProps: (id: string) => {style?: StyleProp<ViewStyle>};
@@ -109,6 +110,7 @@ export default function PlayerControlBar({
   controls,
   top,
   compact,
+  portrait = false,
   appearance = defaultPlayerControlStyle(),
   onEdit,
   getTVFocusProps,
@@ -171,6 +173,13 @@ export default function PlayerControlBar({
       </Button>
     );
   });
+  const [viewportWidth, setViewportWidth] = useState(0);
+  const handleViewportLayout = useCallback((width: number) => {
+    const rounded = Math.round(width);
+    if (rounded > 0) {
+      setViewportWidth(prev => (prev === rounded ? prev : rounded));
+    }
+  }, []);
   const backgroundStyle = {
     backgroundColor: `rgba(0,0,0,${appearance.backgroundOpacity})`,
     overflow: 'hidden' as const,
@@ -185,7 +194,7 @@ export default function PlayerControlBar({
   if (top)
     return (
       <View testID="player-top-control-row" collapsable={false}
-        style={[{flexDirection: 'row', alignItems: 'center', gap: 20 * appearance.scale, paddingHorizontal: BOTTOM_EDGE_PADDING}, backgroundStyle,
+        style={[{flexDirection: 'row', alignItems: 'center', gap: (portrait ? 12 : 20) * appearance.scale, paddingHorizontal: portrait ? 10 : BOTTOM_EDGE_PADDING}, backgroundStyle,
           {height: 40 * appearance.scale, borderRadius: 20 * appearance.scale}, isTV && {overflow: 'visible'}]}>
         {children}
       </View>
@@ -193,8 +202,10 @@ export default function PlayerControlBar({
   return (
     <View
       testID="player-control-row-background"
+      onLayout={event => handleViewportLayout(event.nativeEvent.layout.width)}
       style={[backgroundStyle, compact ? {maxWidth: '100%'} : {width: '100%'}]}>
       <ScrollView
+        key={viewportWidth > 0 ? `row-${viewportWidth}` : 'row-auto'}
         horizontal
         showsHorizontalScrollIndicator={false}
         showsVerticalScrollIndicator={false}
@@ -211,7 +222,7 @@ export default function PlayerControlBar({
                   ? 'center'
                   : 'space-between',
           flexGrow: compact ? undefined : 1,
-          minWidth: compact ? undefined : '100%',
+          minWidth: compact ? undefined : viewportWidth > 0 ? viewportWidth : '100%',
         }}>
         <View
           testID="player-control-row"

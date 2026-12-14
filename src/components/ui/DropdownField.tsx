@@ -27,6 +27,10 @@ import {getThemeFromColors} from '../../theme/tokens';
 import {isTV} from '../../lib/tv';
 import {TVFocusable, TVFocusGuide} from '../tv';
 import {useTVFocusBorderColor} from '../../lib/tv/useTVFocusBorderColor';
+import {
+  LiquidGlassBackdrop,
+  getLiquidGlassBorderColor,
+} from './LiquidGlassBackdrop';
 
 interface DropdownFieldProps<T> {
   options: readonly T[];
@@ -65,7 +69,7 @@ const TVDropdownField = <T,>({
   disabled = false,
 }: DropdownFieldProps<T>) => {
   const colors = useM3Colors();
-  const {glass} = getThemeFromColors(colors);
+  const {isDark, glass} = getThemeFromColors(colors);
   const tvFocusBorder = useTVFocusBorderColor();
   const [expanded, setExpanded] = useState(false);
   const {selectedKey, selectedLabel} = resolveSelection(
@@ -149,14 +153,15 @@ const TVDropdownField = <T,>({
                 width: '90%',
                 maxWidth: 480,
                 maxHeight: '80%',
-                backgroundColor: colors.surfaceContainerHigh,
-                borderRadius: 22,
+                backgroundColor: 'transparent',
+                borderRadius: 24,
                 padding: 20,
-                borderWidth: 1,
-                borderColor: colors.outlineVariant,
+                borderWidth: StyleSheet.hairlineWidth,
+                borderColor: getLiquidGlassBorderColor(isDark),
                 zIndex: 10,
                 overflow: 'hidden',
               }}>
+              <LiquidGlassBackdrop variant="modal" isDark={isDark} topRimInset={18} />
               <View
                 style={{
                   flexDirection: 'row',
@@ -290,6 +295,7 @@ const MobileDropdownField = <T,>({
   disabled = false,
 }: DropdownFieldProps<T>) => {
   const colors = useM3Colors();
+  const {isDark, glass} = getThemeFromColors(colors);
   const hostTheme = useM3HostTheme();
   const [composeActive, setComposeActive] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -373,16 +379,18 @@ const MobileDropdownField = <T,>({
           style={{
             width: '100%',
             minHeight: 56,
-            backgroundColor: colors.surfaceContainerHigh,
+            backgroundColor: 'transparent',
             borderRadius: 16,
-            borderWidth: 1,
-            borderColor: colors.outlineVariant,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: getLiquidGlassBorderColor(isDark),
+            overflow: 'hidden',
             paddingHorizontal: 16,
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
             opacity: disabled ? 0.45 : 1,
           }}>
+          <LiquidGlassBackdrop variant="pill" isDark={isDark} topRimInset={14} />
           <RNText
             numberOfLines={1}
             ellipsizeMode="tail"

@@ -1,6 +1,7 @@
 import React from 'react';
-import {View, Text} from 'react-native';
+import {View} from 'react-native';
 import TVTouchable from './tv/TVTouchable';
+import AppText from './ui/Text';
 import {useM3Colors} from '../theme/M3PaletteContext';
 
 interface ErrorFallbackProps {
@@ -17,24 +18,26 @@ export const ErrorFallback: React.FC<ErrorFallbackProps> = ({
     <View
       className="flex-1 justify-center items-center p-4"
       style={{backgroundColor: colors.background}}>
-      <Text
-        className="text-lg font-bold mb-4 text-center"
+      <AppText
+        role="titleLargeEmphasized"
+        className="mb-4 text-center"
         style={{color: colors.error}}>
         Something went wrong
-      </Text>
-      <Text
-        className="text-sm mb-6 text-center"
+      </AppText>
+      <AppText
+        role="bodyMedium"
+        className="mb-6 text-center"
         style={{color: colors.onSurfaceVariant}}>
         {error.message || 'An unexpected error occurred'}
-      </Text>
+      </AppText>
       <TVTouchable
         hasTVPreferredFocus
         onPress={resetError}
         className="px-6 py-3 rounded-xl"
         style={{backgroundColor: colors.primary}}>
-        <Text className="font-semibold" style={{color: colors.onPrimary}}>
+        <AppText role="labelLargeEmphasized" style={{color: colors.onPrimary}}>
           Try Again
-        </Text>
+        </AppText>
       </TVTouchable>
     </View>
   );

@@ -3,7 +3,7 @@ import {
   View,
   Text,
   ScrollView,
-  Dimensions,
+  useWindowDimensions,
   Clipboard,
 } from 'react-native';
 import {useM3Colors} from '../theme/M3PaletteContext';
@@ -192,7 +192,7 @@ const ErrorFallbackUI: React.FC<ErrorFallbackUIProps> = ({
 }) => {
   const colors = useM3Colors();
   const primary = colors.primary;
-  const {width} = Dimensions.get('window');
+  const {width} = useWindowDimensions();
   const isTablet = width > 768;
 
   return (

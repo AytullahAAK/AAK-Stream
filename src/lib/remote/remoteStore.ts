@@ -19,6 +19,8 @@ interface RemoteStoreState {
   playbackRate: number;
   volume: number;
   isMuted: boolean;
+  /** Extra FFmpeg software gain (1 = 100% off, up to 2 = 200%). */
+  volumeBoost: number;
   activeAudioTrackId?: string;
   activeSubtitleTrackId?: string;
   activeQualityId?: string;
@@ -35,6 +37,12 @@ interface RemoteStoreState {
   preparingSubtitle: boolean;
   capabilities: RemoteCapabilities;
 
+  // Global minimized Messenger-style Cast bubble & popup state
+  minimizedToBubble: boolean;
+  isCastPopupVisible: boolean;
+  activeCastParams: Record<string, any> | null;
+  activeEpisodeSnapshot: any | null;
+
   // Device discovery
   availableDlnaDevices: RemoteDevice[];
   isSearchingDlna: boolean;
@@ -48,6 +56,7 @@ interface RemoteStoreState {
   cancelSeek: (id?: number) => void;
   setPlaybackRate: (rate: number) => void;
   setVolume: (volume: number, isMuted?: boolean) => void;
+  setVolumeBoost: (boost: number) => void;
   setAudioTracks: (tracks: RemoteAudioTrack[], activeId?: string) => void;
   setSubtitleTracks: (tracks: RemoteSubtitleTrack[], activeId?: string) => void;
   setQualities: (qualities: RemoteQuality[], activeId?: string) => void;
@@ -63,6 +72,12 @@ interface RemoteStoreState {
   addDlnaDevice: (device: RemoteDevice) => void;
   removeDlnaDevice: (deviceId: string) => void;
   setIsSearchingDlna: (isSearching: boolean) => void;
+  setMinimizedToBubble: (minimized: boolean) => void;
+  setCastPopupVisible: (visible: boolean) => void;
+  setActiveCastContext: (ctx: {
+    playerParams?: Record<string, any> | null;
+    activeEpisode?: any | null;
+  }) => void;
   resetSession: () => void;
 }
 
@@ -97,6 +112,7 @@ export const useRemoteStore = create<RemoteStoreState>(set => ({
   playbackRate: 1,
   volume: 1,
   isMuted: false,
+  volumeBoost: 1,
   activeAudioTrackId: undefined,
   activeSubtitleTrackId: undefined,
   activeQualityId: undefined,
@@ -110,6 +126,11 @@ export const useRemoteStore = create<RemoteStoreState>(set => ({
   errorMessage: undefined,
   preparingSubtitle: false,
   capabilities: defaultCapabilities,
+
+  minimizedToBubble: false,
+  isCastPopupVisible: false,
+  activeCastParams: null,
+  activeEpisodeSnapshot: null,
 
   availableDlnaDevices: [],
   isSearchingDlna: false,
@@ -147,6 +168,10 @@ export const useRemoteStore = create<RemoteStoreState>(set => ({
       volume,
       isMuted: isMuted !== undefined ? isMuted : state.isMuted,
     })),
+  setVolumeBoost: boost =>
+    set({
+      volumeBoost: Math.round(Math.max(1, Math.min(2, boost)) * 100) / 100,
+    }),
   setAudioTracks: (audioTracks, activeAudioTrackId) =>
     set(state => ({
       audioTracks,
@@ -209,6 +234,17 @@ export const useRemoteStore = create<RemoteStoreState>(set => ({
       ),
     })),
   setIsSearchingDlna: isSearchingDlna => set({isSearchingDlna}),
+  setMinimizedToBubble: minimizedToBubble => set({minimizedToBubble}),
+  setCastPopupVisible: isCastPopupVisible => set({isCastPopupVisible}),
+  setActiveCastContext: ctx =>
+    set(state => ({
+      activeCastParams:
+        ctx.playerParams !== undefined ? ctx.playerParams : state.activeCastParams,
+      activeEpisodeSnapshot:
+        ctx.activeEpisode !== undefined
+          ? ctx.activeEpisode
+          : state.activeEpisodeSnapshot,
+    })),
 
   resetSession: () =>
     set({
@@ -220,6 +256,7 @@ export const useRemoteStore = create<RemoteStoreState>(set => ({
       playbackRate: 1,
       volume: 1,
       isMuted: false,
+      volumeBoost: 1,
       activeAudioTrackId: undefined,
       activeSubtitleTrackId: undefined,
       activeQualityId: undefined,
@@ -229,7 +266,12 @@ export const useRemoteStore = create<RemoteStoreState>(set => ({
       subtitleTracks: [],
       qualities: [],
       errorMessage: undefined,
+      minimizedToBubble: false,
+      isCastPopupVisible: false,
+      activeCastParams: null,
+      activeEpisodeSnapshot: null,
       preparingSubtitle: false,
       capabilities: defaultCapabilities,
+
     }),
 }));

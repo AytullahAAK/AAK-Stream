@@ -3,55 +3,74 @@ import {StyleSheet, View, ViewProps} from 'react-native';
 import {useM3Colors} from '../../theme/M3PaletteContext';
 import {AAK_RADII, getThemeFromColors} from '../../theme/tokens';
 import {isTV} from '../../lib/tv';
+import {LiquidGlassBackdrop, getLiquidGlassBorderColor} from './LiquidGlassBackdrop';
 
 type SurfaceLevel = 'lowest' | 'low' | 'default' | 'high' | 'highest';
 
 interface SurfaceProps extends ViewProps {
   level?: SurfaceLevel;
   outlined?: boolean;
+  translucent?: boolean;
 }
 
+/**
+ * Liquid Glass frosted tonal surface container matching the floating navigation bar.
+ * Uses translucent frosted glass, diagonal specular sheen, and top rim over AmbientBackdrop.
+ */
 const Surface = ({
   level = 'default',
-  outlined = false,
+  outlined = true,
+  translucent = true,
   style,
+  children,
   ...props
 }: SurfaceProps) => {
   const colors = useM3Colors();
-  const {glass, isDark} = getThemeFromColors(colors);
-  const backgrounds: Record<SurfaceLevel, string> = {
-    lowest: isDark ? 'rgba(17, 22, 32, 0.72)' : 'rgba(229, 221, 208, 0.76)',
-    low: isDark ? 'rgba(24, 30, 44, 0.78)' : 'rgba(245, 240, 231, 0.84)',
-    default: isDark ? 'rgba(31, 38, 54, 0.82)' : 'rgba(237, 230, 218, 0.88)',
-    high: isDark ? 'rgba(39, 47, 66, 0.86)' : 'rgba(227, 219, 205, 0.90)',
-    highest: isDark ? 'rgba(49, 58, 80, 0.90)' : 'rgba(216, 207, 192, 0.92)',
+  const {isDark} = getThemeFromColors(colors);
+  const defaultRadius = isTV ? AAK_RADII.xl : 22;
+  const flatStyle = style ? StyleSheet.flatten(style) : undefined;
+  const topLeftRadius =
+    typeof flatStyle?.borderTopLeftRadius === 'number'
+      ? flatStyle.borderTopLeftRadius
+      : typeof flatStyle?.borderRadius === 'number'
+        ? flatStyle.borderRadius
+        : defaultRadius;
+
+  const opaqueBackgrounds: Record<SurfaceLevel, string> = {
+    lowest: colors.surfaceContainerLowest,
+    low: colors.surfaceContainerLow,
+    default: colors.surfaceContainer,
+    high: colors.surfaceContainerHigh,
+    highest: colors.surfaceContainerHighest,
   };
 
-  // This surface only paints a color, rounded corners and an optional border.
-  // Keeping its children in RN avoids a Compose -> RN measurement boundary
-  // for every card, including all the offscreen settings sections.
   return (
     <View
       {...props}
       style={[
         {
-          backgroundColor: backgrounds[level],
-          borderRadius: isTV ? AAK_RADII.xl : 22,
-          borderWidth: outlined ? 1 : StyleSheet.hairlineWidth,
-          borderColor: outlined ? colors.outline : glass.border,
-          ...(isDark
-            ? {}
-            : {
-                shadowColor: '#181A1F',
-                shadowOffset: {width: 0, height: 2},
-                shadowOpacity: 0.04,
-                shadowRadius: 8,
-                elevation: 1,
-              }),
+          backgroundColor: translucent ? 'transparent' : opaqueBackgrounds[level],
+          borderRadius: defaultRadius,
+          borderWidth: outlined ? StyleSheet.hairlineWidth : 0,
+          borderColor: outlined
+            ? translucent
+              ? getLiquidGlassBorderColor(isDark)
+              : colors.outlineVariant
+            : 'transparent',
+          overflow: 'hidden',
         },
         style,
-      ]}
-    />
+      ]}>
+      {translucent ? (
+        <LiquidGlassBackdrop
+          variant={level === 'high' || level === 'highest' ? 'popup' : 'card'}
+          isDark={isDark}
+          showTopRim={topLeftRadius > 0}
+          topRimInset={14}
+        />
+      ) : null}
+      {children}
+    </View>
   );
 };
 

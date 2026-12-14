@@ -40,10 +40,6 @@ export default function PlayerSettings({navigation}: Props) {
     settingsStorage.showMediaControls(),
   );
 
-  const [hideSeekButtons, setHideSeekButtons] = useState<boolean>(() =>
-    settingsStorage.hideSeekButtons(),
-  );
-
   const [seekInterval, setSeekInterval] = useState<number>(() =>
     settingsStorage.getSeekInterval(),
   );
@@ -319,7 +315,7 @@ export default function PlayerSettings({navigation}: Props) {
           <SettingsSection title="Controls & gestures">
             <SettingsSliderRow
               title="Seek interval"
-              description="Used by double tap, seek buttons and the TV remote"
+              description="Used by double tap and the TV remote"
               value={SEEK_INTERVAL_OPTIONS.indexOf(
                 seekInterval as (typeof SEEK_INTERVAL_OPTIONS)[number],
               )}
@@ -334,14 +330,6 @@ export default function PlayerSettings({navigation}: Props) {
               onValueChangeFinished={index =>
                 settingsStorage.setSeekInterval(SEEK_INTERVAL_OPTIONS[index])
               }
-            />
-            <SettingsSwitchRow
-              title="Hide seek buttons"
-              value={hideSeekButtons}
-              onValueChange={next => {
-                settingsStorage.setHideSeekButtons(next);
-                setHideSeekButtons(next);
-              }}
             />
             <SettingsSwitchRow
               title="Show remaining time"

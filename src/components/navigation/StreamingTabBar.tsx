@@ -1,7 +1,8 @@
 import type {BottomTabBarProps} from '@react-navigation/bottom-tabs';
 import React, {useState} from 'react';
 import {
-  TouchableOpacity,
+  Platform,
+  Pressable,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -14,6 +15,7 @@ import useNavigationPreferencesStore from '../../lib/zustand/navigationPreferenc
 import {useTabVisibilityStore} from '../../lib/zustand/tabVisibilityStore';
 import {useM3Colors} from '../../theme/M3PaletteContext';
 import AppText from '../ui/Text';
+import {rippleColor} from '../ui/rippleColor';
 import AakBrandMark from '../AakBrandMark';
 import {AnimatedTabIcon, type AnimatedTabIconName} from './AnimatedTabIcon';
 import {isTabRouteOnSubpage} from './FloatingTabBarInsetContext';
@@ -154,14 +156,18 @@ const StreamingTabButton = ({
   }
 
   return (
-    <TouchableOpacity
+    <Pressable
       key={routeKey}
       accessibilityRole="button"
       accessibilityState={isFocused ? {selected: true} : {}}
       accessibilityLabel={accessibilityLabel || label}
-      activeOpacity={0.85}
       onLongPress={onLongPress}
       onPress={onPress}
+      android_ripple={{
+        color: rippleColor(colors.onSurface),
+        borderless: true,
+        radius: 36,
+      }}
       style={{
         alignItems: 'center',
         flex: isNavigationRail ? undefined : 1,
@@ -170,8 +176,8 @@ const StreamingTabButton = ({
             ? 72
             : 56
           : showLabels
-            ? 58
-            : 42,
+            ? 64
+            : 52,
         justifyContent: 'center',
         minWidth: 48,
         width: isNavigationRail ? 88 : undefined,
@@ -182,10 +188,10 @@ const StreamingTabButton = ({
           alignItems: 'center',
           backgroundColor: isFocused ? colors.secondaryContainer : 'transparent',
           borderRadius: 16,
-          height: 34,
+          height: 32,
           justifyContent: 'center',
           overflow: 'hidden',
-          width: 58,
+          width: 64,
         }}>
         <AnimatedTabIcon
           name={icon}
@@ -193,7 +199,7 @@ const StreamingTabButton = ({
           color={
             isFocused ? colors.onSecondaryContainer : colors.onSurfaceVariant
           }
-          size={24}
+          size={22}
         />
       </View>
       {showLabels ? (
@@ -209,7 +215,7 @@ const StreamingTabButton = ({
           {label}
         </AppText>
       ) : null}
-    </TouchableOpacity>
+    </Pressable>
   );
 };
 
@@ -349,7 +355,7 @@ const StreamingTabBar = ({
   return (
     <View
       style={{
-        backgroundColor: colors.surfaceContainerHigh,
+        backgroundColor: colors.surfaceContainer ?? colors.surfaceContainerHigh,
         borderRightColor: isNavigationRail ? colors.outlineVariant : undefined,
         borderRightWidth: isNavigationRail ? StyleSheet.hairlineWidth : 0,
         borderTopColor: !isNavigationRail ? colors.outlineVariant : undefined,
@@ -381,7 +387,7 @@ const StreamingTabBar = ({
           flex: isNavigationRail ? 1 : undefined,
           flexDirection: isNavigationRail ? 'column' : 'row',
           gap: isNavigationRail ? 8 : undefined,
-          height: isNavigationRail ? undefined : showLabels ? 58 : 42,
+          height: isNavigationRail ? undefined : showLabels ? 64 : 52,
         }}>
         {tabs}
       </View>

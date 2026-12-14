@@ -28,6 +28,8 @@ export interface PreparedStreamResult {
   durationSeconds: number;
   /** The packaged file serves byte ranges, so the receiver can seek it natively. */
   byteRangeSeek?: boolean;
+  /** True when the remote stream is a live playlist or unbounded channel. */
+  isLive?: boolean;
 }
 
 export interface InspectedMediaResult {
@@ -37,6 +39,16 @@ export interface InspectedMediaResult {
   videoQualities?: RemoteQuality[];
   durationSeconds: number;
   hasVideo: boolean;
+  isLive?: boolean;
+}
+
+export interface BufferProgress {
+  bufferedEndBytes: number;
+  totalBytes: number;
+  bufferedFraction: number;
+  bufferedSeconds: number;
+  totalSeconds: number;
+  activeAheadBytes: number;
 }
 
 interface HlsMasterInfo {
@@ -45,6 +57,7 @@ interface HlsMasterInfo {
   qualities: RemoteQuality[];
   /** Variant URL to rendition URLs, indexed by audio track index. */
   audioUrls: Map<string, string[]>;
+  isLive?: boolean;
 }
 
 class RemoteDeliveryService {
@@ -159,10 +172,12 @@ class RemoteDeliveryService {
         (a, b) => (b.quality.height || 0) - (a.quality.height || 0) || (b.quality.bitrate || 0) - (a.quality.bitrate || 0),
       );
 
+      const isMediaPlaylist = variants.length === 0 && text.includes('#EXTINF:');
       const info: HlsMasterInfo = {
         audioTracks,
         qualities: variants.map(v => v.quality),
         audioUrls: new Map(),
+        isLive: isMediaPlaylist ? !text.includes('#EXT-X-ENDLIST') : undefined,
       };
       for (const v of variants) {
         info.audioUrls.set(
@@ -233,6 +248,7 @@ class RemoteDeliveryService {
         subtitleTracks: [],
         durationSeconds: 0,
         hasVideo: true,
+        isLive: master?.isLive,
       };
     }
 
@@ -330,7 +346,17 @@ class RemoteDeliveryService {
     totalSizeBytes?: number;
     // Remuxed modes only; positive plays the sound later.
     audioDelayMs?: number;
+    // Remuxed modes only; 1.0 = normal, up to 2.0 = 200% software boost.
+    volumeBoost?: number;
+    decryptionKey?: string;
+    isLive?: boolean;
+    preBufferLimitBytes?: number;
   }): Promise<PreparedStreamResult> {
+    if (options.isLive) {
+      VegaRemoteDelivery?.setPreBufferPolicy?.(-1);
+    } else if (typeof options.preBufferLimitBytes === 'number') {
+      VegaRemoteDelivery?.setPreBufferPolicy?.(options.preBufferLimitBytes);
+    }
     await this.ensureServerStarted();
 
     const {
@@ -345,6 +371,8 @@ class RemoteDeliveryService {
       durationSeconds = 0,
       totalSizeBytes = 0,
       audioDelayMs = 0,
+      volumeBoost = 1,
+      decryptionKey = null,
     } = options;
     let {sourceUrl} = options;
     let mappedAudioIndex = audioTrackIndex;
@@ -375,11 +403,54 @@ class RemoteDeliveryService {
       totalSizeBytes,
       audioUrl,
       Math.round(audioDelayMs),
+      Math.max(1, Math.min(2, volumeBoost)),
+      decryptionKey,
     );
 
     this.activeSessionId = sessionId;
     console.info('[RemoteDelivery] Stream ready:', result.streamUrl);
     return result;
+  }
+
+  setPreBufferPolicy(limitBytes: number): void {
+    if (Platform.OS !== 'android') return;
+    VegaRemoteDelivery?.setPreBufferPolicy?.(limitBytes);
+  }
+
+  async prepareLocalBuffer(options: {
+    sessionId: string;
+    sourceUrl: string;
+    headers?: Record<string, string>;
+    mimeType?: string;
+    preBufferLimitBytes?: number;
+  }): Promise<{sessionId: string; streamUrl: string; mimeType: string} | null> {
+    if (Platform.OS !== 'android' || !VegaRemoteDelivery?.prepareLocalBuffer) {
+      return null;
+    }
+    return VegaRemoteDelivery.prepareLocalBuffer(
+      options.sessionId,
+      options.sourceUrl,
+      options.headers ?? {},
+      options.mimeType ?? 'video/mp4',
+      typeof options.preBufferLimitBytes === 'number'
+        ? options.preBufferLimitBytes
+        : 0,
+    );
+  }
+
+  async getBufferProgress(sessionId: string): Promise<BufferProgress | null> {
+    if (
+      Platform.OS !== 'android' ||
+      !VegaRemoteDelivery?.getBufferProgress ||
+      !sessionId
+    ) {
+      return null;
+    }
+    try {
+      return await VegaRemoteDelivery.getBufferProgress(sessionId);
+    } catch {
+      return null;
+    }
   }
 
   async cleanupSession(sessionId: string): Promise<void> {
@@ -403,7 +474,7 @@ class RemoteDeliveryService {
     if (this.serverInfo && target.origin === new URL(this.serverInfo.baseUrl).origin &&
         /^\/(subtitle|extsub)\//.test(target.pathname)) {
       if (!VegaRemoteDelivery?.prepareSubtitle) {
-        throw new Error('Update Vega to enable native subtitle preparation');
+        throw new Error('Update AAK Stream to enable native subtitle preparation');
       }
       await VegaRemoteDelivery.prepareSubtitle(url);
       return;

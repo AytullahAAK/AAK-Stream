@@ -1,5 +1,5 @@
-import React, {memo, useCallback, useState, useRef, useEffect} from 'react';
-import {View, ScrollView, Pressable, findNodeHandle} from 'react-native';
+import React, {memo, useCallback, useState, useRef, useEffect, useMemo} from 'react';
+import {FlatList, View, Pressable, findNodeHandle} from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import {useM3Colors} from '../../theme/M3PaletteContext';
 import AppText from '../ui/Text';
@@ -67,6 +67,11 @@ const SuggestionItem = memo(
         onFocus={handleFocus}
         onBlur={handleBlur}
         onPress={handlePress}
+        android_ripple={
+          isTV
+            ? undefined
+            : {color: 'rgba(128, 128, 128, 0.16)', borderless: false}
+        }
         accessible={true}
         accessibilityRole="button"
         accessibilityLabel={`Search suggestion: ${item.title}`}
@@ -75,6 +80,7 @@ const SuggestionItem = memo(
           alignItems: 'center',
           borderRadius: 20,
           marginBottom: 8,
+          overflow: 'hidden',
           paddingHorizontal: 16,
           paddingVertical: 14,
           backgroundColor: isFocused
@@ -85,7 +91,7 @@ const SuggestionItem = memo(
             ? focusBorderColor
             : isTV
               ? 'transparent'
-              : 'rgba(255, 255, 255, 0.06)',
+              : colors.outlineVariant,
         }}>
         <MaterialCommunityIcons
           name={item.type === 'tv' ? 'television' : 'filmstrip'}
@@ -107,9 +113,10 @@ const SuggestionItem = memo(
           <Pressable
             onPress={() => onFill(item.title)}
             hitSlop={8}
+            android_ripple={{color: 'rgba(128, 128, 128, 0.20)', borderless: true}}
             accessibilityRole="button"
             accessibilityLabel={`Edit search with ${item.title}`}
-            style={({pressed}) => ({
+            style={{
               alignItems: 'center',
               justifyContent: 'center',
               width: 36,
@@ -117,10 +124,8 @@ const SuggestionItem = memo(
               marginVertical: -8,
               marginRight: -8,
               borderRadius: 18,
-              backgroundColor: pressed
-                ? colors.surfaceContainerHighest
-                : 'transparent',
-            })}>
+              overflow: 'hidden',
+            }}>
             <MaterialCommunityIcons
               name="arrow-top-left"
               size={20}
@@ -142,18 +147,26 @@ const SearchSuggestions: React.FC<SearchSuggestionsProps> = ({
 }) => {
   const focusBorderColor = useTVFocusBorderColor();
   const floatingTabBarInset = useFloatingTabBarInset();
-  const scrollViewRef = useRef<ScrollView>(null);
+  const listRef = useRef<FlatList<IMDbSuggestion>>(null);
   const itemRefs = useRef<(View | null)[]>([]);
   const [nodeHandles, setNodeHandles] = useState<(number | null)[]>([]);
 
-  const visibleSuggestions = isTV ? suggestions.slice(0, 7) : suggestions;
+  const visibleSuggestions = useMemo(
+    () => (isTV ? suggestions.slice(0, 7) : suggestions),
+    [suggestions],
+  );
 
   useEffect(() => {
     if (!isTV) return;
     const handles = visibleSuggestions.map((_, i) =>
       itemRefs.current[i] ? findNodeHandle(itemRefs.current[i]) : null,
     );
-    setNodeHandles(handles);
+    setNodeHandles(prev =>
+      prev.length === handles.length &&
+      prev.every((val, idx) => val === handles[idx])
+        ? prev
+        : handles,
+    );
     if (handles[0] && onFirstItemNodeHandle) {
       onFirstItemNodeHandle(handles[0]);
     }
@@ -167,11 +180,25 @@ const SearchSuggestions: React.FC<SearchSuggestionsProps> = ({
   );
 
   const handleItemFocus = useCallback((index: number) => {
-    scrollViewRef.current?.scrollTo({
-      y: index * 60,
+    listRef.current?.scrollToOffset?.({
+      offset: index * 60,
       animated: true,
     });
   }, []);
+
+  const renderMobileSuggestion = useCallback(
+    ({item, index}: {item: IMDbSuggestion; index: number}) => (
+      <SuggestionItem
+        item={item}
+        index={index}
+        onPress={handleSelect}
+        onFill={onFillSuggestion}
+        onItemFocus={handleItemFocus}
+        focusBorderColor={focusBorderColor}
+      />
+    ),
+    [focusBorderColor, handleItemFocus, handleSelect, onFillSuggestion],
+  );
 
   if (suggestions.length === 0) {
     return null;
@@ -209,23 +236,18 @@ const SearchSuggestions: React.FC<SearchSuggestionsProps> = ({
           })}
         </View>
       ) : (
-        <ScrollView
-          ref={scrollViewRef}
+        <FlatList
+          ref={listRef}
+          data={visibleSuggestions}
+          keyExtractor={(item, index) => `${item.title}-${index}`}
+          renderItem={renderMobileSuggestion}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{paddingBottom: 20 + floatingTabBarInset}}>
-          {visibleSuggestions.map((item, index) => (
-            <SuggestionItem
-              key={`${item.title}-${index}`}
-              item={item}
-              index={index}
-              onPress={handleSelect}
-              onFill={onFillSuggestion}
-              onItemFocus={handleItemFocus}
-              focusBorderColor={focusBorderColor}
-            />
-          ))}
-        </ScrollView>
+          removeClippedSubviews={true}
+          initialNumToRender={10}
+          maxToRenderPerBatch={8}
+          contentContainerStyle={{paddingBottom: 20 + floatingTabBarInset}}
+        />
       )}
     </View>
   );

@@ -22,7 +22,6 @@ import AppText from '../components/ui/Text';
 import {TVFocusable, TVFocusGuide} from '../components/tv';
 import {isTV} from '../lib/tv/constants';
 import {useM3Colors, useM3HostTheme} from '../theme/M3PaletteContext';
-import AmbientBackdrop from '../components/AmbientBackdrop';
 import {listLocalFolder, pickLocalFolder} from '../lib/localContent/files';
 import {prepareLocalImport, type LocalTitle} from '../lib/localContent/model';
 import useLocalContentStore from '../lib/zustand/localContentStore';
@@ -129,6 +128,7 @@ function ImportReview({
               {metadata.poster && (
                 <Image
                   source={{uri: metadata.poster}}
+                  resizeMethod="resize"
                   style={{width: 64, height: 96, borderRadius: 8}}
                 />
               )}
@@ -563,7 +563,6 @@ export default function LocalContent({
             paddingHorizontal: 20,
             paddingBottom: insets.bottom + 16,
           }}>
-          <AmbientBackdrop />
           {review[index] && (
             <ImportReview
               key={review[index].id}

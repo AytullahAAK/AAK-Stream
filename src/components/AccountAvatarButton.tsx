@@ -69,6 +69,7 @@ const AccountAvatarButton = React.forwardRef<View, AccountAvatarButtonProps>(
             source={{uri: profile.customAvatarUri}}
             style={StyleSheet.absoluteFill}
             resizeMode="cover"
+            resizeMethod="resize"
           />
         ) : isGuest ? (
           <MaterialCommunityIcons
@@ -82,7 +83,6 @@ const AccountAvatarButton = React.forwardRef<View, AccountAvatarButtonProps>(
             style={{
               color: '#F4F2ED',
               fontSize: isTV ? 17 : 15,
-              fontWeight: '700',
             }}>
             {initialLetter}
           </AppText>
@@ -138,7 +138,6 @@ const AccountAvatarButton = React.forwardRef<View, AccountAvatarButtonProps>(
             borderWidth: isPremium ? 1.5 : 1,
             height: size,
             justifyContent: 'center',
-            opacity: disabled ? 0 : 1,
             width: size,
           }}>
           {renderAvatarBody()}
@@ -167,7 +166,7 @@ const AccountAvatarButton = React.forwardRef<View, AccountAvatarButtonProps>(
           borderWidth: isPremium ? 1.5 : 1,
           height: size,
           justifyContent: 'center',
-          opacity: disabled ? 0 : 1,
+          overflow: 'hidden',
           width: size,
         }}>
         {renderAvatarBody()}

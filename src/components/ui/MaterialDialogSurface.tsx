@@ -1,4 +1,3 @@
-import {BasicAlertDialog, Host, RNHostView} from '@expo/ui/jetpack-compose';
 import React, {useEffect, useRef} from 'react';
 import {
   BackHandler,
@@ -6,12 +5,18 @@ import {
   Pressable,
   StyleSheet,
   TVFocusGuideView,
+  useWindowDimensions,
   View,
   ViewStyle,
 } from 'react-native';
-import {useM3Colors, useM3HostTheme} from '../../theme/M3PaletteContext';
+import {useM3Colors} from '../../theme/M3PaletteContext';
 import {getThemeFromColors} from '../../theme/tokens';
 import {isTV} from '../../lib/tv';
+import {getAdaptiveModalSize} from '../../lib/layout/responsive';
+import {
+  LiquidGlassBackdrop,
+  getLiquidGlassBorderColor,
+} from './LiquidGlassBackdrop';
 
 interface MaterialDialogSurfaceProps {
   visible: boolean;
@@ -21,6 +26,7 @@ interface MaterialDialogSurfaceProps {
   style?: ViewStyle;
 }
 
+/** Liquid Glass modal dialog wrapper matching AAK Stream navigation glass across Phone & TV. */
 const MaterialDialogSurface = ({
   visible,
   children,
@@ -29,8 +35,8 @@ const MaterialDialogSurface = ({
   style,
 }: MaterialDialogSurfaceProps) => {
   const colors = useM3Colors();
-  const hostTheme = useM3HostTheme();
-  const {glass} = getThemeFromColors(colors);
+  const {isDark} = getThemeFromColors(colors);
+  const {width: windowWidth, height: windowHeight} = useWindowDimensions();
   const dialogFocusRef = useRef<React.ElementRef<typeof TVFocusGuideView>>(null);
 
   useEffect(() => {
@@ -46,11 +52,14 @@ const MaterialDialogSurface = ({
     return null;
   }
 
+  const backdropColor = isDark ? 'rgba(6, 9, 15, 0.56)' : 'rgba(18, 16, 14, 0.36)';
+
   if (isTV) {
     return (
       <Modal
         visible={visible}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onShow={() => dialogFocusRef.current?.requestTVFocus()}
         onRequestClose={() => {
@@ -59,7 +68,7 @@ const MaterialDialogSurface = ({
         <View
           style={{
             flex: 1,
-            backgroundColor: glass.backdrop,
+            backgroundColor: backdropColor,
             justifyContent: 'center',
             alignItems: 'center',
             padding: 24,
@@ -81,18 +90,19 @@ const MaterialDialogSurface = ({
             trapFocusRight
             style={[
               {
-                backgroundColor: colors.surfaceContainerHigh,
-                borderRadius: 24,
+                backgroundColor: 'transparent',
+                borderRadius: 28,
                 maxWidth: 480,
                 width: '90%',
                 overflow: 'hidden',
                 padding: 24,
-                borderWidth: 1,
-                borderColor: glass.borderStrong,
+                borderWidth: StyleSheet.hairlineWidth,
+                borderColor: getLiquidGlassBorderColor(isDark),
                 zIndex: 10,
               },
               style,
             ]}>
+            <LiquidGlassBackdrop variant="modal" isDark={isDark} topRimInset={22} />
             {children}
           </TVFocusGuideView>
         </View>
@@ -100,36 +110,64 @@ const MaterialDialogSurface = ({
     );
   }
 
+  const {width: dialogWidth, maxHeight: dialogMaxHeight} = getAdaptiveModalSize(
+    windowWidth,
+    windowHeight,
+    404,
+    680,
+    40,
+    64,
+  );
+
   return (
-    <View
-      pointerEvents="box-none"
-      style={{left: 0, position: 'absolute', top: 0, zIndex: 1000}}>
-      <Host matchContents {...hostTheme}>
-        <BasicAlertDialog
-          onDismissRequest={() => {
-            if (dismissible) {
-              onDismiss();
-            }
-          }}>
-          <RNHostView matchContents>
-            <View
-              style={[
-                {
-                  backgroundColor: colors.surfaceContainerHigh,
-                  borderRadius: 28,
-                  maxWidth: 420,
-                  overflow: 'hidden',
-                  padding: 24,
-                  width: 340,
-                },
-                style,
-              ]}>
-              {children}
-            </View>
-          </RNHostView>
-        </BasicAlertDialog>
-      </Host>
-    </View>
+    <Modal
+      visible={visible}
+      transparent
+      statusBarTranslucent
+      navigationBarTranslucent
+      animationType="fade"
+      onRequestClose={() => {
+        if (dismissible) {
+          onDismiss();
+        }
+      }}>
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: backdropColor,
+          justifyContent: 'center',
+          alignItems: 'center',
+          padding: 20,
+        }}>
+        {dismissible ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss dialog"
+            style={StyleSheet.absoluteFill}
+            onPress={onDismiss}
+          />
+        ) : null}
+        <View
+          style={[
+            {
+              backgroundColor: 'transparent',
+              borderRadius: 28,
+              maxHeight: dialogMaxHeight,
+              maxWidth: 420,
+              overflow: 'hidden',
+              padding: 24,
+              width: dialogWidth,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: getLiquidGlassBorderColor(isDark),
+              elevation: 10,
+            },
+            style,
+          ]}>
+          <LiquidGlassBackdrop variant="modal" isDark={isDark} topRimInset={22} />
+          {children}
+        </View>
+      </View>
+    </Modal>
   );
 };
 

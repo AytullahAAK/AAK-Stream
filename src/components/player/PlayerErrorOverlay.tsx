@@ -58,6 +58,8 @@ function ActionButton({
     </View>
   );
 
+  const [pressed, setPressed] = useState(false);
+
   if (isTV) {
     return (
       <TVFocusable
@@ -75,7 +77,9 @@ function ActionButton({
   return (
     <Pressable
       onPress={onPress}
-      style={({pressed}) => [buttonStyle, pressed && {opacity: 0.78}]}>
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      style={[buttonStyle, pressed && {opacity: 0.78}]}>
       {inner}
     </Pressable>
   );

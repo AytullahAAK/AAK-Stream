@@ -28,6 +28,20 @@ import type {Stream} from '../providers/types';
 const CAST_HLS_KEY = 'remote.castHlsOutput';
 const VOLUME_KEYS_KEY = 'remote.volumeKeys';
 const VOLUME_KEY_STEP = 0.05;
+
+/** Effective disk pre-buffer byte policy for Cast sessions (0 = full movie, >0 = byte cap, -1 = off). */
+const getCastPreBufferLimitBytes = (): number => {
+  const fullMovie = mainStorage.getBool?.('fullMovieBuffer', true) ?? true;
+  if (fullMovie) {
+    return 0;
+  }
+  const mb = mainStorage.getNumber?.('preBufferLimitMB');
+  const clamped =
+    typeof mb === 'number' && Number.isFinite(mb)
+      ? Math.min(Math.max(Math.round(mb / 128) * 128, 0), 4096)
+      : 512;
+  return clamped <= 0 ? -1 : clamped * 1024 * 1024;
+};
 /** Emitted with the new level (0 to 1) when a volume key changes the receiver. */
 export const REMOTE_VOLUME_SHOWN_EVENT = 'vegaRemoteVolumeShown';
 const {VegaVolumeKeys} = NativeModules;
@@ -68,6 +82,8 @@ export interface RemoteMediaPayload {
   subtitles?: RemoteSubtitleTrack[];
   initialPosition?: number;
   duration?: number;
+  drm?: Stream['drm'];
+  isLive?: boolean;
 }
 
 function sanitizeUrlForLog(url?: string): string {
@@ -144,10 +160,17 @@ class RemotePlaybackManager {
     const owned = this.operationSessions.get(token) || new Set<string>();
     owned.add(options.sessionId);
     this.operationSessions.set(token, owned);
+    const isLive = Boolean(options.isLive || this.activePayload?.isLive);
     return remoteDeliveryService.prepareStream({
       ...options,
+      isLive,
+      preBufferLimitBytes:
+        options.preBufferLimitBytes ??
+        (isLive ? -1 : getCastPreBufferLimitBytes()),
       audioDelayMs:
         options.audioDelayMs ?? useRemoteStore.getState().audioDelayMs,
+      volumeBoost:
+        options.volumeBoost ?? useRemoteStore.getState().volumeBoost,
     });
   }
 
@@ -325,7 +348,7 @@ class RemotePlaybackManager {
     catch(error){
       if(this.activePayload===payload&&useRemoteStore.getState().connectedDevice?.id===device.id){
         useRemoteStore.getState().setStatus('error');
-        useRemoteStore.getState().setErrorMessage(error instanceof Error?error.message:'Vega Cast playback failed');
+        useRemoteStore.getState().setErrorMessage(error instanceof Error?error.message:'AAK Cast playback failed');
       }
       throw error;
     }
@@ -550,6 +573,32 @@ class RemotePlaybackManager {
     }
   }
 
+  getActivePayload(): RemoteMediaPayload | null {
+    return this.activePayload;
+  }
+
+  /**
+   * Applies software volume boost (1.0 = off, up to 2.0 = 200%) by reloading the
+   * stream at the current position through the FFmpeg audio filter. Restores on failure.
+   */
+  async applyVolumeBoost(boost: number): Promise<void> {
+    if (isTV) return;
+    const clamped = Math.round(Math.max(1, Math.min(2, boost)) * 20) / 20;
+    const store = useRemoteStore.getState();
+    const previous = store.volumeBoost;
+    if (Math.abs(previous - clamped) < 0.01) return;
+    store.setVolumeBoost(clamped);
+    if (!this.lastRequest) return;
+    try {
+      await this.retry();
+    } catch (e) {
+      if (!isRemotePlaybackCanceled(e)) {
+        useRemoteStore.getState().setVolumeBoost(previous);
+      }
+      throw e;
+    }
+  }
+
   /**
    * True while a load or reload swaps the stream. Receiver progress in this window
    * may belong to either stream, so it cannot be mapped with the current offset.
@@ -761,16 +810,39 @@ class RemotePlaybackManager {
       const isDlna = device.type === 'dlna';
       const isWebm =
         sourceType === 'webm' || /\.webm(?:[?#]|$)/i.test(payload.sourceUrl);
-      // A raw manifest proxy breaks relative segments and drops the source headers
-      // on segment fetches, so header-dependent manifests are remuxed on Cast too.
+      const mediaDuration = inspected.durationSeconds || payload.duration || 0;
+      const isLiveStream = Boolean(
+        payload.isLive ||
+        inspected.isLive ||
+        (isManifest && !mediaDuration),
+      );
+      const clearKeyHex =
+        payload.drm?.type === 'clearkey' && payload.drm.clearKeys
+          ? Object.values(payload.drm.clearKeys)[0]
+          : undefined;
+      const needsAudioProcessing =
+        useRemoteStore.getState().audioDelayMs !== 0 ||
+        useRemoteStore.getState().volumeBoost > 1.01;
+      const needsManifestHeaderProxyOnly =
+        device.type === 'cast' &&
+        isManifest &&
+        hasCustomHeaders &&
+        !isMkv &&
+        !needsAudioProcessing &&
+        !clearKeyHex &&
+        audioTracks.length <= 1 &&
+        !(selectedAudio && selectedAudio.index > 0);
+      // A raw manifest proxy forwards headers and rewrites segments cleanly for
+      // Chromecast live channels; remux only when audio/codec/ClearKey changes require it.
       const needsRemux =
         isMkv ||
+        Boolean(clearKeyHex) ||
         (isDlna && (isManifest || isWebm)) ||
-        (device.type === 'cast' && isManifest && hasCustomHeaders) ||
+        (device.type === 'cast' && isManifest && hasCustomHeaders && !needsManifestHeaderProxyOnly) ||
         audioTracks.length > 1 ||
         Boolean(selectedAudio && selectedAudio.index > 0) ||
-        // The sound can only be shifted while it is re-encoded.
-        useRemoteStore.getState().audioDelayMs !== 0;
+        // Sync shifts and software volume boost require re-encoding the audio stream.
+        needsAudioProcessing;
       // Shifted subtitles are served by the phone, so the stream needs a session.
       const hasSubtitleDelay = useRemoteStore.getState().subtitleDelayMs !== 0;
       console.info('Remote delivery route', {
@@ -786,7 +858,19 @@ class RemotePlaybackManager {
       let sourceDuration = 0;
       let byteRangeSeek = false;
       let activeEngine: 'ffmpeg' | 'hls' | null = null;
-      const mediaDuration = inspected.durationSeconds || payload.duration || 0;
+      const castPreBufferLimitBytes = isLiveStream
+        ? -1
+        : getCastPreBufferLimitBytes();
+      const isDash =
+        sourceType === 'mpd' ||
+        sourceType === 'dash' ||
+        /\.mpd(?:[?#]|$)/i.test(payload.sourceUrl);
+      const shouldProxyCastPreBuffer =
+        device.type === 'cast' &&
+        castPreBufferLimitBytes >= 0 &&
+        !isLiveStream &&
+        !payload.drm &&
+        !isDash;
       if (device.type === 'cast') {
         let usedEngine: 'hls' | 'ffmpeg' | null = null;
         if (
@@ -794,10 +878,11 @@ class RemotePlaybackManager {
           isLocalFile ||
           isLoopbackSource ||
           hasCustomHeaders ||
-          hasSubtitleDelay
+          hasSubtitleDelay ||
+          shouldProxyCastPreBuffer
         ) {
           const preferredMode: 'hls' | 'ffmpeg' =
-            this.isCastHlsEnabled() && !isManifest ? 'hls' : 'ffmpeg';
+            this.isCastHlsEnabled() && !isManifest && !isLiveStream ? 'hls' : 'ffmpeg';
 
           let prep: any;
           if (needsRemux && preferredMode === 'hls') {
@@ -811,10 +896,13 @@ class RemotePlaybackManager {
                     headers: resolvedHeaders,
                     audioTrackIndex: selectedAudio?.index ?? 0,
                     mode: 'hls',
-                    startPositionSeconds: payload.initialPosition,
+                    startPositionSeconds: isLiveStream ? 0 : payload.initialPosition,
                     audioCodec: selectedAudio?.codec,
-                    durationSeconds: mediaDuration,
+                    durationSeconds: isLiveStream ? 0 : mediaDuration,
                     mimeType: 'video/mp4',
+                    decryptionKey: clearKeyHex,
+                    isLive: isLiveStream,
+                    preBufferLimitBytes: castPreBufferLimitBytes,
                   },
                   operationToken,
                 ),
@@ -839,10 +927,13 @@ class RemotePlaybackManager {
                       headers: resolvedHeaders,
                       audioTrackIndex: selectedAudio?.index ?? 0,
                       mode: 'ffmpeg',
-                      startPositionSeconds: payload.initialPosition,
+                      startPositionSeconds: isLiveStream ? 0 : payload.initialPosition,
                       audioCodec: selectedAudio?.codec,
-                      durationSeconds: mediaDuration,
+                      durationSeconds: isLiveStream ? 0 : mediaDuration,
                       mimeType: 'video/mp4',
+                      decryptionKey: clearKeyHex,
+                      isLive: isLiveStream,
+                      preBufferLimitBytes: castPreBufferLimitBytes,
                     },
                     operationToken,
                   ),
@@ -873,10 +964,13 @@ class RemotePlaybackManager {
                     headers: resolvedHeaders,
                     audioTrackIndex: selectedAudio?.index ?? 0,
                     mode: 'ffmpeg',
-                    startPositionSeconds: payload.initialPosition,
+                    startPositionSeconds: isLiveStream ? 0 : payload.initialPosition,
                     audioCodec: selectedAudio?.codec,
-                    durationSeconds: mediaDuration,
+                    durationSeconds: isLiveStream ? 0 : mediaDuration,
                     mimeType: 'video/mp4',
+                    decryptionKey: clearKeyHex,
+                    isLive: isLiveStream,
+                    preBufferLimitBytes: castPreBufferLimitBytes,
                   },
                   operationToken,
                 ),
@@ -894,9 +988,12 @@ class RemotePlaybackManager {
                   headers: resolvedHeaders,
                   audioTrackIndex: selectedAudio?.index ?? 0,
                   mode: needsRemux ? preferredMode : 'proxy',
-                  startPositionSeconds: payload.initialPosition,
+                  startPositionSeconds: isLiveStream ? 0 : payload.initialPosition,
                   audioCodec: selectedAudio?.codec,
-                  durationSeconds: mediaDuration,
+                  durationSeconds: isLiveStream ? 0 : mediaDuration,
+                  decryptionKey: needsRemux ? clearKeyHex : undefined,
+                  isLive: isLiveStream,
+                  preBufferLimitBytes: castPreBufferLimitBytes,
                   mimeType:
                     sourceType === 'webm' ||
                     /\.webm(?:[?#]|$)/i.test(payload.sourceUrl)
@@ -964,6 +1061,8 @@ class RemotePlaybackManager {
                 startPositionSeconds: payload.initialPosition,
                 audioCodec: selectedAudio?.codec,
                 durationSeconds: mediaDuration,
+                isLive: isLiveStream,
+                preBufferLimitBytes: castPreBufferLimitBytes,
               },
               operationToken,
             ),
@@ -1010,6 +1109,8 @@ class RemotePlaybackManager {
                 audioTrackIndex: 0,
                 mode: 'progressive',
                 durationSeconds: mediaDuration,
+                isLive: isLiveStream,
+                preBufferLimitBytes: castPreBufferLimitBytes,
               },
               operationToken,
             ),
@@ -1051,7 +1152,7 @@ class RemotePlaybackManager {
       await this.awaitPlaybackOperation(
         remoteDeliveryService
           .startForegroundService({
-            title: payload.title || 'Vega Media',
+            title: payload.title || 'AAK Media',
             subtitle: targetSubtitle,
             artwork: payload.artwork,
             isPlaying: true,
@@ -1433,33 +1534,38 @@ class RemotePlaybackManager {
       payload.artwork && /^https?:\/\//i.test(payload.artwork),
     );
 
-    const loadRequest: any = {
-      autoplay: true,
-      playbackRate: 1,
-      mediaInfo: {
-        contentUrl: mediaUrl,
-        contentType,
-        streamType: 'buffered',
-        // The phone's HLS output is MPEG-TS with AAC audio muxed in.
-        ...(/^https?:\/\/[^/]+\/hlsout\//.test(mediaUrl)
-          ? {hlsSegmentFormat: 'TS', hlsVideoSegmentFormat: 'MPEG2-TS'}
-          : {}),
-        ...(sourceDuration > timelineOffset
-          ? {streamDuration: sourceDuration - timelineOffset}
-          : {}),
-        mediaTracks: mediaTracks.length > 0 ? mediaTracks : undefined,
-        metadata: {
-          title: payload.title || 'Vega Media',
-          subtitle: payload.subtitle || undefined,
-          images: hasValidArtwork ? [{url: payload.artwork!}] : undefined,
-          type: 'generic',
+      // Media duration stays 0 for live streams; send streamType 'live' cleanly.
+      const isLiveCast =
+        Boolean(payload.isLive) ||
+        ((isHls || isDash || sourceType === 'live' || sourceType === 'ts' || sourceType === 'iptv') &&
+          sourceDuration <= 0);
+      const loadRequest: any = {
+        autoplay: true,
+        playbackRate: 1,
+        mediaInfo: {
+          contentUrl: mediaUrl,
+          contentType,
+          streamType: isLiveCast ? 'live' : 'buffered',
+          // The phone's HLS output is MPEG-TS with AAC audio muxed in.
+          ...(/^https?:\/\/[^/]+\/hlsout\//.test(mediaUrl)
+            ? {hlsSegmentFormat: 'TS', hlsVideoSegmentFormat: 'MPEG2-TS'}
+            : {}),
+          ...(!isLiveCast && sourceDuration > timelineOffset
+            ? {streamDuration: sourceDuration - timelineOffset}
+            : {}),
+          mediaTracks: mediaTracks.length > 0 ? mediaTracks : undefined,
+          metadata: {
+            title: payload.title || 'AAK Media',
+            subtitle: payload.subtitle || undefined,
+            images: hasValidArtwork ? [{url: payload.artwork!}] : undefined,
+            type: 'generic',
+          },
         },
-      },
-    };
+      };
 
-    if (safeStartTime > 0) {
-      loadRequest.startTime = safeStartTime;
-    }
+      if (!isLiveCast && safeStartTime > 0) {
+        loadRequest.startTime = safeStartTime;
+      }
 
     // Full request for manual testing: open contentUrl in VLC/ffplay/a browser on the same Wi-Fi.
     console.info('[CastLoad] request', {
@@ -1591,7 +1697,7 @@ class RemotePlaybackManager {
                   this.loadOnDlna(
                     device,
                     prep.streamUrl,
-                    this.activePayload.title || 'Vega Playback',
+                    this.activePayload.title || 'AAK Stream Playback',
                     newSubUrl,
                     prep.timelineOffsetSeconds || 0,
                     prep.durationSeconds || this.sourceDuration,
@@ -1628,7 +1734,7 @@ class RemotePlaybackManager {
                   this.loadOnDlna(
                     device,
                     this.activePlayUrl,
-                    this.activePayload?.title || 'Vega Playback',
+                    this.activePayload?.title || 'AAK Stream Playback',
                     newSubUrl,
                     previousOffset,
                     this.sourceDuration,
@@ -1671,7 +1777,7 @@ class RemotePlaybackManager {
                   this.loadOnDlna(
                     device,
                     previousPlayUrl,
-                    this.activePayload?.title || 'Vega Playback',
+                    this.activePayload?.title || 'AAK Stream Playback',
                     restoredSubUrl,
                     previousOffset,
                     previousDuration,

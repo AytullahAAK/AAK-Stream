@@ -228,11 +228,15 @@ const getLocalHistory = (): Record<string, SyncedHistory> =>
   mainStorage.getObject<Record<string, SyncedHistory>>(HISTORY_KEY) || {};
 
 const saveLocalHistory = (history: Record<string, SyncedHistory>) => {
-  const limited = Object.fromEntries(
-    Object.entries(history)
-      .sort(([, a], [, b]) => b.updatedAt - a.updatedAt)
-      .slice(0, MAX_SYNC_HISTORY_ITEMS),
-  );
+  const entries = Object.entries(history);
+  const limited =
+    entries.length > MAX_SYNC_HISTORY_ITEMS
+      ? Object.fromEntries(
+          entries
+            .sort(([, a], [, b]) => b.updatedAt - a.updatedAt)
+            .slice(0, MAX_SYNC_HISTORY_ITEMS),
+        )
+      : history;
   mainStorage.setObject(HISTORY_KEY, limited);
   return limited;
 };
@@ -729,22 +733,40 @@ export const initializeSyncService = async (): Promise<void> => {
         return;
       }
       mergeContinueWatchingIntoHistory(state.items);
-      const currentContentIds = new Set(state.items.map(item => item.id));
-      const previousContentIds = new Set(previousHistory.map(item => item.id));
-      const trimmedAtCapacity =
-        previousHistory.length >= 30 &&
-        state.items.length >= 30 &&
-        state.items.some(item => !previousContentIds.has(item.id));
-      for (const item of previousHistory) {
-        if (!currentContentIds.has(item.id) && !trimmedAtCapacity) {
-          const history = getLocalHistory();
-          for (const [id, historyItem] of Object.entries(history)) {
-            if (historyItem.link === item.infoUrl) {
-              delete history[id];
-              addTombstone('history', id);
+      if (previousHistory.length > 0) {
+        const currentContentIds = new Set(state.items.map(item => item.id));
+        const hasRemovedItem = previousHistory.some(
+          item => !currentContentIds.has(item.id),
+        );
+        if (hasRemovedItem) {
+          const previousContentIds = new Set(
+            previousHistory.map(item => item.id),
+          );
+          const trimmedAtCapacity =
+            previousHistory.length >= 30 &&
+            state.items.length >= 30 &&
+            state.items.some(item => !previousContentIds.has(item.id));
+          if (!trimmedAtCapacity) {
+            let history: Record<string, SyncedHistory> | null = null;
+            let historyDirty = false;
+            for (const item of previousHistory) {
+              if (!currentContentIds.has(item.id)) {
+                if (!history) {
+                  history = getLocalHistory();
+                }
+                for (const [id, historyItem] of Object.entries(history)) {
+                  if (historyItem.link === item.infoUrl) {
+                    delete history[id];
+                    addTombstone('history', id);
+                    historyDirty = true;
+                  }
+                }
+              }
+            }
+            if (history && historyDirty) {
+              saveLocalHistory(history);
             }
           }
-          saveLocalHistory(history);
         }
       }
       previousHistory = state.items;

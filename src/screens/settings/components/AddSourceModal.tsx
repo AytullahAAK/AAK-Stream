@@ -175,16 +175,18 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
         <View
           style={{
             backgroundColor: colors.surfaceContainerHigh,
+            borderColor: glass.borderStrong,
             borderRadius: 28,
+            borderWidth: 1,
             maxWidth: 420,
             overflow: 'hidden',
             padding: 24,
-            width: 340,
+            width: '100%',
           }}>
           <View className="flex-row items-center justify-between mb-3">
             <Text
-              className="text-base font-semibold w-fit"
-              style={{color: colors.onSurface}}
+              role="sectionTitle"
+              style={{color: colors.onSurface, flexShrink: 1}}
               numberOfLines={1}>
               Add Source
             </Text>
@@ -210,7 +212,7 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
               />
             </TVFocusable>
           </View>
-          <Text className="text-sm font-medium" style={{color: colors.onSurfaceVariant}}>
+          <Text role="secondaryBody" style={{color: colors.onSurfaceVariant}}>
             Enter an author name, repo URL or manifest URL.
           </Text>
           <TextInput

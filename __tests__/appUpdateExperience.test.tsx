@@ -1,6 +1,11 @@
 import React from 'react';
 import renderer, {act} from 'react-test-renderer';
 
+jest.mock('@react-navigation/native', () => ({
+  NavigationRouteContext: require('react').createContext(undefined),
+  useFocusEffect: (effect: any) => require('react').useEffect(effect, [effect]),
+}));
+
 jest.mock('expo-application', () => ({
   nativeApplicationVersion: '5.5.0',
   nativeBuildVersion: '221',

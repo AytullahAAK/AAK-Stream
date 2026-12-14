@@ -2,6 +2,7 @@ import {useSeekThumbnail} from '../../lib/hooks/useSeekThumbnail';
 import {playbackTimeline, clampTimelineSeek, type LiveTimelineEvent} from '../../lib/player/liveTimeline';
 import AmbientBackground from './components/AmbientBackground';
 import {getAmbientBars} from '../../lib/player/ambient';
+import {useAdaptivePerformanceStore} from '../../lib/performance/adaptivePerformance';
 import {useControlVisibility} from './hooks/useControlVisibility';
 import React, {
   Dispatch,
@@ -40,6 +41,7 @@ import {_onBack} from './utils';
 import {_styles} from './styles';
 import type {VideoPlayerProps, WithRequiredProperty} from './types';
 import Gestures from './components/Gestures';
+import PlayerTitleLoader from '../player/PlayerTitleLoader';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import Animated, {
   useAnimatedStyle,
@@ -82,6 +84,7 @@ const AnimatedVideoPlayer = (
     controlScale = 1,
     seekbarScale = 1,
     playbackSuspended = false,
+    externalBufferedFraction = 0,
     rate = 1,
     showDuration = false,
     showTimeRemaining = false,
@@ -121,6 +124,9 @@ const AnimatedVideoPlayer = (
     hideAllControlls = false,
     onSeekSnap,
     skips,
+    imdbLogo,
+    imdbTitle,
+    loadingBackdrop,
   } = props;
 
   const localVideoView = useRef<View>(null);
@@ -128,6 +134,12 @@ const AnimatedVideoPlayer = (
   const [ambientConfig, setAmbientConfig] = useState(() => ({enabled: settingsStorage.isAmbientVideoEnabled(), intensity: settingsStorage.getAmbientIntensity(), spread: settingsStorage.getAmbientSpread(), responseMs: settingsStorage.getAmbientResponseMs()}));
   const [ambientViewport, setAmbientViewport] = useState({width: 0, height: 0});
   const [ambientPip, setAmbientPip] = useState(false);
+  const adaptiveAmbientMinMs = useAdaptivePerformanceStore(
+    state => state.policy.ambientVideoMinSampleMs,
+  );
+  const adaptivePauseAmbient = useAdaptivePerformanceStore(
+    state => state.policy.pauseAmbientVideo,
+  );
   useFocusEffect(useCallback(() => {
     setAmbientConfig(previous => {
       const enabled = settingsStorage.isAmbientVideoEnabled();
@@ -162,7 +174,11 @@ const AnimatedVideoPlayer = (
   );
   const volumeBoostAvailable = volumeBoostEnabled;
   const subtitleUrisRef = useRef(new Set<string>());
-  subtitleUrisRef.current = new Set(source?.textTracks?.map(track => track.uri) || []);
+  useEffect(() => {
+    subtitleUrisRef.current = new Set(
+      source?.textTracks?.map(track => track.uri) || [],
+    );
+  }, [source?.textTracks]);
   const failedSubtitleUrisRef = useRef(new Set<string>());
   useEffect(() => { failedSubtitleUrisRef.current.clear(); }, [source?.uri]);
   useEffect(() => {
@@ -209,7 +225,9 @@ const AnimatedVideoPlayer = (
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
   const [buffering, setBuffering] = useState(false);
-  const [cachedDuration, setCachedDuration] = useState(0);
+  const cachedDurationRef = useRef(0);
+  const externalBufferedRef = useRef(externalBufferedFraction);
+  externalBufferedRef.current = externalBufferedFraction;
   const [cachedPosition, setCachedPosition] = useState(0);
   const [skipFeedbackLeft, setSkipFeedbackLeft] = useState(0);
   const [skipFeedbackRight, setSkipFeedbackRight] = useState(0);
@@ -327,6 +345,54 @@ const AnimatedVideoPlayer = (
   const durationRef = useRef(duration);
   durationRef.current = duration;
 
+  const constrainToSeekerMinMax = useCallback(
+    (val = 0) => {
+      if (val <= 0) {
+        return 0;
+      } else if (val >= seekerWidth) {
+        return seekerWidth;
+      }
+      return val;
+    },
+    [seekerWidth],
+  );
+
+  const constrainToVolumeMinMax = useCallback((val = 0) => {
+    if (val <= 0) {
+      return 0;
+    } else if (val >= volumeWidth + 9) {
+      return volumeWidth + 9;
+    }
+    return val;
+  }, []);
+
+  const setSeekerPosition = useCallback(
+    (position = 0) => {
+      const positionValue = constrainToSeekerMinMax(position);
+
+      // Batch state updates to prevent excessive re-renders
+      setSeekerPositionState(positionValue);
+      setSeekerFillWidth(positionValue);
+    },
+    [constrainToSeekerMinMax],
+  );
+
+  const setVolumePosition = useCallback(
+    (position = 0) => {
+      const positionValue = constrainToVolumeMinMax(position);
+
+      // Batch state updates
+      setVolumePositionState(positionValue + iconOffset);
+
+      if (positionValue < 0) {
+        setVolumeFillWidth(0);
+      } else {
+        setVolumeFillWidth(positionValue);
+      }
+    },
+    [constrainToVolumeMinMax],
+  );
+
   const _onSeek = useCallback(
     (obj: OnSeekData) => {
       try {
@@ -418,23 +484,28 @@ const AnimatedVideoPlayer = (
       setLoading(false);
       if (!seekingRef.current && !buffering) {
         const newCurrentTime = data.currentTime;
-        const newCachedDuration = data.playableDuration;
+        const diskCachedDuration =
+          duration > 0 && externalBufferedRef.current > 0
+            ? duration * Math.min(1, externalBufferedRef.current)
+            : 0;
+        const newCachedDuration = Math.max(
+          data.playableDuration || 0,
+          diskCachedDuration,
+        );
 
         // Update current time
+        currentTimeRef.current = newCurrentTime;
+        cachedDurationRef.current = newCachedDuration;
         setCurrentTime(newCurrentTime);
-        setCachedDuration(newCachedDuration);
 
         // Update seekbar position based on current time and duration
         if (duration > 0 && seekerWidth > 0) {
           const progress = newCurrentTime / duration;
           const position = progress * seekerWidth;
           setSeekerPosition(position);
-        }
 
-        // Update cached position for buffer indicator
-        if (duration > 0 && seekerWidth > 0) {
           const bufferProgress = newCachedDuration / duration;
-          const cachedPos = bufferProgress * seekerWidth;
+          const cachedPos = constrainToSeekerMinMax(bufferProgress * seekerWidth);
           setCachedPosition(cachedPos);
         }
 
@@ -443,7 +514,7 @@ const AnimatedVideoPlayer = (
         }
       }
     },
-    [buffering, onProgress, duration, seekerWidth],
+    [buffering, constrainToSeekerMinMax, onProgress, duration, seekerWidth, setSeekerPosition],
   );
 
   const _onScreenTouch = useCallback(() => {
@@ -526,54 +597,6 @@ const AnimatedVideoPlayer = (
       onPlay,
       _onPlaybackRateChange,
     ],
-  );
-
-  const constrainToSeekerMinMax = useCallback(
-    (val = 0) => {
-      if (val <= 0) {
-        return 0;
-      } else if (val >= seekerWidth) {
-        return seekerWidth;
-      }
-      return val;
-    },
-    [seekerWidth],
-  );
-
-  const constrainToVolumeMinMax = useCallback((val = 0) => {
-    if (val <= 0) {
-      return 0;
-    } else if (val >= volumeWidth + 9) {
-      return volumeWidth + 9;
-    }
-    return val;
-  }, []);
-
-  const setSeekerPosition = useCallback(
-    (position = 0) => {
-      const positionValue = constrainToSeekerMinMax(position);
-
-      // Batch state updates to prevent excessive re-renders
-      setSeekerPositionState(positionValue);
-      setSeekerFillWidth(positionValue);
-    },
-    [constrainToSeekerMinMax],
-  );
-
-  const setVolumePosition = useCallback(
-    (position = 0) => {
-      const positionValue = constrainToVolumeMinMax(position);
-
-      // Batch state updates
-      setVolumePositionState(positionValue + iconOffset);
-
-      if (positionValue < 0) {
-        setVolumeFillWidth(0);
-      } else {
-        setVolumeFillWidth(positionValue);
-      }
-    },
-    [constrainToVolumeMinMax],
   );
 
   const seekVideo = useCallback((time: number) => {
@@ -685,19 +708,28 @@ const AnimatedVideoPlayer = (
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [_paused]);
 
-  // Optimize seekbar position updates with throttling
+  // Recompute seekbar position when duration or track width changes without duplicating per-tick rAF commits
   const updateSeekerPositionRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!seeking && currentTime && duration && seekerWidth) {
+    if (!seeking && duration > 0 && seekerWidth > 0) {
       if (updateSeekerPositionRef.current) {
         cancelAnimationFrame(updateSeekerPositionRef.current);
       }
 
       updateSeekerPositionRef.current = requestAnimationFrame(() => {
-        const percent = currentTime / duration;
+        const percent = currentTimeRef.current / duration;
         const position = seekerWidth * percent;
-        const cachedPercent = cachedDuration / duration;
+        const diskCachedDuration =
+          externalBufferedRef.current > 0
+            ? duration * Math.min(1, externalBufferedRef.current)
+            : 0;
+        const effectiveCachedDuration = Math.max(
+          cachedDurationRef.current,
+          diskCachedDuration,
+        );
+        cachedDurationRef.current = effectiveCachedDuration;
+        const cachedPercent = effectiveCachedDuration / duration;
         const _cachedPosition = seekerWidth * cachedPercent;
         const newCachedPosition = constrainToSeekerMinMax(_cachedPosition);
 
@@ -715,9 +747,10 @@ const AnimatedVideoPlayer = (
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    currentTime,
     duration,
+    seeking,
     seekerWidth,
+    externalBufferedFraction,
     setSeekerPosition,
     constrainToSeekerMinMax,
   ]);
@@ -733,9 +766,11 @@ const AnimatedVideoPlayer = (
   }, [seeking, seekerPosition]);
 
   const animationsRef = useRef(animations);
-  animationsRef.current = animations;
   const eventsRef = useRef(events);
-  eventsRef.current = events;
+  useEffect(() => {
+    animationsRef.current = animations;
+    eventsRef.current = events;
+  }, [animations, events]);
 
 
   useEffect(() => {
@@ -785,6 +820,10 @@ const AnimatedVideoPlayer = (
       if (updateVolumeRef.current) {
         cancelAnimationFrame(updateVolumeRef.current);
       }
+      if (skipFeedbackResetRef.current) {
+        clearTimeout(skipFeedbackResetRef.current);
+        skipFeedbackResetRef.current = null;
+      }
     };
   }, [disableVolume, volumeFillWidth, volumePosition]);
 
@@ -802,6 +841,10 @@ const AnimatedVideoPlayer = (
       }
       if (updateVolumeRef.current) {
         cancelAnimationFrame(updateVolumeRef.current);
+      }
+      if (skipFeedbackResetRef.current) {
+        clearTimeout(skipFeedbackResetRef.current);
+        skipFeedbackResetRef.current = null;
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1006,7 +1049,7 @@ const AnimatedVideoPlayer = (
           {Platform.OS === 'android' && activeAmbientConfig.enabled && !ambientDisabled && !ambientPip && sourceUri && (
             <Animated.View pointerEvents="none" style={[_styles.player.video, ambientZoomAnimatedStyle]}>
               <AmbientBackground key={String(sourceUri)} videoView={ambientView} bars={ambientBars}
-                paused={_paused || playbackSuspended || loading || buffering} intensity={activeAmbientConfig.intensity} spread={activeAmbientConfig.spread} responseMs={activeAmbientConfig.responseMs} />
+                paused={_paused || playbackSuspended || loading || buffering || adaptivePauseAmbient} intensity={activeAmbientConfig.intensity} spread={activeAmbientConfig.spread} responseMs={activeAmbientConfig.responseMs} minSampleIntervalMs={adaptiveAmbientMinMs} />
             </Animated.View>
           )}
         </Animated.View>
@@ -1069,7 +1112,17 @@ const AnimatedVideoPlayer = (
                   portrait={portrait}
                 />
                 {loading ? (
-                  <Loader color={seekColor} />
+                  imdbLogo || imdbTitle ? (
+                    <PlayerTitleLoader
+                      imdbLogo={imdbLogo}
+                      imdbTitle={imdbTitle}
+                      subtitle={title?.secondary}
+                      backdropUri={loadingBackdrop}
+                      sandColor={seekColor || '#FFFFFF'}
+                    />
+                  ) : (
+                    <Loader color={seekColor} />
+                  )
                 ) : (
                   <PlayPause
                     controlScale={controlScale}

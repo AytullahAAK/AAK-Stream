@@ -20,6 +20,7 @@ interface WatchListStore {
   /** Library categories, oldest first. Includes Watchlist unless deleted. */
   collections: LibraryCollection[];
   removeItem: (link: string) => void;
+  removeItems: (links: string[]) => void;
   addItem: (item: WatchList) => void;
   /** Replace the categories of a title. No categories removes the title. */
   setItemCollections: (item: WatchList, ids: string[]) => void;
@@ -44,6 +45,27 @@ const useWatchListStore = create<WatchListStore>()((set, get) => ({
     set({watchList: newWatchList});
     if (removed) {
       useFollowedShowsStore.getState().unfollowRemovedShows('library', [removed]);
+    }
+  },
+
+  removeItems: links => {
+    if (links.length === 0) return;
+    const remoteLinks: string[] = [];
+    for (const link of links) {
+      const id = localContentId(link);
+      if (id) {
+        useLocalContentStore.getState().hideFromLibrary(id);
+      } else {
+        remoteLinks.push(link);
+      }
+    }
+    if (remoteLinks.length === 0) return;
+    const targets = new Set(remoteLinks);
+    const removed = get().watchList.filter(item => targets.has(item.link));
+    const newWatchList = watchListStorage.removeManyFromWatchList(remoteLinks);
+    set({watchList: newWatchList});
+    if (removed.length > 0) {
+      useFollowedShowsStore.getState().unfollowRemovedShows('library', removed);
     }
   },
 
@@ -73,20 +95,15 @@ const useWatchListStore = create<WatchListStore>()((set, get) => ({
       if (!targets.has(item.link)) continue;
       useLocalContentStore.getState().setCollections(title.id, getItemCollectionIds(item, existingIds).filter(id => id !== collectionId));
     }
-    let watchList = watchListStorage.getWatchList();
-    const removed: WatchList[] = [];
-    for (const item of watchList) {
-      if (!targets.has(item.link)) {
-        continue;
-      }
-      const ids = getItemCollectionIds(item, existingIds).filter(
-        id => id !== collectionId,
-      );
-      watchList = watchListStorage.setItemCollections(item, ids);
-      if (ids.length === 0) removed.push(item);
-    }
+    const {watchList, removed} = watchListStorage.removeManyFromCollection(
+      targets,
+      collectionId,
+      existingIds,
+    );
     set({watchList});
-    useFollowedShowsStore.getState().unfollowRemovedShows('library', removed);
+    if (removed.length > 0) {
+      useFollowedShowsStore.getState().unfollowRemovedShows('library', removed);
+    }
   },
 
   createCollection: draft => {

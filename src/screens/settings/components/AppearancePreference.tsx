@@ -1,28 +1,42 @@
 import {SettingsSearchAnchor} from '../../../components/ui/SettingsSearchTarget';
-import React, {useState} from 'react';
-import {Platform, ToastAndroid, useColorScheme, View} from 'react-native';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {
+  Pressable,
+  StyleSheet,
+  TextInput,
+  useColorScheme,
+  View,
+} from 'react-native';
+import LinearGradient from 'react-native-linear-gradient';
 import {isDynamicColorAvailable} from '@expo/ui/jetpack-compose';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import useThemeStore, {type ThemeMode} from '../../../lib/zustand/themeStore';
-import {M3_SEEDS} from '../../../theme/seeds';
+import {
+  DEFAULT_SEED,
+  enforceMatteHex,
+  hexToHsl,
+  hslToMatteHex,
+  type MatteHsl,
+} from '../../../theme/seeds';
 import {useM3Colors} from '../../../theme/M3PaletteContext';
-import {getThemeFromColors} from '../../../theme/tokens';
+import {isColorDark} from '../../../theme/tokens';
 import AppText from '../../../components/ui/Text';
 import Surface from '../../../components/ui/Surface';
 import SettingsSwitchRow from '../../../components/ui/SettingsSwitchRow';
-import {setLauncherIcon, type LauncherIcon} from '../../../lib/launcherIcon';
 import {settingsStorage} from '../../../lib/storage';
 import {TVFocusable} from '../../../components/tv/TVFocusable';
-import {isTV} from '../../../lib/tv';
+import {FONT_FAMILIES} from '../../../theme/typography';
 
-const LAUNCHER_ICONS: Array<{id: LauncherIcon; label: string; color: string}> =
-  [
-    {id: 'white', label: 'Bone', color: '#F5F3EE'},
-    {id: 'tomato', label: 'Crimson', color: '#E5484D'},
-    {id: 'gray', label: 'Obsidian', color: '#8E96A8'},
-    {id: 'blue', label: 'Steel', color: '#4E92F9'},
-    {id: 'lavender', label: 'Twilight', color: '#B2A4D4'},
-  ];
+const SAT_MIN = 0.18;
+const SAT_MAX = 0.68;
+const LIGHT_MIN = 0.28;
+const LIGHT_MAX = 0.58;
+
+const MATTE_SPECTRUM_STOPS = [0, 60, 120, 180, 240, 300, 360].map(deg =>
+  hslToMatteHex(deg, 0.56, 0.45),
+);
+
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
 const THEME_MODE_OPTIONS: Array<{
   mode: ThemeMode;
@@ -32,20 +46,20 @@ const THEME_MODE_OPTIONS: Array<{
 }> = [
   {
     mode: 'system',
-    label: 'System Default',
-    subtitle: 'Follow device theme',
+    label: 'System default',
+    subtitle: 'Follow system',
     icon: 'cellphone-cog',
   },
   {
     mode: 'light',
-    label: 'Matte Light',
-    subtitle: 'Warm champagne ambient',
+    label: 'Light',
+    subtitle: 'Material Light',
     icon: 'white-balance-sunny',
   },
   {
     mode: 'dark',
-    label: 'Refined Dark',
-    subtitle: 'Obsidian ambient glow',
+    label: 'Dark',
+    subtitle: 'Material Dark',
     icon: 'weather-night',
   },
 ];
@@ -59,31 +73,128 @@ const AppearancePreference = () => {
   const setThemeMode = useThemeStore(state => state.setThemeMode);
   const systemScheme = useColorScheme();
   const colors = useM3Colors();
-  const {glass} = getThemeFromColors(colors);
-  const [launcherIcon, setSelectedLauncherIcon] = useState<LauncherIcon>(() =>
-    settingsStorage.getLauncherIcon(),
-  );
+  const isDark = isColorDark(colors?.background || colors?.surface);
+  const cardLevel = isDark ? 'low' : 'lowest';
   const [dynamicInfoAccentEnabled, setDynamicInfoAccentEnabled] = useState(() =>
     settingsStorage.isDynamicInfoAccentEnabled(),
   );
 
+  const normalizedStoredSeed = useMemo(() => enforceMatteHex(primary), [primary]);
+  const [draftHsl, setDraftHsl] = useState<MatteHsl>(() =>
+    hexToHsl(normalizedStoredSeed),
+  );
+  const [hexDraft, setHexDraft] = useState<string>(normalizedStoredSeed);
+  const [canvasSize, setCanvasSize] = useState({width: 260, height: 168});
+  const [hueWidth, setHueWidth] = useState(260);
+  const canvasOriginRef = useRef({x: 0, y: 0});
+  const hueOriginRef = useRef(0);
+  const latestHslRef = useRef(draftHsl);
+
+  useEffect(() => {
+    latestHslRef.current = draftHsl;
+  }, [draftHsl]);
+
+  useEffect(() => {
+    const synced = hexToHsl(normalizedStoredSeed);
+    setDraftHsl(synced);
+    setHexDraft(normalizedStoredSeed);
+  }, [normalizedStoredSeed]);
+
+  const draftHex = useMemo(
+    () => hslToMatteHex(draftHsl.h, draftHsl.s, draftHsl.l),
+    [draftHsl],
+  );
+
+  const commitMatteColor = useCallback(
+    (hsl: MatteHsl) => {
+      const matte = hslToMatteHex(hsl.h, hsl.s, hsl.l);
+      setHexDraft(matte);
+      setSource('custom');
+      setPrimary(matte);
+    },
+    [setPrimary, setSource],
+  );
+
+  const updateCanvasAt = useCallback(
+    (x: number, y: number, commit: boolean) => {
+      const rx = clamp01(x / Math.max(1, canvasSize.width));
+      const ry = clamp01(y / Math.max(1, canvasSize.height));
+      const next: MatteHsl = {
+        h: latestHslRef.current.h,
+        s: SAT_MIN + rx * (SAT_MAX - SAT_MIN),
+        l: LIGHT_MAX - ry * (LIGHT_MAX - LIGHT_MIN),
+      };
+      latestHslRef.current = next;
+      setDraftHsl(next);
+      setHexDraft(hslToMatteHex(next.h, next.s, next.l));
+      if (commit) {
+        commitMatteColor(next);
+      }
+    },
+    [canvasSize.height, canvasSize.width, commitMatteColor],
+  );
+
+  const updateHueAt = useCallback(
+    (x: number, commit: boolean) => {
+      const rx = clamp01(x / Math.max(1, hueWidth));
+      const next: MatteHsl = {
+        ...latestHslRef.current,
+        h: Math.round(rx * 359),
+      };
+      latestHslRef.current = next;
+      setDraftHsl(next);
+      setHexDraft(hslToMatteHex(next.h, next.s, next.l));
+      if (commit) {
+        commitMatteColor(next);
+      }
+    },
+    [commitMatteColor, hueWidth],
+  );
+
+  const handleHexChange = (text: string) => {
+    const formatted = text.startsWith('#') ? text : `#${text}`;
+    setHexDraft(formatted.toUpperCase());
+    const clean = formatted.replace('#', '');
+    if (/^[0-9a-f]{6}$/i.test(clean)) {
+      const matte = enforceMatteHex(`#${clean}`);
+      const next = hexToHsl(matte);
+      setDraftHsl(next);
+      setSource('custom');
+      setPrimary(matte);
+    }
+  };
+
+  const handleResetDefault = () => {
+    const next = hexToHsl(DEFAULT_SEED);
+    setDraftHsl(next);
+    setHexDraft(DEFAULT_SEED);
+    setSource('custom');
+    setPrimary(DEFAULT_SEED);
+  };
+
+  const satRatio = clamp01((draftHsl.s - SAT_MIN) / (SAT_MAX - SAT_MIN));
+  const lightRatio = clamp01((LIGHT_MAX - draftHsl.l) / (LIGHT_MAX - LIGHT_MIN));
+  const hueRatio = clamp01(draftHsl.h / 359);
+
   const wallpaperActive = source === 'wallpaper';
   const activeSystemHint =
     themeMode === 'system'
-      ? `Currently following Android (${systemScheme === 'light' ? 'Matte Light' : 'Refined Dark'} ambient)`
+      ? `Following Android (${systemScheme === 'light' ? 'Light' : 'Dark'})`
       : themeMode === 'light'
-        ? 'Warm champagne ivory with soft ambient illumination'
-        : 'Obsidian midnight slate with diffused ambient lighting';
+        ? 'Light Material 3 surfaces'
+        : 'Dark Material 3 surfaces';
 
   return (
     <View className="mb-6">
-      <AppText role="labelLarge" className="mb-3 text-m3-on-surface-variant">
+      <AppText
+        role="titleSmall"
+        style={{color: colors.primary, marginBottom: 8, paddingHorizontal: 8}}>
         Theme
       </AppText>
-      <Surface level="low" className="mb-6 overflow-hidden">
+      <Surface level={cardLevel} className="mb-6 overflow-hidden">
         <View className="p-4">
           <SettingsSearchAnchor label="Theme mode">
-            <AppText role="bodyLargeEmphasized" className="text-m3-on-surface">
+            <AppText role="bodyLarge" className="text-m3-on-surface">
               Theme mode
             </AppText>
           </SettingsSearchAnchor>
@@ -108,10 +219,10 @@ const AppearancePreference = () => {
                     backgroundColor: selected
                       ? colors.secondaryContainer
                       : colors.surfaceContainerHigh,
-                    borderColor: selected ? colors.primary : glass.border,
+                    borderColor: selected ? colors.primary : colors.outlineVariant,
                     borderRadius: 16,
                     borderWidth: selected ? 1.5 : 1,
-                    minHeight: 84,
+                    minHeight: 82,
                     justifyContent: 'center',
                     paddingHorizontal: 8,
                     paddingVertical: 12,
@@ -155,10 +266,12 @@ const AppearancePreference = () => {
         </View>
       </Surface>
 
-      <AppText role="labelLarge" className="mb-3 text-m3-on-surface-variant">
-        Accent & Icon
+      <AppText
+        role="titleSmall"
+        style={{color: colors.primary, marginBottom: 8, paddingHorizontal: 8}}>
+        Accent color
       </AppText>
-      <Surface level="low" className="overflow-hidden">
+      <Surface level={cardLevel} className="overflow-hidden">
         <TVFocusable
           testID="accent-source-wallpaper"
           disabled={!isDynamicColorAvailable}
@@ -206,120 +319,228 @@ const AppearancePreference = () => {
         <View className="h-px bg-m3-outline-variant" />
 
         <View className="p-4">
-          <SettingsSearchAnchor label="Accent color">
-            <AppText role="bodyLargeEmphasized" className="text-m3-on-surface">
-              Accent color
-            </AppText>
-          </SettingsSearchAnchor>
-          <AppText role="bodySmall" className="mt-1 text-m3-on-surface-variant">
-            Choose a curated accent for AAK Stream's palette
-          </AppText>
-          <View className="mt-4 flex-row flex-wrap gap-3">
-            {M3_SEEDS.map(seed => {
-              const isSelected =
-                source === 'custom' &&
-                primary.toLowerCase() === seed.color.toLowerCase();
-              return (
-                <TVFocusable
-                  key={seed.color}
-                  testID={`accent-seed-${seed.name}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${seed.name} accent color`}
-                  accessibilityState={{selected: isSelected}}
-                  borderRadius={18}
-                  onPress={() => {
-                    setSource('custom');
-                    setPrimary(seed.color);
-                  }}
-                  style={{
-                    backgroundColor: seed.color,
-                    borderColor: isSelected
-                      ? colors.onSurface
-                      : colors.outlineVariant,
-                    borderRadius: 18,
-                    borderWidth: isSelected ? 3 : 1,
-                    height: 52,
-                    width: 52,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}>
-                  <MaterialCommunityIcons
-                    name={isSelected ? 'check' : 'palette'}
-                    size={22}
-                    color={isSelected ? colors.scrim : '#17100F'}
-                  />
-                </TVFocusable>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+            }}>
+            <View style={{flex: 1}}>
+              <SettingsSearchAnchor label="Accent color">
+                <AppText role="bodyLargeEmphasized" className="text-m3-on-surface">
+                  Custom matte accent
+                </AppText>
+              </SettingsSearchAnchor>
+              <AppText role="bodySmall" className="mt-1 text-m3-on-surface-variant">
+                Drag anywhere to pick any matte color
+              </AppText>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Reset to default matte green"
+              onPress={handleResetDefault}
+              style={{
+                backgroundColor: colors.surfaceContainerHigh,
+                borderColor: colors.outlineVariant,
+                borderRadius: 999,
+                borderWidth: 1,
+                paddingHorizontal: 12,
+                paddingVertical: 7,
+              }}>
+              <AppText role="labelMedium" style={{color: colors.primary}}>
+                Default green
+              </AppText>
+            </Pressable>
+          </View>
+
+          {/* 2D Matte Richness / Tone Pad */}
+          <View
+            testID="matte-tone-canvas"
+            onLayout={e => {
+              const {width, height} = e.nativeEvent.layout;
+              if (width > 0 && height > 0) setCanvasSize({width, height});
+            }}
+            onStartShouldSetResponder={() => true}
+            onMoveShouldSetResponder={() => true}
+            onResponderTerminationRequest={() => false}
+            onResponderGrant={e => {
+              canvasOriginRef.current = {
+                x: e.nativeEvent.pageX - e.nativeEvent.locationX,
+                y: e.nativeEvent.pageY - e.nativeEvent.locationY,
+              };
+              updateCanvasAt(e.nativeEvent.locationX, e.nativeEvent.locationY, false);
+            }}
+            onResponderMove={e => {
+              updateCanvasAt(
+                e.nativeEvent.pageX - canvasOriginRef.current.x,
+                e.nativeEvent.pageY - canvasOriginRef.current.y,
+                false,
               );
-            })}
+            }}
+            onResponderRelease={e => {
+              updateCanvasAt(
+                e.nativeEvent.pageX - canvasOriginRef.current.x,
+                e.nativeEvent.pageY - canvasOriginRef.current.y,
+                true,
+              );
+            }}
+            style={{
+              borderColor: colors.outlineVariant,
+              borderRadius: 18,
+              borderWidth: 1,
+              height: 168,
+              marginTop: 14,
+              overflow: 'hidden',
+              width: '100%',
+            }}>
+            <LinearGradient
+              colors={[
+                hslToMatteHex(draftHsl.h, SAT_MIN, 0.45),
+                hslToMatteHex(draftHsl.h, SAT_MAX, 0.44),
+              ]}
+              start={{x: 0, y: 0.5}}
+              end={{x: 1, y: 0.5}}
+              style={StyleSheet.absoluteFill}
+            />
+            <LinearGradient
+              colors={[
+                'rgba(255, 255, 255, 0.24)',
+                'rgba(128, 128, 128, 0)',
+                'rgba(10, 12, 16, 0.36)',
+              ]}
+              locations={[0, 0.48, 1]}
+              style={StyleSheet.absoluteFill}
+            />
+            <View
+              pointerEvents="none"
+              style={{
+                backgroundColor: draftHex,
+                borderColor: '#FFFFFF',
+                borderRadius: 13,
+                borderWidth: 2.5,
+                height: 26,
+                left: Math.max(
+                  4,
+                  Math.min(clamp01(satRatio) * canvasSize.width - 13, canvasSize.width - 30),
+                ),
+                position: 'absolute',
+                top: Math.max(
+                  4,
+                  Math.min(clamp01(lightRatio) * canvasSize.height - 13, canvasSize.height - 30),
+                ),
+                width: 26,
+              }}
+            />
+          </View>
+
+          {/* Horizontal Matte Hue Spectrum */}
+          <View
+            testID="matte-hue-slider"
+            onLayout={e => {
+              const {width} = e.nativeEvent.layout;
+              if (width > 0) setHueWidth(width);
+            }}
+            onStartShouldSetResponder={() => true}
+            onMoveShouldSetResponder={() => true}
+            onResponderTerminationRequest={() => false}
+            onResponderGrant={e => {
+              hueOriginRef.current = e.nativeEvent.pageX - e.nativeEvent.locationX;
+              updateHueAt(e.nativeEvent.locationX, false);
+            }}
+            onResponderMove={e => {
+              updateHueAt(e.nativeEvent.pageX - hueOriginRef.current, false);
+            }}
+            onResponderRelease={e => {
+              updateHueAt(e.nativeEvent.pageX - hueOriginRef.current, true);
+            }}
+            style={{
+              borderColor: colors.outlineVariant,
+              borderRadius: 18,
+              borderWidth: 1,
+              height: 36,
+              justifyContent: 'center',
+              marginTop: 14,
+              overflow: 'hidden',
+              width: '100%',
+            }}>
+            <LinearGradient
+              colors={MATTE_SPECTRUM_STOPS}
+              start={{x: 0, y: 0.5}}
+              end={{x: 1, y: 0.5}}
+              style={StyleSheet.absoluteFill}
+            />
+            <View
+              pointerEvents="none"
+              style={{
+                backgroundColor: hslToMatteHex(draftHsl.h, 0.56, 0.45),
+                borderColor: '#FFFFFF',
+                borderRadius: 14,
+                borderWidth: 2.5,
+                height: 28,
+                left: Math.max(4, Math.min(hueRatio * hueWidth - 14, hueWidth - 32)),
+                position: 'absolute',
+                width: 28,
+              }}
+            />
+          </View>
+
+          {/* Active Matte Preview + Hex Input */}
+          <View
+            style={{
+              alignItems: 'center',
+              backgroundColor: colors.surfaceContainerHigh,
+              borderColor: colors.outlineVariant,
+              borderRadius: 16,
+              borderWidth: 1,
+              flexDirection: 'row',
+              gap: 12,
+              marginTop: 14,
+              paddingHorizontal: 12,
+              paddingVertical: 10,
+            }}>
+            <View
+              style={{
+                backgroundColor: draftHex,
+                borderColor: colors.outline,
+                borderRadius: 12,
+                borderWidth: 1,
+                height: 36,
+                width: 36,
+              }}
+            />
+            <View style={{flex: 1}}>
+              <AppText role="labelSmall" style={{color: colors.onSurfaceVariant}}>
+                Active matte hex
+              </AppText>
+              <TextInput
+                accessibilityLabel="Custom matte accent hex color"
+                autoCapitalize="characters"
+                autoCorrect={false}
+                maxLength={7}
+                onChangeText={handleHexChange}
+                placeholder={DEFAULT_SEED}
+                placeholderTextColor={colors.onSurfaceVariant}
+                style={{
+                  color: colors.onSurface,
+                  fontFamily: FONT_FAMILIES.brand,
+                  fontSize: 15,
+                  padding: 0,
+                }}
+                value={hexDraft}
+              />
+            </View>
+            <AppText
+              role="labelSmall"
+              style={{
+                color: source === 'custom' ? colors.primary : colors.onSurfaceVariant,
+              }}>
+              {source === 'custom' ? 'Matte active' : 'Wallpaper'}
+            </AppText>
           </View>
         </View>
 
         <View className="h-px bg-m3-outline-variant" />
-
-        {Platform.OS === 'android' ? (
-          <View className="p-4">
-            <SettingsSearchAnchor label="Launcher icon">
-              <AppText role="bodyLargeEmphasized" className="text-m3-on-surface">
-                Launcher icon
-              </AppText>
-            </SettingsSearchAnchor>
-            <AppText
-              role="bodySmall"
-              className="mt-1 text-m3-on-surface-variant">
-              {isTV
-                ? 'Choose the icon color shown on your home screen. It applies after you leave AAK Stream.'
-                : 'Choose the icon color shown on your home screen'}
-            </AppText>
-            <View className="mt-4 flex-row gap-3">
-              {LAUNCHER_ICONS.map(icon => {
-                const isSelected = launcherIcon === icon.id;
-                return (
-                  <TVFocusable
-                    key={icon.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${icon.label} launcher icon`}
-                    accessibilityState={{selected: isSelected}}
-                    borderRadius={18}
-                    onPress={async () => {
-                      try {
-                        await setLauncherIcon(icon.id);
-                        settingsStorage.setLauncherIcon(icon.id);
-                        setSelectedLauncherIcon(icon.id);
-                      } catch {
-                        ToastAndroid.show('Could not change the launcher icon', ToastAndroid.LONG);
-                      }
-                    }}
-                    style={{
-                      alignItems: 'center',
-                      backgroundColor: icon.color,
-                      borderColor: isSelected
-                        ? colors.onSurface
-                        : colors.outlineVariant,
-                      borderRadius: 18,
-                      borderWidth: isSelected ? 3 : 1,
-                      height: 52,
-                      justifyContent: 'center',
-                      width: 52,
-                    }}>
-                    <MaterialCommunityIcons
-                      name={isSelected ? 'check' : 'palette-outline'}
-                      size={22}
-                      color={
-                        isSelected
-                          ? icon.id === 'white'
-                            ? '#211F1E'
-                            : colors.scrim
-                          : icon.id === 'white'
-                            ? '#211F1E'
-                            : '#17100F'
-                      }
-                    />
-                  </TVFocusable>
-                );
-              })}
-            </View>
-          </View>
-        ) : null}
 
         <SettingsSwitchRow
           title="Dynamic info accent"

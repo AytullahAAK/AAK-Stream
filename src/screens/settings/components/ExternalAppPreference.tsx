@@ -1,4 +1,5 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import {useFocusEffect} from '@react-navigation/native';
 import React, {useCallback, useState} from 'react';
 import {Image, ScrollView, View} from 'react-native';
@@ -11,15 +12,24 @@ import {
 } from '../../../lib/externalApps';
 import {mainStorage} from '../../../lib/storage';
 import {useM3Colors} from '../../../theme/M3PaletteContext';
-import {TVFocusable} from '../../../components/tv';
 import AppText from '../../../components/ui/Text';
+import SettingsRow from '../../../components/ui/SettingsRow';
 import MaterialDialogSurface from '../../../components/ui/MaterialDialogSurface';
-export default function ExternalAppPreference({kind}: {kind: ExternalAppKind}) {
+import {TVFocusable} from '../../../components/tv';
+
+export default function ExternalAppPreference({
+  kind,
+  divider = true,
+}: {
+  kind: ExternalAppKind;
+  divider?: boolean;
+}) {
   const colors = useM3Colors();
   const [selected, setSelected] = useState(() => getExternalApp(kind));
   const [apps, setApps] = useState<ExternalApp[]>([]);
   const [visible, setVisible] = useState(false);
   const [error, setError] = useState('');
+
   useFocusEffect(
     useCallback(() => {
       const saved = getExternalApp(kind);
@@ -27,14 +37,11 @@ export default function ExternalAppPreference({kind}: {kind: ExternalAppKind}) {
       if (saved === 'ask') return;
 
       let active = true;
-      // Preferences can remount while the chosen package is still saved.
       void listExternalApps(kind)
         .then(installedApps => {
           if (active) setApps(installedApps);
         })
-        .catch(() => {
-          // Keep the last known app details if Android's lookup fails.
-        });
+        .catch(() => {});
 
       return () => {
         active = false;
@@ -43,16 +50,25 @@ export default function ExternalAppPreference({kind}: {kind: ExternalAppKind}) {
   );
 
   const label = kind === 'player' ? 'Preferred player app' : 'Preferred downloader app';
-  const choices = [
-    {packageName: 'ask', name: 'Ask every time'},
-    ...apps,
-  ];
+  const choices = [{packageName: 'ask', name: 'Ask every time'}, ...apps];
   const current = choices.find(app => app.packageName === selected);
+
   return (
     <>
-      <TVFocusable
-        accessibilityRole="button"
-        accessibilityLabel={label}
+      <SettingsRow
+        title={label}
+        description={current?.name || selected}
+        icon={kind === 'player' ? 'play-box-outline' : 'download-box-outline'}
+        divider={divider}
+        trailing={
+          current?.icon ? (
+            <Image
+              source={{uri: current.icon}}
+              resizeMethod="resize"
+              style={{width: 24, height: 24, borderRadius: 6}}
+            />
+          ) : undefined
+        }
         onPress={() => {
           setVisible(true);
           setError('');
@@ -60,76 +76,75 @@ export default function ExternalAppPreference({kind}: {kind: ExternalAppKind}) {
             .then(setApps)
             .catch(() => setError('Could not load installed apps.'));
         }}
-        borderRadius={16}
-        style={{padding: 16, gap: 6}}>
-        <AppText role="titleMedium" style={{color: colors.onSurface}}>
+      />
+      <MaterialDialogSurface visible={visible} onDismiss={() => setVisible(false)}>
+        <AppText role="headlineSmall" style={{color: colors.onSurface, marginBottom: 14}}>
           {label}
         </AppText>
-        <View style={{flexDirection: 'row', alignItems: 'center', gap: 12}}>
-          {current?.icon ? (
-            <Image
-              source={{uri: current.icon}}
-              style={{width: 28, height: 28}}
-            />
-          ) : selected === 'ask' ? (
-            <MaterialCommunityIcons name="apps" size={28} color={colors.onSurfaceVariant} />
-          ) : null}
-          <AppText style={{color: colors.onSurfaceVariant}}>
-            {current?.name || selected}
-          </AppText>
-        </View>
-      </TVFocusable>
-      <View style={{height: 1, backgroundColor: colors.outlineVariant, width: '100%'}} />
-      <MaterialDialogSurface
-        visible={visible}
-        onDismiss={() => setVisible(false)}>
-        <AppText
-          role="titleLarge"
-          style={{color: colors.onSurface, marginBottom: 16}}>
-          {label}
-        </AppText>
-        <ScrollView style={{maxHeight: 400}} contentContainerStyle={{gap: 4}}>
-          {choices.map(app => (
-            <TVFocusable
-              key={app.packageName}
-              accessibilityRole="radio"
-              accessibilityLabel={app.name}
-              accessibilityState={{checked: selected === app.packageName}}
-              hasTVPreferredFocus={selected === app.packageName}
-              onPress={() => {
-                mainStorage.setString(externalAppKey(kind), app.packageName);
-                setSelected(app.packageName);
-                setVisible(false);
-              }}
-              borderRadius={12}
-              style={{
-                minHeight: 56,
-                padding: 12,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 12,
-              }}>
-              {app.icon ? (
-                <Image
-                  source={{uri: app.icon}}
-                  style={{width: 32, height: 32}}
-                />
-              ) : (
-                <MaterialCommunityIcons name="apps" size={32} color={colors.onSurfaceVariant} />
-              )}
-              <AppText
+        <ScrollView style={{maxHeight: 380}} contentContainerStyle={{gap: 6}}>
+          {choices.map(app => {
+            const isSelected = selected === app.packageName;
+            return (
+              <TVFocusable
+                key={app.packageName}
+                accessibilityRole="radio"
+                accessibilityLabel={app.name}
+                accessibilityState={{checked: isSelected}}
+                hasTVPreferredFocus={isSelected}
+                onPress={() => {
+                  mainStorage.setString(externalAppKey(kind), app.packageName);
+                  setSelected(app.packageName);
+                  setVisible(false);
+                }}
+                borderRadius={14}
                 style={{
-                  color:
-                    selected === app.packageName
-                      ? colors.primary
-                      : colors.onSurface,
-                  flex: 1,
+                  minHeight: 52,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  borderRadius: 14,
+                  backgroundColor: isSelected
+                    ? colors.secondaryContainer
+                    : colors.surfaceContainer,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
                 }}>
-                {app.name}
-              </AppText>
-            </TVFocusable>
-          ))}
-          {!!error && <AppText style={{color: colors.error}}>{error}</AppText>}
+                <MaterialIcons
+                  name={isSelected ? 'radio-button-checked' : 'radio-button-unchecked'}
+                  size={20}
+                  color={isSelected ? colors.primary : colors.onSurfaceVariant}
+                />
+                {app.icon ? (
+                  <Image
+                    source={{uri: app.icon}}
+                    resizeMethod="resize"
+                    style={{width: 28, height: 28, borderRadius: 6}}
+                  />
+                ) : (
+                  <MaterialCommunityIcons
+                    name="apps"
+                    size={24}
+                    color={colors.onSurfaceVariant}
+                  />
+                )}
+                <AppText
+                  role={isSelected ? 'titleMedium' : 'bodyLarge'}
+                  style={{
+                    color: isSelected
+                      ? colors.onSecondaryContainer
+                      : colors.onSurface,
+                    flex: 1,
+                  }}>
+                  {app.name}
+                </AppText>
+              </TVFocusable>
+            );
+          })}
+          {!!error && (
+            <AppText role="bodySmall" style={{color: colors.error, marginTop: 4}}>
+              {error}
+            </AppText>
+          )}
         </ScrollView>
       </MaterialDialogSurface>
     </>

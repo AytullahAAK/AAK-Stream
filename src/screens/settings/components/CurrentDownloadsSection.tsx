@@ -1,5 +1,5 @@
 import React from 'react';
-import {Text, View} from 'react-native';
+import {View} from 'react-native';
 import {
   cancelDownload,
   pauseDownload,
@@ -12,6 +12,7 @@ import useDownloadsStore, {
 } from '../../../lib/zustand/downloadsStore';
 import {useShallow} from 'zustand/react/shallow';
 import {useM3Colors} from '../../../theme/M3PaletteContext';
+import AppText from '../../../components/ui/Text';
 import CurrentDownloadRow from './CurrentDownloadRow';
 
 const CurrentDownloadsSection = ({
@@ -34,22 +35,22 @@ const CurrentDownloadsSection = ({
   return (
     <View className="mb-5">
       <View className="mb-3 flex-row items-center justify-between">
-        <Text
-          className="text-xl font-bold"
+        <AppText
+          role="titleLargeEmphasized"
           style={{color: colors.onBackground}}>
           Current Downloads
-        </Text>
+        </AppText>
         <View
           className="min-w-8 items-center px-2 py-1"
           style={{
             backgroundColor: colors.secondaryContainer,
             borderRadius: 12,
           }}>
-          <Text
-            className="text-xs font-bold"
+          <AppText
+            role="labelSmallEmphasized"
             style={{color: colors.onSecondaryContainer}}>
             {downloads.length}
-          </Text>
+          </AppText>
         </View>
       </View>
       {downloads.map((item, index) => (

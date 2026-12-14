@@ -215,8 +215,21 @@ describe('settings defaults', () => {
     expect(settingsStorage.getPlayerControlLayout()).toEqual(layout);
     mockStringValues.set(SettingsKeys.PLAYER_CONTROL_LAYOUT, '{broken');
     expect(settingsStorage.getPlayerControlLayout().top).toEqual(['lock', 'episodes', 'settings']);
-    expect(settingsStorage.getForwardBufferMB()).toBe(96);
-    expect(settingsStorage.getBackBufferMB()).toBe(16);
+    expect(settingsStorage.getForwardBufferMB()).toBe(512);
+    expect(settingsStorage.getBackBufferMB()).toBe(64);
+    expect(settingsStorage.isFullMovieBufferEnabled()).toBe(true);
+    expect(settingsStorage.getPreBufferLimitMB()).toBe(512);
+    expect(settingsStorage.getEffectiveBufferLimitBytes()).toBe(0);
+
+    settingsStorage.setFullMovieBufferEnabled(false);
+    settingsStorage.setPreBufferLimitMB(1024);
+    expect(settingsStorage.getEffectiveBufferLimitBytes()).toBe(1024 * 1024 * 1024);
+
+    settingsStorage.setPreBufferLimitMB(0);
+    expect(settingsStorage.getEffectiveBufferLimitBytes()).toBe(-1);
+
+    settingsStorage.setFullMovieBufferEnabled(true);
+    expect(settingsStorage.getEffectiveBufferLimitBytes()).toBe(0);
   });
 
   it('remembers a playback speed from the picker list', () => {

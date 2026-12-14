@@ -1,11 +1,19 @@
-export type AccountAuthMode = 'guest' | 'demo_email' | 'demo_google';
+export type AccountAuthMode = 'guest' | 'offline_local' | 'online_cloud';
+
+export type AccountSyncStatus = 'none' | 'local_only' | 'pending_link' | 'synced';
 
 export type MembershipTier = 'free' | 'premium_monthly' | 'premium_annual';
 
 export type MembershipBillingStatus =
   | 'inactive'
   | 'coming_soon'
-  | 'demo_preview';
+  | 'active_verified';
+
+export type PaymentGatewayProvider =
+  | 'bkash'
+  | 'nagad'
+  | 'card'
+  | 'admin_grant';
 
 export interface AvatarPreset {
   id: string;
@@ -16,15 +24,33 @@ export interface AvatarPreset {
 }
 
 export interface UserProfile {
+  /** Equals `accountId` for registered offline/online accounts, or `'guest_local'` in Guest Mode. */
   id: string;
+  /** Unique, collision-resistant public Account ID (`AAK-XXXX-XXXX-XXXX`), or `null` in Guest Mode. */
+  accountId: string | null;
   authMode: AccountAuthMode;
   displayName: string;
   username: string;
   email: string;
   avatarPresetId: string;
   customAvatarUri?: string;
+  createdAtIso?: string;
+  lastLoginAtIso?: string;
   joinedLabel: string;
-  isDemoSession: boolean;
+  syncStatus: AccountSyncStatus;
+  /** `true` only when authenticated against the future AAK cloud server. */
+  isCloudBacked: boolean;
+}
+
+export interface SavedOfflineAccountSummary {
+  accountId: string;
+  displayName: string;
+  username: string;
+  email: string;
+  avatarPresetId: string;
+  customAvatarUri?: string;
+  createdAtIso?: string;
+  lastLoginAtIso?: string;
 }
 
 export interface MembershipState {
@@ -34,6 +60,8 @@ export interface MembershipState {
   renewalDateLabel: string;
   autoRenewEnabled: boolean;
   isEntitled: boolean;
+  paymentProvider?: PaymentGatewayProvider;
+  serverVerified: boolean;
 }
 
 export interface RegisteredDeviceRecord {
@@ -56,19 +84,18 @@ export interface PaymentHistoryItem {
   isPlaceholder: true;
 }
 
-export interface AccountServiceAdapter {
-  readonly mode: 'demo_local' | 'cloud';
-  signInWithEmail(email: string, _password: string): Promise<UserProfile>;
-  signInWithGoogle(): Promise<UserProfile>;
-  createAccount(
-    displayName: string,
-    email: string,
-    _password: string,
-  ): Promise<UserProfile>;
-  requestPasswordReset(email: string): Promise<{message: string}>;
-  updateProfile(
-    current: UserProfile,
-    patch: Partial<Pick<UserProfile, 'displayName' | 'username' | 'avatarPresetId' | 'customAvatarUri'>>,
-  ): Promise<UserProfile>;
-  signOut(): Promise<void>;
+export interface OfflineAccountCreateInput {
+  displayName: string;
+  username?: string;
+  email?: string;
+  password: string;
+  avatarPresetId?: string;
+}
+
+export interface AccountProfilePatch {
+  displayName?: string;
+  username?: string;
+  email?: string;
+  avatarPresetId?: string;
+  customAvatarUri?: string;
 }

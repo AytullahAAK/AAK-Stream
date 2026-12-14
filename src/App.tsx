@@ -7,6 +7,14 @@ import {
   flushInteractionCommits,
   scheduleWhenIdle,
 } from './lib/performance/idleWork';
+import {
+  getPlayerTransitionOptions,
+  getStackScreenOptions,
+  getTabTransitionAnimation,
+} from './lib/motion/motionSystem';
+import {FONT_FAMILIES} from './theme/typography';
+import {useFonts} from 'expo-font';
+import {useReducedMotion} from 'react-native-reanimated';
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import './global.css';
 import Home from './screens/home/Home';
@@ -24,7 +32,6 @@ import {
   NavigationContainer,
   createNavigationContainerRef,
 } from '@react-navigation/native';
-import {BlurTargetView} from 'expo-blur';
 import {
   createBottomTabNavigator,
   type BottomTabBarProps,
@@ -35,8 +42,6 @@ import 'react-native-reanimated';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import WebView from './screens/WebView';
 import SearchResults from './screens/SearchResults';
-// import DisableProviders from './screens/settings/DisableProviders';
-import About, {checkForUpdate} from './screens/settings/About';
 import {hideBootSplash, SPLASH_FALLBACK_HIDE_MS} from './lib/utils/bootSplash';
 import {SystemBars} from 'react-native-edge-to-edge';
 import {enableFreeze, enableScreens} from 'react-native-screens';
@@ -47,6 +52,7 @@ import Appearance from './screens/settings/Appearance';
 import DataManagement from './screens/settings/DataManagement';
 import FollowedShows from './screens/settings/FollowedShows';
 import DeviceActivationScreen from './screens/activation/DeviceActivationScreen';
+import MandatoryUpdateScreen from './screens/update/MandatoryUpdateScreen';
 import AccountAuthScreen from './screens/account/AccountAuthScreen';
 import AccountProfileScreen from './screens/account/AccountProfileScreen';
 import AccountManageScreen from './screens/account/AccountManageScreen';
@@ -54,10 +60,16 @@ import AAKPremiumScreen from './screens/account/AAKPremiumScreen';
 import MyDevicesScreen from './screens/account/MyDevicesScreen';
 import PrivacySecurityScreen from './screens/account/PrivacySecurityScreen';
 import {useActivationStore} from './lib/activation/deviceActivation';
+import {useAccountStore} from './lib/zustand/accountStore';
 import {M3ThemeProvider} from './theme/M3ThemeProvider';
 import {useAAKTheme, useM3Colors} from './theme/M3PaletteContext';
 import {AppState, Linking, LogBox, Platform, useWindowDimensions, View} from 'react-native';
+import {BlurTargetView} from 'expo-blur';
+import AmbientBackdrop from './components/AmbientBackdrop';
+import {scheduleStartupWarmup} from './lib/performance/startupWarmup';
+import {initAdaptivePerformanceMonitoring} from './lib/performance/adaptivePerformance';
 import {vegaCastService} from './lib/remote/vegaCastService';
+import {useRemoteStore} from './lib/remote/remoteStore';
 import {EpisodeLink, Stream} from './lib/providers/types';
 import {
   SafeAreaProvider,
@@ -69,14 +81,18 @@ import SubtitlePreference from './screens/settings/SubtitleSettings';
 import Extensions from './screens/settings/Extensions';
 import Constants from 'expo-constants';
 import {settingsStorage, migrateWatchProgressFromCacheStorage} from './lib/storage';
+import {isSafDownloadLocation} from './lib/downloadLocation';
 import {syncParallelStreaming} from './lib/parallelStreaming';
 import {updateProvidersService} from './lib/services/UpdateProviders';
 import {cleanupStaleUpdateApks} from './lib/services/apkVerification';
 import {
   checkForAppUpdate,
+  hasUnmetPersistedMandatoryUpdate,
+  hydrateUpdateEnforcementState,
   promptAvailableUpdateDialog,
+  recheckUpdateEnforcementOnResume,
 } from './lib/services/appUpdateService';
-import {checkStartupNotice} from './lib/services/startupNotice';
+import {useAppUpdateStore} from './lib/zustand/appUpdateStore';
 import {
   checkFollowedShowsIfDue,
   syncEpisodeCheckSchedule,
@@ -89,7 +105,7 @@ import notificationService from './lib/services/Notification';
 import WafWebViewDialog from './components/WafWebViewDialog';
 import VerificationConsentDialog from './components/VerificationConsentDialog';
 import ProviderSandboxHost from './components/ProviderSandboxHost';
-import AmbientBackdrop from './components/AmbientBackdrop';
+import About from './screens/settings/About';
 import {syncDohSettings} from './lib/services/dohService';
 import {syncWarpSettings} from './lib/services/warpService';
 import {syncByeDpiSettings} from './lib/services/byeDpiService';
@@ -111,12 +127,12 @@ import {
   publishSyncManifest,
   syncFromSharedFolder,
 } from './lib/sync/syncService';
-import StreamingTabBar from './components/navigation/StreamingTabBar';
 import {
-  createTabBarOverlayStore,
   TabBarOverlayOutlet,
   TabBarOverlayPublisher,
+  createTabBarOverlayStore,
 } from './components/navigation/TabBarOverlayHost';
+import StreamingTabBar from './components/navigation/StreamingTabBar';
 import {
   FloatingTabBarInsetContext,
   getGlassTabBarClearance,
@@ -125,6 +141,7 @@ import {
 import AppDialogHost from './components/AppDialogHost';
 import TitlePreviewHost from './components/TitlePreviewHost';
 import {RemoteVolumeToast} from './components/remote-player/RemoteVolumeToast';
+import {CastOverlayHost} from './components/remote-player/CastOverlayHost';
 import useTitlePreviewStore from './lib/zustand/titlePreviewStore';
 import {
   getAnalytics,
@@ -176,6 +193,8 @@ export type RootStackParamList = {
     file?: string;
     providerValue?: string;
     infoUrl?: string;
+    imdbId?: string;
+    imdbTitle?: string;
     alwaysCast?: boolean;
     // Plays first, before online servers load (an unfinished download).
     initialStream?: Stream;
@@ -203,7 +222,6 @@ export type WatchListStackParamList = {
 export type SettingsStackParamList = {
   Settings: undefined;
   Appearance: SettingsSearchParams;
-  DisableProviders: undefined;
   About: SettingsSearchParams;
   Preferences: SettingsSearchParams;
   PlayerSettings: SettingsSearchParams;
@@ -245,10 +263,23 @@ const WatchListStack = createNativeStackNavigator<WatchListStackParamList>();
 const DownloadsStack = createNativeStackNavigator<DownloadsStackParamList>();
 const SettingsStack = createNativeStackNavigator<SettingsStackParamList>();
 export const navigationRef = createNavigationContainerRef<RootStackParamList>();
+const hasMandatoryUpdateLock = (): boolean => {
+  const state = useAppUpdateStore.getState();
+  return Boolean(
+    state.mandatoryPolicy ||
+      state.availableUpdate?.isMandatory ||
+      hasUnmetPersistedMandatoryUpdate(),
+  );
+};
+
 let pendingVideo: VideoIntentPayload | undefined;
 const openVideoIntent = (payload: VideoIntentPayload): void => {
   if (!settingsStorage.isOpenVideosFromOtherAppsEnabled()) return;
-  if (!useActivationStore.getState().activated || !navigationRef.isReady()) {
+  if (
+    !useActivationStore.getState().activated ||
+    hasMandatoryUpdateLock() ||
+    !navigationRef.isReady()
+  ) {
     pendingVideo = payload;
     return;
   }
@@ -272,7 +303,11 @@ LogBox.ignoreLogs([
 ]);
 
 export const openDownloadsScreen = (): void => {
-  if (!useActivationStore.getState().activated || !navigationRef.isReady()) {
+  if (
+    !useActivationStore.getState().activated ||
+    hasMandatoryUpdateLock() ||
+    !navigationRef.isReady()
+  ) {
     pendingDownloadsNavigation = true;
     return;
   }
@@ -292,7 +327,11 @@ export const openInfoScreen = (params: {
   provider?: string;
   poster?: string;
 }): void => {
-  if (!useActivationStore.getState().activated || !navigationRef.isReady()) {
+  if (
+    !useActivationStore.getState().activated ||
+    hasMandatoryUpdateLock() ||
+    !navigationRef.isReady()
+  ) {
     pendingInfoNavigation = params;
     return;
   }
@@ -309,7 +348,11 @@ export const openInfoScreen = (params: {
 // Opens Extensions with the add source dialog prefilled. The user still
 // confirms there, so another app or web page cannot add a source silently.
 const openAddSourceScreen = (payload: SourceIntentPayload): void => {
-  if (!useActivationStore.getState().activated || !navigationRef.isReady()) {
+  if (
+    !useActivationStore.getState().activated ||
+    hasMandatoryUpdateLock() ||
+    !navigationRef.isReady()
+  ) {
     pendingAddSource = payload;
     return;
   }
@@ -325,44 +368,48 @@ const openAddSourceScreen = (payload: SourceIntentPayload): void => {
   });
 };
 
-const stackScreenOptions = {
-  headerShown: false,
-  animation: 'ios_from_right',
-  animationDuration: 200,
-  freezeOnBlur: true,
-} as const;
+const stackScreenOptions = getStackScreenOptions(false);
 
 const rootStackScreenOptions = {
   ...stackScreenOptions,
-  contentStyle: {backgroundColor: 'transparent'},
 } as const;
 
 const navigationFonts = {
   regular: {
-    fontFamily: 'Inter_400Regular',
+    fontFamily: FONT_FAMILIES.brand,
     fontWeight: '400',
   },
   medium: {
-    fontFamily: 'Inter_500Medium',
-    fontWeight: '500',
+    fontFamily: FONT_FAMILIES.brandBold,
+    fontWeight: '400',
   },
   bold: {
-    fontFamily: 'Inter_700Bold',
+    fontFamily: FONT_FAMILIES.brandBold,
     fontWeight: '700',
   },
   heavy: {
-    fontFamily: 'Inter_800ExtraBold',
-    fontWeight: '800',
+    fontFamily: FONT_FAMILIES.brandBold,
+    fontWeight: '700',
   },
 } as const;
 
-const playerScreenOptions = ({route}: {route: {params?: object}}) => {
+const playerScreenOptions = (
+  {route}: {route: {params?: object}},
+  reducedMotion = false,
+) => {
+  const params = route.params as any;
+  const forceLocal = Boolean(params?.forceLocal);
+  const hasConnectedCastDevice =
+    !isTV && Boolean(useRemoteStore.getState().connectedDevice);
   const isRemotePortrait =
     !isTV &&
-    (Boolean((route.params as any)?.alwaysCast) ||
+    !forceLocal &&
+    (hasConnectedCastDevice ||
+      Boolean(params?.alwaysCast) ||
       settingsStorage.isAlwaysCastMode());
   const autoRotate = !isTV && settingsStorage.isPlayerAutoRotateEnabled();
   return {
+    ...getPlayerTransitionOptions(reducedMotion),
     orientation: getPlayerOrientation({
       isTV,
       remote: isRemotePortrait,
@@ -468,7 +515,7 @@ function StackScreenAmbientLayout({
   routeName: string;
 }) {
   const colors = useM3Colors();
-  if (ROOT_TAB_ROUTES.has(routeName)) {
+  if (ROOT_TAB_ROUTES.has(routeName) || routeName === 'Info') {
     return <>{children}</>;
   }
   return (
@@ -480,6 +527,11 @@ function StackScreenAmbientLayout({
 }
 
 function HomeStackScreen() {
+  const reducedMotion = Boolean(useReducedMotion());
+  const screenOptions = useMemo(
+    () => getStackScreenOptions(reducedMotion),
+    [reducedMotion],
+  );
   const renderLayout = useCallback(
     ({children, route}: {children: React.ReactNode; route: {name: string}}) => (
       <StackScreenAmbientLayout routeName={route.name}>
@@ -492,7 +544,7 @@ function HomeStackScreen() {
     <HomeStack.Navigator
       screenListeners={navigationWorkListeners}
       screenLayout={renderLayout}
-      screenOptions={stackScreenOptions}>
+      screenOptions={screenOptions}>
       <HomeStack.Screen name="Home" component={Home} />
       <HomeStack.Screen name="Info" component={Info} />
       <HomeStack.Screen name="ContinueWatching" component={ContinueWatchingScreen} />
@@ -503,6 +555,11 @@ function HomeStackScreen() {
 }
 
 function SearchStackScreen() {
+  const reducedMotion = Boolean(useReducedMotion());
+  const screenOptions = useMemo(
+    () => getStackScreenOptions(reducedMotion),
+    [reducedMotion],
+  );
   const renderLayout = useCallback(
     ({children, route}: {children: React.ReactNode; route: {name: string}}) => (
       <StackScreenAmbientLayout routeName={route.name}>
@@ -515,7 +572,7 @@ function SearchStackScreen() {
     <SearchStack.Navigator
       screenListeners={navigationWorkListeners}
       screenLayout={renderLayout}
-      screenOptions={stackScreenOptions}>
+      screenOptions={screenOptions}>
       <SearchStack.Screen name="Search" component={Search} />
       <SearchStack.Screen name="ScrollList" component={ScrollList} />
       <SearchStack.Screen name="Info" component={Info} />
@@ -526,6 +583,11 @@ function SearchStackScreen() {
 }
 
 function WatchListStackScreen() {
+  const reducedMotion = Boolean(useReducedMotion());
+  const screenOptions = useMemo(
+    () => getStackScreenOptions(reducedMotion),
+    [reducedMotion],
+  );
   const renderLayout = useCallback(
     ({children, route}: {children: React.ReactNode; route: {name: string}}) => (
       <StackScreenAmbientLayout routeName={route.name}>
@@ -538,7 +600,7 @@ function WatchListStackScreen() {
     <WatchListStack.Navigator
       screenListeners={navigationWorkListeners}
       screenLayout={renderLayout}
-      screenOptions={stackScreenOptions}>
+      screenOptions={screenOptions}>
       <WatchListStack.Screen name="WatchList" component={Library} />
       <WatchListStack.Screen name="LocalContent" component={LocalContent} />
       <WatchListStack.Screen name="Info" component={Info} />
@@ -547,6 +609,11 @@ function WatchListStackScreen() {
 }
 
 function DownloadsStackScreen() {
+  const reducedMotion = Boolean(useReducedMotion());
+  const screenOptions = useMemo(
+    () => getStackScreenOptions(reducedMotion),
+    [reducedMotion],
+  );
   const renderLayout = useCallback(
     ({children, route}: {children: React.ReactNode; route: {name: string}}) => (
       <StackScreenAmbientLayout routeName={route.name}>
@@ -559,7 +626,7 @@ function DownloadsStackScreen() {
     <DownloadsStack.Navigator
       screenListeners={navigationWorkListeners}
       screenLayout={renderLayout}
-      screenOptions={stackScreenOptions}>
+      screenOptions={screenOptions}>
       <DownloadsStack.Screen name="Downloads" component={Downloads} />
       <DownloadsStack.Screen
         name="DownloadedDetails"
@@ -571,8 +638,13 @@ function DownloadsStackScreen() {
 }
 
 function SettingsStackScreen() {
-  const insets = useSafeAreaInsets();
   const colors = useM3Colors();
+  const insets = useSafeAreaInsets();
+  const reducedMotion = Boolean(useReducedMotion());
+  const screenOptions = useMemo(
+    () => getStackScreenOptions(reducedMotion),
+    [reducedMotion],
+  );
   const renderLayout = useCallback(
     ({children, route}: {children: React.ReactNode; route: {name: string}}) => {
       if (ROOT_TAB_ROUTES.has(route.name)) {
@@ -581,7 +653,7 @@ function SettingsStackScreen() {
       const needsTopPadding = route.name !== 'DownloadsStack' && route.name !== 'Info';
       return (
         <View style={{flex: 1, backgroundColor: colors.background}}>
-          <AmbientBackdrop />
+          {route.name !== 'Info' ? <AmbientBackdrop /> : null}
           <View style={{flex: 1, paddingTop: needsTopPadding && !isTV ? insets.top : 0}}>
             {children}
           </View>
@@ -595,16 +667,12 @@ function SettingsStackScreen() {
     <SettingsStack.Navigator
       screenListeners={navigationWorkListeners}
       screenLayout={renderLayout}
-      screenOptions={stackScreenOptions}>
+      screenOptions={screenOptions}>
       <SettingsStack.Screen name="Settings" component={Settings} />
       <SettingsStack.Screen
         name="Appearance"
         component={Appearance}
       />
-      {/* <SettingsStack.Screen
-        name="DisableProviders"
-        component={DisableProviders}
-      /> */}
       <SettingsStack.Screen
         name="About"
         component={About}
@@ -669,8 +737,7 @@ type TabScreenLayoutProps = Parameters<
 >[0];
 
 function TabStack() {
-  // Native tab retention can leave inactive Screen roots above Home on Android.
-  // Use the navigator's native detach policy until retention is touch-safe.
+  const colors = useM3Colors();
   const insets = useSafeAreaInsets();
   const {width: windowWidth, height: windowHeight} = useWindowDimensions();
   const isLargeScreen = isTV || Math.min(windowWidth, windowHeight) >= 600;
@@ -686,18 +753,7 @@ function TabStack() {
     !isLargeScreen && glassTabBar
       ? getGlassTabBarClearance(insets.bottom, showTabBarLabels)
       : 0;
-  const screenOptions = useMemo(
-    () => ({
-      animation: isTV ? ('shift' as const) : ('fade' as const),
-      popToTopOnBlur: false,
-      tabBarPosition: isLargeScreen ? ('left' as const) : ('bottom' as const),
-      headerShown: false,
-      freezeOnBlur: true,
-      tabBarHideOnKeyboard: true,
-      sceneStyle: {backgroundColor: 'transparent'},
-    }),
-    [isLargeScreen],
-  );
+  const reducedMotion = Boolean(useReducedMotion());
   const useAndroidBlurTarget = Platform.OS === 'android' && !isTV;
   const useGlassOverlay = !isLargeScreen && glassTabBar;
   const blurTargetRef = React.useRef<View>(null);
@@ -709,6 +765,19 @@ function TabStack() {
       setBlurTarget(blurTargetRef.current);
     }
   }, [useAndroidBlurTarget]);
+
+  const screenOptions = useMemo(
+    () => ({
+      animation: getTabTransitionAnimation(isTV, reducedMotion),
+      popToTopOnBlur: false,
+      tabBarPosition: isLargeScreen ? ('left' as const) : ('bottom' as const),
+      headerShown: false,
+      freezeOnBlur: true,
+      tabBarHideOnKeyboard: true,
+      sceneStyle: {backgroundColor: 'transparent'},
+    }),
+    [isLargeScreen, reducedMotion],
+  );
 
   const renderScreenLayout = useCallback(
     ({children, route, navigation}: TabScreenLayoutProps) => (
@@ -733,7 +802,9 @@ function TabStack() {
     [overlayStore, useAndroidBlurTarget, useGlassOverlay],
   );
 
-  const tabs = (
+  // Native tab retention can leave inactive Screen roots above Home on Android.
+  // Use the navigator's native detach policy until retention is touch-safe.
+  const navigatorNode = (
     <Tab.Navigator
       screenListeners={navigationWorkListeners}
       detachInactiveScreens
@@ -771,13 +842,19 @@ function TabStack() {
   );
 
   if (!useAndroidBlurTarget) {
-    return tabs;
+    return (
+      <View style={{flex: 1, backgroundColor: colors.background}}>
+        <AmbientBackdrop />
+        {navigatorNode}
+      </View>
+    );
   }
 
   return (
-    <View style={{flex: 1}}>
+    <View style={{flex: 1, backgroundColor: colors.background}}>
       <BlurTargetView ref={blurTargetRef} style={{flex: 1}}>
-        {tabs}
+        <AmbientBackdrop />
+        {navigatorNode}
       </BlurTargetView>
       {useGlassOverlay ? (
         <TabBarOverlayOutlet store={overlayStore} blurTarget={blurTarget} />
@@ -786,22 +863,138 @@ function TabStack() {
   );
 }
 
+function ThemedAppShell({
+  onReady,
+  onStateChange,
+  activated,
+  checkingActivation,
+  mandatoryUpdateRequired,
+  currentRouteName,
+}: {
+  onReady: () => void;
+  onStateChange: () => void;
+  activated: boolean;
+  checkingActivation: boolean;
+  mandatoryUpdateRequired: boolean;
+  currentRouteName?: string;
+}) {
+  const colors = useM3Colors();
+  const {isDark} = useAAKTheme();
+  const reducedMotion = Boolean(useReducedMotion());
+  const rootOptions = useMemo(
+    () => ({
+      ...getStackScreenOptions(reducedMotion),
+      contentStyle: {backgroundColor: colors.background},
+    }),
+    [colors.background, reducedMotion],
+  );
+  const resolvedPlayerOptions = useCallback(
+    (props: {route: {params?: object}}) => playerScreenOptions(props, reducedMotion),
+    [reducedMotion],
+  );
+  const dynamicNavigationTheme = useMemo(
+    () => ({
+      fonts: navigationFonts,
+      dark: isDark,
+      colors: {
+        background: colors.background,
+        card: colors.surfaceContainer,
+        primary: colors.primary,
+        text: colors.onSurface,
+        border: colors.outlineVariant,
+        notification: colors.primary,
+      },
+    }),
+    [colors.background, colors.onSurface, colors.outlineVariant, colors.primary, colors.surfaceContainer, isDark],
+  );
+
+  return (
+    <>
+      <SystemBars style={isDark ? 'light' : 'dark'} />
+      <AppDialogHost />
+      <GlobalErrorBoundary>
+        <QueryClientProvider client={queryClient}>
+          <GestureHandlerRootView
+            style={{flex: 1, backgroundColor: colors.background}}>
+            {checkingActivation ? null : !activated ? (
+              <DeviceActivationScreen />
+            ) : mandatoryUpdateRequired ? (
+              <MandatoryUpdateScreen />
+            ) : (
+              <>
+                <NavigationContainer
+                  ref={navigationRef}
+                  onReady={onReady}
+                  onStateChange={onStateChange}
+                  theme={dynamicNavigationTheme}>
+                  <Stack.Navigator
+                    screenListeners={navigationWorkListeners}
+                    screenOptions={rootOptions}>
+                    <Stack.Screen name="TabStack" component={TabStack} />
+                    <Stack.Screen
+                      name="Player"
+                      component={Player}
+                      options={resolvedPlayerOptions}
+                    />
+                  </Stack.Navigator>
+                </NavigationContainer>
+                {/* Global WAF / captcha solving dialog, triggered by providers via
+                  providerContext.openWebView */}
+                <VerificationConsentDialog />
+                <WafWebViewDialog />
+                <RemoteVolumeToast />
+                <CastOverlayHost
+                  currentRouteName={currentRouteName}
+                  navigationRef={navigationRef}
+                />
+                <TitlePreviewHost />
+                {/* Isolated realm that runs untrusted provider code. Must stay
+                  mounted for the app lifetime: every provider call is dispatched
+                  into it. */}
+                <ProviderSandboxHost />
+              </>
+            )}
+          </GestureHandlerRootView>
+        </QueryClientProvider>
+      </GlobalErrorBoundary>
+    </>
+  );
+}
+
 const App = () => {
+  const [, fontError] = useFonts({
+    [FONT_FAMILIES.brand]: require('../assets/fonts/ConcertOne-Regular.ttf'),
+  });
   const activated = useActivationStore(state => state.activated);
   const checkingActivation = useActivationStore(state => state.checking);
+  const storeMandatoryLock = useAppUpdateStore(state =>
+    Boolean(state.mandatoryPolicy || state.availableUpdate?.isMandatory),
+  );
+  const mandatoryUpdateRequired =
+    activated && (storeMandatoryLock || hasUnmetPersistedMandatoryUpdate());
+  const [currentRouteName, setCurrentRouteName] = useState<string | undefined>(
+    undefined,
+  );
+
+  useEffect(() => {
+    if (fontError) {
+      console.warn('Brand font load fallback active:', fontError.message);
+    }
+  }, [fontError]);
 
   useEffect(() => {
     useActivationStore.getState().refreshStatus().catch(() => {});
+    useAccountStore.getState().hydrateAccountSession().catch(() => {});
   }, []);
 
   useEffect(() => {
-    if (!checkingActivation && !activated) {
+    if (!checkingActivation && (!activated || mandatoryUpdateRequired)) {
       hideBootSplash({fade: true}).catch(() => {});
     }
-  }, [activated, checkingActivation]);
+  }, [activated, checkingActivation, mandatoryUpdateRequired]);
 
   useEffect(() => {
-    if (!activated) return;
+    if (!activated || mandatoryUpdateRequired) return;
     void Linking.getInitialURL().then(url => {
       if (url) vegaCastService.handleInvitation(url);
     });
@@ -809,7 +1002,7 @@ const App = () => {
       vegaCastService.handleInvitation(event.url);
     });
     return () => subscription.remove();
-  }, [activated]);
+  }, [activated, mandatoryUpdateRequired]);
   const [hasFirebase] = useState(
     () =>
       Boolean(Constants?.expoConfig?.extra?.hasFirebase) &&
@@ -836,7 +1029,7 @@ const App = () => {
 
   // Reconcile downloads once the store hydrates, then start shared folder sync.
   useEffect(() => {
-    if (!activated) return;
+    if (!activated || mandatoryUpdateRequired) return;
     let reconciled = false;
     const reconcile = () => {
       if (reconciled) {
@@ -853,7 +1046,7 @@ const App = () => {
       return;
     }
     return useDownloadsStore.persist.onFinishHydration(reconcile);
-  }, [activated]);
+  }, [activated, mandatoryUpdateRequired]);
 
   // One AppState listener and one timer. They were registered twice, so every
   // foreground, background and 30 s tick ran the sync twice.
@@ -880,7 +1073,13 @@ const App = () => {
       }
     });
     const interval = setInterval(() => {
-      if (AppState.currentState === 'active' && settingsStorage.isSyncEnabled()) {
+      const syncLocation = settingsStorage.getDownloadLocationConfig();
+      if (
+        AppState.currentState === 'active' &&
+        settingsStorage.isSyncEnabled() &&
+        syncLocation &&
+        isSafDownloadLocation(syncLocation)
+      ) {
         scheduleWhenIdle(() => syncFromSharedFolder());
       }
     }, 30000);
@@ -957,12 +1156,13 @@ const App = () => {
     };
   }, [hasFirebase]);
 
-  // Initialize update service
+  // Initialize update service & post-install catalog/poster disk cache warmer
   useEffect(() => {
-    if (!activated) return;
+    if (!activated || mandatoryUpdateRequired) return;
     // Start automatic update checking at app startup
     updateProvidersService.startAutomaticUpdateCheck();
     syncEpisodeCheckSchedule().catch(() => {});
+    const cancelWarmup = scheduleStartupWarmup();
     const cancelIdleCheck = scheduleWhenIdle(() => {
       checkFollowedShowsIfDue().catch(() => {});
     }, 1500);
@@ -974,11 +1174,12 @@ const App = () => {
 
     // Cleanup on unmount
     return () => {
+      cancelWarmup();
       cancelIdleCheck();
       appStateSub.remove();
       updateProvidersService.stopAutomaticUpdateCheck();
     };
-  }, [activated]);
+  }, [activated, mandatoryUpdateRequired]);
 
   // Initialize DNS over HTTPS, Cloudflare WARP & ByeDPI
   useEffect(() => {
@@ -993,23 +1194,65 @@ const App = () => {
     );
   }, []);
 
-  // Cleanup stale update APKs on startup and check GitHub Releases only after Device Activation.
+  // Immediately hydrate persisted mandatory update policy, re-check on foreground resume,
+  // and check GitHub Releases on startup only after Device Activation.
   useEffect(() => {
-    void checkForUpdate;
-    void checkStartupNotice;
     if (!activated) return;
-    return scheduleWhenIdle(() => {
-      cleanupStaleUpdateApks().catch(() => {});
+    hydrateUpdateEnforcementState();
+    void recheckUpdateEnforcementOnResume().catch(() => {});
+
+    const appStateSub = AppState.addEventListener('change', nextState => {
+      if (nextState === 'active') {
+        void recheckUpdateEnforcementOnResume()
+          .then(locked => {
+            const currentStatus = useAppUpdateStore.getState().status;
+            if (
+              currentStatus === 'downloading' ||
+              currentStatus === 'verifying' ||
+              (locked && currentStatus === 'ready_to_install')
+            ) {
+              return;
+            }
+            return checkForAppUpdate({force: false}).then(outcome => {
+              if (
+                outcome.status === 'available' &&
+                outcome.update &&
+                !outcome.update.isMandatory
+              ) {
+                promptAvailableUpdateDialog(outcome.update);
+              }
+            });
+          })
+          .catch(() => {});
+      }
+    });
+
+    const cancelIdleUpdateCheck = scheduleWhenIdle(() => {
+      recheckUpdateEnforcementOnResume()
+        .then(() =>
+          cleanupStaleUpdateApks(useAppUpdateStore.getState().downloadedApkPath),
+        )
+        .catch(() => {});
       checkForAppUpdate({force: false})
         .then(outcome => {
-          if (outcome.status === 'available' && outcome.update) {
+          if (
+            outcome.status === 'available' &&
+            outcome.update &&
+            !outcome.update.isMandatory
+          ) {
             promptAvailableUpdateDialog(outcome.update);
           }
         })
         .catch(() => {});
     }, 2800);
+
+    return () => {
+      cancelIdleUpdateCheck();
+      appStateSub.remove();
+    };
   }, [activated]);
 
+  useEffect(() => initAdaptivePerformanceMonitoring(), []);
   useEffect(() => subscribeSourceIntent(openAddSourceScreen), []);
   useEffect(() => subscribeVideoIntent(openVideoIntent), []);
   useEffect(() => {
@@ -1020,6 +1263,7 @@ const App = () => {
 
   const handleNavigationReady = useCallback(async () => {
     syncTabVisibility(navigationRef.getRootState());
+    setCurrentRouteName(navigationRef.getCurrentRoute()?.name);
     if (pendingDownloadsNavigation) {
       openDownloadsScreen();
     }
@@ -1046,88 +1290,12 @@ const App = () => {
 
   const handleNavigationStateChange = useCallback(async () => {
     syncTabVisibility(navigationRef.getRootState());
+    setCurrentRouteName(navigationRef.getCurrentRoute()?.name);
     useTitlePreviewStore.getState().dismissPreview();
     if (hasFirebase) {
       await logScreenView();
     }
   }, [hasFirebase]);
-
-function ThemedAppShell({
-  onReady,
-  onStateChange,
-  activated,
-  checkingActivation,
-}: {
-  onReady: () => void;
-  onStateChange: () => void;
-  activated: boolean;
-  checkingActivation: boolean;
-}) {
-  const colors = useM3Colors();
-  const {isDark} = useAAKTheme();
-  const dynamicNavigationTheme = useMemo(
-    () => ({
-      fonts: navigationFonts,
-      dark: isDark,
-      colors: {
-        background: 'transparent',
-        card: colors.surfaceContainer,
-        primary: colors.primary,
-        text: colors.onSurface,
-        border: colors.outlineVariant,
-        notification: colors.primary,
-      },
-    }),
-    [colors.onSurface, colors.outlineVariant, colors.primary, colors.surfaceContainer, isDark],
-  );
-
-  return (
-    <>
-      <SystemBars style={isDark ? 'light' : 'dark'} />
-      <AppDialogHost />
-      <GlobalErrorBoundary>
-        <QueryClientProvider client={queryClient}>
-          <GestureHandlerRootView
-            style={{flex: 1, backgroundColor: colors.background}}>
-            <AmbientBackdrop />
-            {checkingActivation ? null : !activated ? (
-              <DeviceActivationScreen />
-            ) : (
-              <>
-                <NavigationContainer
-                  ref={navigationRef}
-                  onReady={onReady}
-                  onStateChange={onStateChange}
-                  theme={dynamicNavigationTheme}>
-                  <Stack.Navigator
-                    screenListeners={navigationWorkListeners}
-                    screenOptions={rootStackScreenOptions}>
-                    <Stack.Screen name="TabStack" component={TabStack} />
-                    <Stack.Screen
-                      name="Player"
-                      component={Player}
-                      options={playerScreenOptions}
-                    />
-                  </Stack.Navigator>
-                </NavigationContainer>
-                {/* Global WAF / captcha solving dialog, triggered by providers via
-                  providerContext.openWebView */}
-                <VerificationConsentDialog />
-                <WafWebViewDialog />
-                <RemoteVolumeToast />
-                <TitlePreviewHost />
-                {/* Isolated realm that runs untrusted provider code. Must stay
-                  mounted for the app lifetime: every provider call is dispatched
-                  into it. */}
-                <ProviderSandboxHost />
-              </>
-            )}
-          </GestureHandlerRootView>
-        </QueryClientProvider>
-      </GlobalErrorBoundary>
-    </>
-  );
-}
 
   return (
     <SafeAreaProvider>
@@ -1135,6 +1303,8 @@ function ThemedAppShell({
         <ThemedAppShell
           activated={activated}
           checkingActivation={checkingActivation}
+          mandatoryUpdateRequired={mandatoryUpdateRequired}
+          currentRouteName={currentRouteName}
           onReady={handleNavigationReady}
           onStateChange={handleNavigationStateChange}
         />

@@ -6,6 +6,7 @@ import {
   extensionStorage,
   ProviderSource,
 } from '../../../lib/storage/extensionStorage';
+import {extensionManager} from '../../../lib/services/ExtensionManager';
 import {createProviderSource} from '../../../lib/utils/helpers';
 import {
   normalizeSourceToken,
@@ -116,26 +117,9 @@ const ProviderSourceManager = ({
 
   const handleConnectBuiltInZendaCross = async () => {
     setShowSourcePicker(false);
-    const builtIn =
-      (typeof createProviderSource === 'function'
-        ? createProviderSource('Zenda-Cross')
-        : undefined) || {
-        author: 'Zenda-Cross',
-        url: 'https://raw.githubusercontent.com/Zenda-Cross/vega-providers/refs/heads/main',
-        isDefault: true,
-      };
-    extensionStorage.addProviderSources(
-      zendaSource?.author || builtIn.author,
-      zendaSource?.url || builtIn.url,
-      zendaSource?.manifestUrl || builtIn.manifestUrl,
-    );
-    extensionStorage.setDefaultProviderSource(
-      zendaSource?.author || builtIn.author,
-    );
+    const active = extensionManager.ensureBuiltInZendaCrossSource(true);
     reloadSources();
-    await onSourceChanged(
-      extensionStorage.getProviderSource() || {...builtIn, isDefault: true},
-    );
+    await onSourceChanged(extensionStorage.getProviderSource() || active);
   };
 
   // token is undefined for a public source.

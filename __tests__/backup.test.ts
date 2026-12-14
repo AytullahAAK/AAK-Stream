@@ -318,10 +318,10 @@ describe('backup', () => {
     expect(mockValues.has('hapticFeedback')).toBe(false);
   });
 
-  it('rejects files that are not a Vega backup', () => {
-    expect(() => parseBackup('not json')).toThrow('not a Vega backup');
+  it('rejects files that are not an AAK Stream backup', () => {
+    expect(() => parseBackup('not json')).toThrow('not an AAK Stream backup');
     expect(() => parseBackup('{"app":"other","version":1}')).toThrow(
-      'not a Vega backup',
+      'not an AAK Stream backup',
     );
     expect(() =>
       parseBackup(JSON.stringify({app: 'vega', version: BACKUP_VERSION + 1})),

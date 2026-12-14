@@ -31,11 +31,11 @@ class TorrentModule(reactContext: ReactApplicationContext) : ReactContextBaseJav
             "udp://tracker.tiny-vps.com:6969/announce",
             "udp://tracker.openbittorrent.com:6969/announce"
         )
-        private var sessionManager: SessionManager? = null
-        private var streamServer: TorrentStreamServer? = null
-        private val torrentHandles = mutableMapOf<String, TorrentHandle>()
+        @Volatile private var sessionManager: SessionManager? = null
+        @Volatile private var streamServer: TorrentStreamServer? = null
+        private val torrentHandles = ConcurrentHashMap<String, TorrentHandle>()
         private val torrentSavePaths = ConcurrentHashMap<String, String>()
-        private val torrentOutputPaths = mutableMapOf<String, String>()
+        private val torrentOutputPaths = ConcurrentHashMap<String, String>()
     }
 
     override fun getName(): String = "TorrentModule"
@@ -65,6 +65,7 @@ class TorrentModule(reactContext: ReactApplicationContext) : ReactContextBaseJav
         }
     }
 
+    @Synchronized
     private fun ensureSession(): SessionManager {
         sessionManager?.let { if (it.isRunning) return it }
 
@@ -93,6 +94,7 @@ class TorrentModule(reactContext: ReactApplicationContext) : ReactContextBaseJav
         return sm
     }
 
+    @Synchronized
     private fun ensureServer(): TorrentStreamServer {
         streamServer?.let { return it }
         val server = TorrentStreamServer()
@@ -358,6 +360,20 @@ class TorrentModule(reactContext: ReactApplicationContext) : ReactContextBaseJav
     }
 
     @ReactMethod
+    fun setTorrentBufferPolicy(infoHash: String, fullDownload: Boolean, limitMB: Double) {
+        val cleanHash = infoHash.lowercase()
+        streamServer?.setFullDownload(cleanHash, fullDownload)
+        val limitBytes = if (!fullDownload && limitMB > 0) (limitMB * 1024.0 * 1024.0).toLong() else 0L
+        streamServer?.setReadaheadLimitBytes(cleanHash, limitBytes)
+        val sm = sessionManager ?: return
+        val th = try { sm.find(Sha1Hash.parseHex(cleanHash))?.takeIf { it.isValid } } catch (_: Exception) { null } ?: return
+        try {
+            if (fullDownload) th.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+            else th.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+        } catch (_: Exception) {}
+    }
+
+    @ReactMethod
     fun prepareVideoFile(
         infoHash: String,
         fileIndex: Int,
@@ -402,7 +418,11 @@ class TorrentModule(reactContext: ReactApplicationContext) : ReactContextBaseJav
                 val startupEndOffset = fileOffset + startupBytes - 1L
                 val startupEndPiece = (startupEndOffset / pieceLength).toInt()
 
-                th.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+                if (fullDownload) {
+                    th.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+                } else {
+                    th.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+                }
                 // The video file stays at normal priority: a file set to IGNORE has its
                 // pieces stored in libtorrent's part file, not the real file the stream
                 // server reads. Full download also skips the other files; limited download
@@ -423,11 +443,22 @@ class TorrentModule(reactContext: ReactApplicationContext) : ReactContextBaseJav
                 for (pieceIndex in startPiece..startupEndPiece) {
                     if (!th.havePiece(pieceIndex)) {
                         th.piecePriority(pieceIndex, Priority.TOP_PRIORITY)
-                        th.setPieceDeadline(pieceIndex, 1000 + (pieceIndex - startPiece) * 250)
+                        th.setPieceDeadline(pieceIndex, 1000 + (pieceIndex - startPiece) * 200)
                     }
                 }
 
                 val endPiece = ((fileOffset + fileSize - 1L) / pieceLength).toInt()
+                if (fullDownload) {
+                    // Queue sequential deadlines for the ahead window so Stremio-style full
+                    // buffering streams continuously from start through the end of the film.
+                    val initialSequentialEnd = minOf(endPiece, startupEndPiece + 64)
+                    for (pieceIndex in (startupEndPiece + 1)..initialSequentialEnd) {
+                        if (!th.havePiece(pieceIndex)) {
+                            th.piecePriority(pieceIndex, Priority.TOP_PRIORITY)
+                            th.setPieceDeadline(pieceIndex, 2000 + (pieceIndex - startupEndPiece) * 200)
+                        }
+                    }
+                }
                 val tailStartPiece = maxOf(
                     startupEndPiece + 1,
                     ((fileOffset + maxOf(0L, fileSize - STREAM_TAIL_BYTES)) / pieceLength).toInt()

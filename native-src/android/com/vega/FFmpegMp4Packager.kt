@@ -44,6 +44,12 @@ class FFmpegMp4Packager(
     private val audioInputUrl: String? = null,
     // Shifts the sound against the picture; positive plays it later.
     private val audioDelayMs: Int = 0,
+    // Extra software audio gain (1.0 = 100%, up to 2.0 = 200%).
+    private val volumeBoost: Double = 1.0,
+    // Optional 32-hex ClearKey AES key to decrypt CENC/MP4/HLS segments in-app.
+    private val decryptionKey: String? = null,
+    // 0L = unlimited full movie on disk (safe 512 MB disk reserve), > 0 = forward cap in bytes, < 0 = legacy ring.
+    private val preBufferLimitBytes: Long = 0L,
     private val onError: (String) -> Unit = {},
     private val onMediaReady: () -> Unit = {},
     private val diagnosticId: String = java.util.UUID.randomUUID().toString().take(8)
@@ -65,12 +71,33 @@ class FFmpegMp4Packager(
             )
             else -> null
         }
-        private const val RING_BYTES = 64L * 1024 * 1024
+
+        /** Combined audio filter applying sync delay and soft-limited software gain boost. */
+        fun audioFilter(delayMs: Int, volumeBoost: Double = 1.0): String? {
+            val filters = mutableListOf<String>()
+            audioDelayFilter(delayMs)?.let { filters.add(it) }
+            if (volumeBoost > 1.01) {
+                val clamped = volumeBoost.coerceIn(1.0, 2.0)
+                filters.add(String.format(java.util.Locale.US, "volume=%.2f:eval=once,alimiter=limit=0.95", clamped))
+            }
+            return if (filters.isEmpty()) null else filters.joinToString(",")
+        }
+        private const val RING_BYTES = 512L * 1024 * 1024
+        private const val FULL_MOVIE_RING_BYTES = 8L * 1024L * 1024L * 1024L
+        private const val MIN_FREE_DISK_BYTES = 512L * 1024L * 1024L
         private const val CHUNK = 64 * 1024
         // How far past the produced data a reconnect may ask and still wait for it.
-        private const val MAX_FORWARD_BYTES = 8L * 1024 * 1024
+        private const val MAX_FORWARD_BYTES = 32L * 1024 * 1024
         private const val IDLE_CLOSE_MS = 60_000L
     }
+
+    private val effectiveRingBytes: Long = when {
+        preBufferLimitBytes == 0L -> FULL_MOVIE_RING_BYTES
+        preBufferLimitBytes > 0L -> maxOf(64L * 1024L * 1024L, preBufferLimitBytes + 64L * 1024L * 1024L)
+        else -> RING_BYTES
+    }
+
+    fun getProducedBytes(): Long = outputs.maxOfOrNull { it.getWrittenBytes() } ?: 0L
 
     private val outputs = CopyOnWriteArrayList<LiveOutput>()
     @Volatile private var retired = false
@@ -128,6 +155,7 @@ class FFmpegMp4Packager(
         private var nextReaderId = 0
         private var written = 0L
         private var floor = 0L
+        private var maxReaderPos = 0L
         private var finished = false
         private var failure: java.io.IOException? = null
         private var failedAt = 0L
@@ -140,6 +168,7 @@ class FFmpegMp4Packager(
             Thread({ pump() }, "remux-pump").apply { isDaemon = true; start() }
         }
 
+        fun getWrittenBytes(): Long = synchronized(lock) { written }
         fun isClosed() = synchronized(lock) { closed }
         fun isFailed() = synchronized(lock) { finished && failure != null }
         fun recentFailure() = synchronized(lock) {
@@ -163,8 +192,12 @@ class FFmpegMp4Packager(
                 }
                 while (true) {
                     synchronized(lock) {
-                        while (!closed && !retiredOutput && written + CHUNK - floor > RING_BYTES) {
-                            if (readerPositions.isEmpty() &&
+                        while (!closed && !retiredOutput && (
+                            written + CHUNK - floor > effectiveRingBytes ||
+                            (preBufferLimitBytes > 0L && mediaReady && written - maxReaderPos >= preBufferLimitBytes) ||
+                            (preBufferLimitBytes == 0L && (file.parentFile?.usableSpace ?: Long.MAX_VALUE) < MIN_FREE_DISK_BYTES)
+                        )) {
+                            if (!mediaReady && readerPositions.isEmpty() &&
                                 System.currentTimeMillis() - idleSince > IDLE_CLOSE_MS
                             ) {
                                 VegaLog.i(TAG, "No reader for ${IDLE_CLOSE_MS / 1000}s; stopping remux at ${startSeconds}s")
@@ -211,8 +244,8 @@ class FFmpegMp4Packager(
         }
 
         private fun writeRing(position: Long, data: ByteArray, count: Int) {
-            val at = position % RING_BYTES
-            val first = minOf(count.toLong(), RING_BYTES - at).toInt()
+            val at = position % effectiveRingBytes
+            val first = minOf(count.toLong(), effectiveRingBytes - at).toInt()
             ring.seek(at)
             ring.write(data, 0, first)
             if (first < count) {
@@ -222,13 +255,21 @@ class FFmpegMp4Packager(
         }
 
         private fun updateFloorLocked() {
-            floor = readerPositions.values.minOrNull() ?: maxOf(floor, written - RING_BYTES)
+            val activeFloor = readerPositions.values.minOrNull()
+            floor = if (preBufferLimitBytes == 0L) {
+                // Preserve full movie on disk cleanly while storage reserve permits.
+                if ((file.parentFile?.usableSpace ?: Long.MAX_VALUE) < MIN_FREE_DISK_BYTES) {
+                    activeFloor ?: maxOf(floor, written - RING_BYTES)
+                } else 0L
+            } else {
+                activeFloor ?: maxOf(floor, written - effectiveRingBytes)
+            }
             if (readerPositions.isEmpty()) idleSince = System.currentTimeMillis()
             lock.notifyAll()
         }
 
         fun reader(offset: Long): InputStream? = synchronized(lock) {
-            if (closed || offset < written - RING_BYTES || offset > written + MAX_FORWARD_BYTES) return null
+            if (closed || offset < floor || offset < written - effectiveRingBytes || offset > written + MAX_FORWARD_BYTES) return null
             val id = nextReaderId++
             readerPositions[id] = offset
             updateFloorLocked()
@@ -254,14 +295,15 @@ class FFmpegMp4Packager(
                             failure?.let { throw it }
                             return -1
                         }
-                        if (position < written - RING_BYTES) {
+                        if (position < floor || position < written - effectiveRingBytes) {
                             throw java.io.IOException("Reader fell behind the remux buffer")
                         }
-                        val at = position % RING_BYTES
-                        val count = minOf(len.toLong(), written - position, RING_BYTES - at).toInt()
+                        val at = position % effectiveRingBytes
+                        val count = minOf(len.toLong(), written - position, effectiveRingBytes - at).toInt()
                         ring.seek(at)
                         ring.readFully(b, off, count)
                         position += count
+                        if (position > maxReaderPos) maxReaderPos = position
                         readerPositions[id] = position
                         updateFloorLocked()
                         return count
@@ -398,6 +440,10 @@ class FFmpegMp4Packager(
                 target.add("-extension_picky")
                 target.add("0")
             }
+            if (!decryptionKey.isNullOrBlank()) {
+                target.add("-decryption_key")
+                target.add(decryptionKey)
+            }
             target.add("-i")
             target.add(if (url.startsWith("content://")) {
                 FFmpegKitConfig.getSafParameterForRead(context, Uri.parse(url))
@@ -424,7 +470,7 @@ class FFmpegMp4Packager(
         // or DTS, and one output format keeps receivers predictable. 5.1 is downmixed.
         args.add("-map")
         args.add(if (audioInputUrl != null) "1:a:0" else "0:a:$audioTrackIndex?")
-        audioDelayFilter(audioDelayMs)?.let {
+        audioFilter(audioDelayMs, volumeBoost)?.let {
             args.add("-af")
             args.add(it)
         }
@@ -470,7 +516,7 @@ class FFmpegMp4Packager(
                 VegaLog.i(TAG, "Remux result id=$diagnosticId startSeconds=$startSeconds code=$returnCode appClosed=${closed.get()} retired=$retired mediaReady=$hasMedia outputTimeMs=${completedSession.lastReceivedStatistics?.time}")
                 // FFmpeg can recover from an EOF warning while probing the MKV tail.
                 // Judge truncation after processing ends, never while bytes still flow.
-                if (ReturnCode.isSuccess(returnCode) && RemuxCompletionPolicy.endedEarly(
+                if (durationSeconds > 0.0 && ReturnCode.isSuccess(returnCode) && RemuxCompletionPolicy.endedEarly(
                         prematureEndWarning.get(), (durationSeconds - startSeconds) * 1000.0,
                         completedSession.lastReceivedStatistics?.time)) {
                     failure.compareAndSet(null, "Video stream ended unexpectedly. Refresh the link or try another server.")

@@ -159,16 +159,18 @@ const TmdbApiKeyPreference = ({draft}: {draft?: {
               accessibilityRole="button"
               accessibilityLabel="Clear custom TMDB API key"
               disabled={!savedKey && !inputKey}
+              android_ripple={{color: 'rgba(128, 128, 128, 0.16)', borderless: false}}
               onPress={clearKey}
-              style={({pressed}) => ({
+              style={{
                 alignItems: 'center',
                 backgroundColor: colors.surfaceContainerHighest,
                 borderRadius: 16,
                 flex: 1,
                 height: 48,
                 justifyContent: 'center',
-                opacity: !savedKey && !inputKey ? 0.38 : pressed ? 0.72 : 1,
-              })}>
+                opacity: !savedKey && !inputKey ? 0.38 : 1,
+                overflow: 'hidden',
+              }}>
               <AppText
                 role="labelLargeEmphasized"
                 style={{color: colors.onSurface}}>
@@ -204,16 +206,18 @@ const TmdbApiKeyPreference = ({draft}: {draft?: {
               accessibilityRole="button"
               accessibilityLabel="Save custom TMDB API key"
               disabled={!canSave}
+              android_ripple={{color: 'rgba(255, 255, 255, 0.2)', borderless: false}}
               onPress={() => saveKey()}
-              style={({pressed}) => ({
+              style={{
                 alignItems: 'center',
                 backgroundColor: colors.primary,
                 borderRadius: 16,
                 flex: 1,
                 height: 48,
                 justifyContent: 'center',
-                opacity: !canSave ? 0.38 : pressed ? 0.72 : 1,
-              })}>
+                opacity: !canSave ? 0.38 : 1,
+                overflow: 'hidden',
+              }}>
               <AppText
                 role="labelLargeEmphasized"
                 style={{color: colors.onPrimary}}>

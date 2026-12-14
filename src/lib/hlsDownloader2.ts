@@ -655,8 +655,12 @@ export const hlsDownloader2 = async ({
       videoPlaylist,
       ...(audioPlaylist ? [audioPlaylist] : []),
     ];
-    for (const file of intermediateFiles) {
-      await RNFS.unlink(file).catch(() => undefined);
+    for (let i = 0; i < intermediateFiles.length; i += 24) {
+      await Promise.all(
+        intermediateFiles.slice(i, i + 24).map(file =>
+          RNFS.unlink(file).catch(() => undefined),
+        ),
+      );
     }
 
     if (await RNFS.exists(path)) {

@@ -1,5 +1,5 @@
 import {NavigationRouteContext} from '@react-navigation/native';
-import React, {createContext, useCallback, useContext, useEffect, useRef, useState} from 'react';
+import React, {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
 import {Animated, ScrollView, StyleSheet, View} from 'react-native';
 import {useM3Colors} from '../../theme/M3PaletteContext';
 
@@ -32,10 +32,15 @@ export function SettingsSearchScrollView({children, searchFallback, ...props}: S
     }, () => {});
   }, []);
 
+  const targetValue = useMemo(
+    () => (setting ? {setting, reveal} : null),
+    [reveal, setting],
+  );
+
   return (
     <ScrollView {...props} ref={scroll}>
-      {setting ? (
-        <TargetContext.Provider value={{setting, reveal}}>
+      {targetValue ? (
+        <TargetContext.Provider value={targetValue}>
           <View ref={content} collapsable={false}>{children}</View>
         </TargetContext.Provider>
       ) : children}

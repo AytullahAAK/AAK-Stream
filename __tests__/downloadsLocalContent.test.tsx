@@ -23,6 +23,14 @@ jest.mock(
   '@expo/vector-icons/MaterialCommunityIcons',
   () => 'MaterialCommunityIcons',
 );
+jest.mock('../src/components/BackToTopButton', () => ({
+  __esModule: true,
+  default: () => null,
+  useBackToTopControl: () => ({
+    showBackToTop: false,
+    handleBackToTopScroll: jest.fn(),
+  }),
+}));
 jest.mock('../src/theme/M3PaletteContext', () => ({
   useM3Colors: () => ({background: '#000', primary: '#abc'}),
 }));

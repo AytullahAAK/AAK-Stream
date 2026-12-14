@@ -2,7 +2,6 @@ import {normalizeContentTags} from '../lib/contentTags';
 import {fitArtworkSize} from '../lib/artworkLayout';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import {StatusBar} from 'expo-status-bar';
-import AmbientBackdrop from './AmbientBackdrop';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import {settingsStorage} from '../lib/storage';
 import {useIsFocused, useNavigation} from '@react-navigation/native';
@@ -20,22 +19,29 @@ import {
   AppState,
   Image,
   Modal,
+  Platform,
   Pressable,
-  TouchableOpacity,
+  StyleSheet,
   View,
   findNodeHandle,
   Keyboard,
 } from 'react-native';
 import {extractImageAccent} from '../lib/imageAccent';
-import LinearGradient from 'react-native-linear-gradient';
+import {scheduleWhenIdle} from '../lib/performance/idleWork';
+import {mixHex} from '../theme/seeds';
+import useAmbientStore from '../lib/zustand/ambientStore';
+import useThemeStore from '../lib/zustand/themeStore';
+import {useOverlayStore} from '../lib/zustand/overlayStore';
+import AmbientBackdrop from './AmbientBackdrop';
+import {SmoothCrossfadeGradient} from './ui/SmoothCrossfadeGradient';
 import {Gesture, GestureDetector} from 'react-native-gesture-handler';
 import Animated, {
-  FadeIn,
-  FadeInDown,
+  Easing,
   runOnJS,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
-  withSpring,
+  withTiming,
 } from 'react-native-reanimated';
 import {SafeAreaView, useSafeAreaInsets} from 'react-native-safe-area-context';
 import {HomeStackParamList} from '../App';
@@ -46,14 +52,26 @@ import {
 } from '../lib/hooks/useHomePageData';
 import {useBrowsingProvider} from '../lib/hooks/useVisibleProviders';
 import useHeroStore from '../lib/zustand/herostore';
-import useAmbientStore from '../lib/zustand/ambientStore';
 import useWatchListStore, {type WatchList} from '../lib/zustand/watchListStore';
 import useNavigationPreferencesStore from '../lib/zustand/navigationPreferencesStore';
 import LibraryCollectionDialog from './library/LibraryCollectionDialog';
 import {useM3Colors} from '../theme/M3PaletteContext';
-import {mixHex} from '../theme/seeds';
-import {getThemeFromColors} from '../theme/tokens';
+import {
+  getThemeFromColors,
+  resolveAmbientAtmosphere,
+  resolveAmbientSeamColor,
+  withHexAlpha,
+} from '../theme/tokens';
+import {FONT_FAMILIES} from '../theme/typography';
+import {
+  getAdaptiveHeroHeight,
+  getDeviceLayoutInfo,
+} from '../lib/layout/responsive';
 import AakBrandMark from './AakBrandMark';
+import {
+  LiquidGlassBackdrop,
+  getLiquidGlassBorderColor,
+} from './ui/LiquidGlassBackdrop';
 import {
   fetchIMDbSuggestions,
   type IMDbSuggestion,
@@ -72,37 +90,18 @@ interface HeroProps {
   isDrawerOpen: boolean;
   isAccountOpen?: boolean;
   isVisible?: boolean;
+  paused?: boolean;
   onOpenDrawer: () => void;
   onOpenAccount?: () => void;
 }
 
-const IMAGE_COLOR_FALLBACK = '#FFFFFF';
-
-const withHexAlpha = (hex: string, alpha: number): string => {
-  const clean = String(hex || '').trim().replace('#', '');
-  if (!/^[0-9a-f]{6}$/i.test(clean)) {
-    return `rgba(239, 233, 223, ${alpha})`;
-  }
-  const red = parseInt(clean.slice(0, 2), 16);
-  const green = parseInt(clean.slice(2, 4), 16);
-  const blue = parseInt(clean.slice(4, 6), 16);
-  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
-};
-
-const getReadableContentColor = (backgroundColor: string) => {
-  const hex = backgroundColor.replace('#', '').slice(0, 6);
-  if (hex.length !== 6) {
-    return '#211F1E';
-  }
-  const red = parseInt(hex.slice(0, 2), 16);
-  const green = parseInt(hex.slice(2, 4), 16);
-  const blue = parseInt(hex.slice(4, 6), 16);
-  return (red * 299 + green * 587 + blue * 114) / 1000 > 145
-    ? '#211F1E'
-    : '#FFFFFF';
-};
+interface HeroSlideVisual {
+  uri: string;
+  posterLike: boolean;
+}
 
 const DEFAULT_HERO_HEIGHT = 485;
+const HERO_GRADIENT_LOCATIONS = [0, 0.22, 0.50, 0.74, 0.90, 1];
 const HERO_CONTENT_BOTTOM = 26;
 const MIN_POSTER_HEIGHT = 118;
 
@@ -201,7 +200,7 @@ const HeroTopButton = React.forwardRef<
         accessibilityRole="button"
         disabled={disabled}
         onPress={onPress}
-        android_ripple={{color: 'rgba(244, 242, 237, 0.18)', borderless: false}}
+        android_ripple={{color: 'rgba(244, 242, 237, 0.08)', borderless: false}}
         style={{
           backgroundColor: filled ? glass.artworkPillFill : glass.artworkButtonFill,
           borderRadius: 22,
@@ -229,30 +228,27 @@ const Hero = memo(
     isDrawerOpen,
     isAccountOpen = false,
     isVisible = true,
+    paused = false,
     onOpenDrawer,
     onOpenAccount,
   }: HeroProps) => {
     const colors = useM3Colors();
-    const {isDark, glass} = getThemeFromColors(colors);
+    const {colorScheme, isDark, glass} = getThemeFromColors(colors);
+    const seed = useThemeStore(state =>
+      state.source === 'custom' ? state.primary : undefined,
+    );
     const ambientArtworkPrimary = useAmbientStore(state => state.artworkPrimary);
-    const heroBaseColor = isDark ? '#0F131C' : '#EFE9DF';
-    const safeHeroBase =
-      typeof colors.background === 'string' &&
-      /^#[0-9a-f]{6}$/i.test(colors.background)
-        ? colors.background
-        : heroBaseColor;
-    const heroFadeColor =
-      ambientArtworkPrimary && /^#[0-9a-f]{6}$/i.test(ambientArtworkPrimary)
-        ? mixHex(ambientArtworkPrimary, safeHeroBase, isDark ? 0.88 : 0.82)
-        : safeHeroBase;
+    const ambientArtworkSecondary = useAmbientStore(
+      state => state.artworkSecondary,
+    );
+    const dynamicAmbientEnabled = settingsStorage.isDynamicInfoAccentEnabled();
+    const reducedMotion = Boolean(useReducedMotion());
     const insets = useSafeAreaInsets();
     const [logoFailed, setLogoFailed] = useState(false);
     const [searchActive, setSearchActive] = useState(false);
     const [libraryItem, setLibraryItem] = useState<WatchList | null>(null);
     const [searchText, setSearchText] = useState('');
     const [suggestions, setSuggestions] = useState<IMDbSuggestion[]>([]);
-    const [searchButtonColor, setSearchButtonColor] = useState('#FFFFFF');
-    const [loadedImageUri, setLoadedImageUri] = useState('');
     const searchFieldRef = useRef<SearchFieldRef>(null);
     const hamburgerRef = useRef<View>(null);
     const searchRef = useRef<View>(null);
@@ -303,6 +299,13 @@ const Hero = memo(
 
     const provider = useBrowsingProvider();
     const heroes = useHeroStore(state => state.heroes);
+    const overlayPopupOpen = useOverlayStore(
+      state => state.isProviderPopupOpen,
+    );
+    const isHeroInViewport = useOverlayStore(
+      state => state.isHeroInViewport,
+    );
+    const effectiveDrawerOpen = isDrawerOpen || overlayPopupOpen;
     const isFocused = useIsFocused();
     const appActive = useAppActive();
     const {
@@ -313,43 +316,88 @@ const Hero = memo(
     } = useHeroRotation(
       heroes,
       provider.value,
-      searchActive || !!libraryItem || isDrawerOpen || !isVisible || !isFocused || !appActive,
+      searchActive ||
+        !!libraryItem ||
+        effectiveDrawerOpen ||
+        !isVisible ||
+        !isHeroInViewport ||
+        !isFocused ||
+        !appActive ||
+        paused,
     );
     const navigation =
       useNavigation<NativeStackNavigationProp<HomeStackParamList>>();
 
-    // Horizontal swipe changes the hero. The artwork follows the finger a
-    // little, then springs back while the next hero fades in.
+    // Horizontal swipe changes the hero smoothly via synchronized crossfade without spring bounce.
     const dragX = useSharedValue(0);
+    const outgoingFade = useSharedValue(0);
+    const slideFade = useSharedValue(1);
+    const slideShift = useSharedValue(0);
+    const contentOpacity = useSharedValue(1);
+    const pendingDirectionRef = useRef<-1 | 0 | 1>(0);
+    const pendingCrossfadeUriRef = useRef<string | null>(null);
+    const crossfadeFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+      null,
+    );
+    const handleDirectionalStep = useCallback(
+      (direction: 1 | -1) => {
+        pendingDirectionRef.current = direction;
+        step(direction);
+      },
+      [step],
+    );
     const canSwipe = !isTV && readyLinks.length > 1;
     const swipeGesture = useMemo(
       () =>
         Gesture.Pan()
           .enabled(canSwipe)
-          .activeOffsetX([-15, 15])
+          .activeOffsetX([-14, 14])
           .failOffsetY([-12, 12])
           .onUpdate(event => {
-            dragX.set(event.translationX * 0.35);
+            dragX.set(event.translationX * 0.22);
           })
           .onEnd(event => {
             const passed =
-              Math.abs(event.translationX) > 60 ||
-              Math.abs(event.velocityX) > 600;
+              Math.abs(event.translationX) > 54 ||
+              Math.abs(event.velocityX) > 550;
             if (passed) {
-              runOnJS(step)(event.translationX < 0 ? 1 : -1);
+              runOnJS(handleDirectionalStep)(event.translationX < 0 ? 1 : -1);
             }
-            dragX.set(withSpring(0, {damping: 20, stiffness: 220}));
+            dragX.set(
+              withTiming(0, {
+                duration: reducedMotion ? 100 : 220,
+                easing: Easing.out(Easing.cubic),
+              }),
+            );
           })
           .onFinalize(() => {
             if (dragX.get() !== 0) {
-              dragX.set(withSpring(0, {damping: 20, stiffness: 220}));
+              dragX.set(
+                withTiming(0, {
+                  duration: reducedMotion ? 100 : 220,
+                  easing: Easing.out(Easing.cubic),
+                }),
+              );
             }
           }),
-      [canSwipe, dragX, step],
+      [canSwipe, dragX, handleDirectionalStep, reducedMotion],
     );
     const dragStyle = useAnimatedStyle(() => ({
-      opacity: 1 - Math.min(Math.abs(dragX.get()) / 300, 0.35),
+      opacity: 1 - Math.min(Math.abs(dragX.get()) / 380, 0.18),
       transform: [{translateX: dragX.get()}],
+    }));
+    const outgoingSlideStyle = useAnimatedStyle(() => ({
+      opacity: outgoingFade.get(),
+    }));
+    const incomingSlideStyle = useAnimatedStyle(() => ({
+      opacity: slideFade.get(),
+    }));
+    const posterIncomingStyle = useAnimatedStyle(() => ({
+      opacity: slideFade.get(),
+      transform: [{translateX: slideShift.get()}],
+    }));
+    const contentTransitionStyle = useAnimatedStyle(() => ({
+      opacity: contentOpacity.get(),
     }));
     const {data: heroData} = useHeroMetadata(
       hero?.link || '',
@@ -408,14 +456,176 @@ const Hero = memo(
     // to blurred.
     const {ready: artworkReady, posterLike, aspectRatio} = useArtworkShape(imageUri);
     const {width: viewportWidth, height: viewportHeight} = useWindowDimensions();
-    const heroHeight = isTV
-      ? 440
-      : viewportHeight > 0
-        ? Math.min(545, Math.max(465, Math.round(viewportHeight * 0.59)))
-        : DEFAULT_HERO_HEIGHT;
-    // The title block waits for the same measurement, so it appears once at
-    // its final size instead of shrinking when poster mode kicks in.
-    const textReady = !imageUri || artworkReady;
+    const {isTablet} = getDeviceLayoutInfo(viewportWidth, viewportHeight);
+    const heroHeight = getAdaptiveHeroHeight(
+      viewportWidth,
+      viewportHeight,
+      isTV,
+      DEFAULT_HERO_HEIGHT,
+    );
+    const heroTextMaxWidth = Math.max(
+      220,
+      Math.min(isTablet ? 480 : 340, viewportWidth - 40),
+    );
+    const heroLogoWidth = Math.max(
+      180,
+      Math.min(posterLike ? 220 : isTablet ? 340 : 290, viewportWidth - 48),
+    );
+    // Keep the previous decoded slide mounted underneath while incoming art fades in.
+    const [activeSlide, setActiveSlide] = useState<HeroSlideVisual | null>(() =>
+      imageUri && artworkReady ? {uri: imageUri, posterLike} : null,
+    );
+    const [outgoingSlide, setOutgoingSlide] = useState<HeroSlideVisual | null>(
+      null,
+    );
+    const activeSlideRef = useRef<HeroSlideVisual | null>(activeSlide);
+
+    const heroSeamColor = useMemo(() => {
+      const atmosphere = resolveAmbientAtmosphere(
+        colorScheme,
+        seed,
+        dynamicAmbientEnabled ? ambientArtworkPrimary : undefined,
+        dynamicAmbientEnabled ? ambientArtworkSecondary : undefined,
+      );
+      const seamRatio =
+        viewportHeight > 0 ? Math.min(0.62, heroHeight / viewportHeight) : 0.48;
+      return resolveAmbientSeamColor(atmosphere, isDark, seamRatio);
+    }, [
+      colorScheme,
+      seed,
+      dynamicAmbientEnabled,
+      ambientArtworkPrimary,
+      ambientArtworkSecondary,
+      isDark,
+      heroHeight,
+      viewportHeight,
+    ]);
+    const heroGradientColors = useMemo(
+      () =>
+        isDark
+          ? [
+              'rgba(15, 19, 28, 0.44)',
+              withHexAlpha(heroSeamColor, 0.06),
+              withHexAlpha(heroSeamColor, 0.24),
+              withHexAlpha(heroSeamColor, 0.66),
+              withHexAlpha(heroSeamColor, 0.94),
+              heroSeamColor,
+            ]
+          : [
+              'rgba(22, 18, 15, 0.28)',
+              withHexAlpha(heroSeamColor, 0.04),
+              withHexAlpha(heroSeamColor, 0.22),
+              withHexAlpha(heroSeamColor, 0.68),
+              withHexAlpha(heroSeamColor, 0.95),
+              heroSeamColor,
+            ],
+      [heroSeamColor, isDark],
+    );
+
+    const triggerCrossfade = useCallback(
+      (uri: string) => {
+        if (pendingCrossfadeUriRef.current !== uri) {
+          return;
+        }
+        pendingCrossfadeUriRef.current = null;
+        if (crossfadeFallbackTimerRef.current) {
+          clearTimeout(crossfadeFallbackTimerRef.current);
+          crossfadeFallbackTimerRef.current = null;
+        }
+        const duration = reducedMotion ? 130 : 540;
+        outgoingFade.set(
+          withTiming(0, {duration, easing: Easing.inOut(Easing.cubic)}),
+        );
+        slideFade.set(
+          withTiming(
+            1,
+            {duration, easing: Easing.inOut(Easing.cubic)},
+            finished => {
+              if (finished) {
+                runOnJS(setOutgoingSlide)(null);
+              }
+            },
+          ),
+        );
+        slideShift.set(
+          withTiming(0, {duration, easing: Easing.out(Easing.cubic)}),
+        );
+        contentOpacity.set(0.15);
+        contentOpacity.set(
+          withTiming(1, {
+            duration: reducedMotion ? 110 : 420,
+            easing: Easing.out(Easing.cubic),
+          }),
+        );
+      },
+      [contentOpacity, outgoingFade, reducedMotion, slideFade, slideShift],
+    );
+
+    useEffect(() => {
+      return () => {
+        if (crossfadeFallbackTimerRef.current) {
+          clearTimeout(crossfadeFallbackTimerRef.current);
+        }
+      };
+    }, []);
+
+    useEffect(() => {
+      if (!heroes.length && !imageUri) {
+        pendingCrossfadeUriRef.current = null;
+        activeSlideRef.current = null;
+        setActiveSlide(null);
+        setOutgoingSlide(null);
+        outgoingFade.set(0);
+        slideFade.set(1);
+        return;
+      }
+      if (!imageUri || !artworkReady) {
+        return;
+      }
+      const prev = activeSlideRef.current;
+      if (prev && prev.uri === imageUri && prev.posterLike === posterLike) {
+        return;
+      }
+      const next: HeroSlideVisual = {uri: imageUri, posterLike};
+      if (prev && prev.uri !== imageUri) {
+        setOutgoingSlide(prev);
+        setActiveSlide(next);
+        activeSlideRef.current = next;
+        const dir = pendingDirectionRef.current;
+        pendingDirectionRef.current = 0;
+        if (crossfadeFallbackTimerRef.current) {
+          clearTimeout(crossfadeFallbackTimerRef.current);
+        }
+        outgoingFade.set(1);
+        slideFade.set(0);
+        slideShift.set(dir * 12);
+        pendingCrossfadeUriRef.current = imageUri;
+        // Start synchronized fade as soon as the new Image decodes (with short fallback).
+        crossfadeFallbackTimerRef.current = setTimeout(() => {
+          triggerCrossfade(imageUri);
+        }, 110);
+        return;
+      }
+      setActiveSlide(next);
+      activeSlideRef.current = next;
+      outgoingFade.set(0);
+      slideFade.set(1);
+      slideShift.set(0);
+      contentOpacity.set(1);
+    }, [
+      heroes.length,
+      imageUri,
+      artworkReady,
+      posterLike,
+      outgoingFade,
+      slideFade,
+      slideShift,
+      contentOpacity,
+      triggerCrossfade,
+    ]);
+
+    // The title block waits for the first measurement unless a slide is already shown.
+    const textReady = !imageUri || artworkReady || Boolean(activeSlide);
     // The poster fills the space between the top buttons and the title block.
     // It is left out when that space is too small to show it well.
     const [contentHeight, setContentHeight] = useState(0);
@@ -433,12 +643,55 @@ const Hero = memo(
       heroHeight - posterTop - posterBottom >= MIN_POSTER_HEIGHT;
 
     useEffect(() => {
-      setSearchButtonColor(IMAGE_COLOR_FALLBACK);
-    }, [hero?.link]);
-
-    useEffect(() => {
       setLogoFailed(false);
     }, [heroData?.logo]);
+
+    useEffect(() => {
+      if (
+        !dynamicAmbientEnabled ||
+        !imageUri ||
+        !isVisible ||
+        !isFocused ||
+        !appActive ||
+        effectiveDrawerOpen ||
+        isAccountOpen
+      ) {
+        return;
+      }
+      let cancelled = false;
+      const cancelIdle = scheduleWhenIdle(
+        () => {
+          extractImageAccent(imageUri, 'shared-image-accent-v3:' + imageUri).then(
+            rawAccent => {
+              if (cancelled || !rawAccent) return;
+              useAmbientStore
+                .getState()
+                .setAmbientArtwork(
+                  rawAccent,
+                  mixHex(rawAccent, isDark ? '#25213B' : '#FFFFFF', 0.35),
+                  hero?.link,
+                );
+            },
+          );
+        },
+        120,
+        false,
+      );
+      return () => {
+        cancelled = true;
+        cancelIdle();
+      };
+    }, [
+      appActive,
+      dynamicAmbientEnabled,
+      hero?.link,
+      imageUri,
+      isAccountOpen,
+      isDark,
+      effectiveDrawerOpen,
+      isFocused,
+      isVisible,
+    ]);
 
     useEffect(() => {
       if (!searchActive) {
@@ -525,42 +778,6 @@ const Hero = memo(
       };
     }, [searchText, searchActive]);
 
-    const updateSearchButtonColor = useCallback(
-      () => setLoadedImageUri(imageUri || ''),
-      [imageUri],
-    );
-    useEffect(() => {
-      if (
-        !isVisible ||
-        isDrawerOpen ||
-        !isFocused ||
-        !appActive ||
-        !imageUri ||
-        loadedImageUri !== imageUri
-      )
-        return;
-      let cancelled = false;
-      extractImageAccent(imageUri, 'shared-image-accent-v3:' + imageUri).then(
-        rawAccent => {
-          if (cancelled || !rawAccent) return;
-          useAmbientStore
-            .getState()
-            .setAmbientArtwork(rawAccent, mixHex(rawAccent, '#FFFFFF', 0.35), hero?.link);
-          setSearchButtonColor(mixHex(rawAccent, '#FFFFFF', 0.72));
-        },
-      );
-      return () => {
-        cancelled = true;
-      };
-    }, [
-      hero?.link,
-      imageUri,
-      loadedImageUri,
-      isVisible,
-      isDrawerOpen,
-      isFocused,
-      appActive,
-    ]);
     const genres = useMemo(
       // Poster mode keeps genres to one short row to leave the poster room.
       () =>
@@ -602,7 +819,7 @@ const Hero = memo(
     }, [hero, heroData, navigation, provider.value]);
 
     return (
-      <View style={{position: 'relative'}}>
+      <View style={{position: 'relative', overflow: 'visible'}}>
         <GestureDetector gesture={swipeGesture}>
           <View
             style={{
@@ -610,69 +827,103 @@ const Hero = memo(
               height: heroHeight,
               overflow: 'hidden',
             }}>
-            <Animated.View style={[{position: 'absolute', inset: 0}, dragStyle]}>
-              {!imageUri ? (
+            <View style={{position: 'absolute', inset: 0}}>
+              {!activeSlide ? (
                 <View
                   style={{
                     flex: 1,
-                    backgroundColor: colors.surfaceContainerHighest,
-                  }}
-                />
-              ) : !artworkReady ? (
-                <View
-                  style={{
-                    flex: 1,
-                    backgroundColor: colors.surfaceContainerHighest,
+                    backgroundColor: heroSeamColor,
                   }}
                 />
               ) : (
-                <Animated.Image
-                  key={imageUri}
-                  entering={FadeIn.duration(450)}
-                  source={imageSource}
-                  onLoad={updateSearchButtonColor}
-                  resizeMode="cover"
-                  resizeMethod="resize"
-                  // A tall cover crop otherwise retains full-HD landscape bitmaps.
-                  // Bound the phone background upload; the foreground stays sharp.
-                  // Supported by the native Image view; missing from this TV fork's TS props.
-                  {...{resizeMultiplier: isTV ? 1 : 0.5}}
-                  blurRadius={posterLike ? (isTV ? 22 : 10) : 0}
-                  style={{
-                    height: '100%',
-                    opacity: posterLike ? 0.72 : 1,
-                    width: '100%',
-                  }}
-                />
+                <>
+                  {outgoingSlide ? (
+                    <Animated.View
+                      style={[StyleSheet.absoluteFill, outgoingSlideStyle]}>
+                      <Image
+                        key={`out:${outgoingSlide.uri}`}
+                        source={{uri: outgoingSlide.uri}}
+                        resizeMode="cover"
+                        resizeMethod="resize"
+                        fadeDuration={0}
+                        {...{resizeMultiplier: isTV ? 1 : 0.5}}
+                        blurRadius={outgoingSlide.posterLike ? (isTV ? 20 : 12) : 0}
+                        style={{
+                          height: '100%',
+                          opacity: outgoingSlide.posterLike ? 0.68 : 1,
+                          width: '100%',
+                        }}
+                      />
+                    </Animated.View>
+                  ) : null}
+                  <Animated.View
+                    style={[StyleSheet.absoluteFill, incomingSlideStyle]}>
+                    <Image
+                      key={`in:${activeSlide.uri}`}
+                      source={{uri: activeSlide.uri}}
+                      onLoad={() => triggerCrossfade(activeSlide.uri)}
+                      onError={() => triggerCrossfade(activeSlide.uri)}
+                      resizeMode="cover"
+                      resizeMethod="resize"
+                      fadeDuration={0}
+                      {...{resizeMultiplier: isTV ? 1 : 0.5}}
+                      blurRadius={activeSlide.posterLike ? (isTV ? 20 : 12) : 0}
+                      style={{
+                        height: '100%',
+                        opacity: activeSlide.posterLike ? 0.68 : 1,
+                        width: '100%',
+                      }}
+                    />
+                  </Animated.View>
+                </>
               )}
-            </Animated.View>
+            </View>
 
-            {/* Vintage atmospheric & ambient dissolve gradient */}
-            <LinearGradient
-              colors={
-                isDark
-                  ? [
-                      'rgba(15, 19, 28, 0.54)',
-                      'rgba(15, 19, 28, 0.10)',
-                      'rgba(24, 21, 30, 0.40)',
-                      withHexAlpha(heroFadeColor, 0.78),
-                      withHexAlpha(heroFadeColor, 0.96),
-                      heroFadeColor,
-                    ]
-                  : [
-                      'rgba(22, 18, 15, 0.40)',
-                      'rgba(239, 233, 223, 0.04)',
-                      'rgba(232, 216, 196, 0.34)',
-                      withHexAlpha(heroFadeColor, 0.78),
-                      withHexAlpha(heroFadeColor, 0.96),
-                      heroFadeColor,
-                    ]
-              }
-              locations={[0, 0.24, 0.56, 0.79, 0.92, 1]}
+            {/* Smooth atmospheric dissolve gradient reaching 100% seam match at hero bottom */}
+            <SmoothCrossfadeGradient
+              colors={heroGradientColors}
+              locations={HERO_GRADIENT_LOCATIONS}
+              durationMs={1500}
               style={{position: 'absolute', inset: 0}}
             />
-          {showPoster ? (
-            // The sharp poster sits over its blurred copy, between the top
+          {outgoingSlide && outgoingSlide.posterLike && contentHeight > 0 && heroHeight - posterTop - posterBottom >= MIN_POSTER_HEIGHT ? (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                {
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  bottom: posterBottom,
+                  left: 0,
+                  position: 'absolute',
+                  right: 0,
+                  top: posterTop,
+                },
+                dragStyle,
+                outgoingSlideStyle,
+              ]}>
+              <View
+                style={{
+                  width: posterSize.width,
+                  height: posterSize.height,
+                  borderRadius: 20,
+                  borderWidth: 1,
+                  borderColor: colors.outlineVariant,
+                  backgroundColor: colors.surfaceContainer,
+                  overflow: 'hidden',
+                }}>
+                <Image
+                  source={{uri: outgoingSlide.uri}}
+                  resizeMode="contain"
+                  resizeMethod="resize"
+                  fadeDuration={0}
+                  style={{height: '100%', width: '100%'}}
+                />
+              </View>
+            </Animated.View>
+          ) : null}
+          {showPoster && activeSlide ? (
+            // The sharp poster sits over the dimmed copy, between the top
             // buttons and the title block, never behind the text.
             <Animated.View
               pointerEvents="none"
@@ -687,30 +938,26 @@ const Hero = memo(
                   top: posterTop,
                 },
                 dragStyle,
+                posterIncomingStyle,
               ]}>
-              <Animated.View
-                key={`poster-${imageUri}`}
-                entering={FadeIn.duration(450)}
+              <View
                 style={{
                   width: posterSize.width,
                   height: posterSize.height,
                   borderRadius: 20,
                   borderWidth: 1,
-                  borderColor: glass.artworkBorder,
-                  shadowColor: '#000000',
-                  shadowOffset: {width: 0, height: 10},
-                  shadowOpacity: isDark ? 0.45 : 0.24,
-                  shadowRadius: 20,
-                  elevation: 14,
+                  borderColor: colors.outlineVariant,
+                  backgroundColor: colors.surfaceContainer,
                   overflow: 'hidden',
                 }}>
                 <Image
-                  source={imageSource}
+                  source={{uri: activeSlide.uri}}
                   resizeMode="contain"
                   resizeMethod="resize"
+                  fadeDuration={0}
                   style={{height: '100%', width: '100%'}}
                 />
-              </Animated.View>
+              </View>
             </Animated.View>
           ) : null}
 
@@ -729,8 +976,8 @@ const Hero = memo(
             <AccountAvatarButton
               ref={hamburgerRef}
               onLayout={updateHamburgerNode}
-              disabled={isDrawerOpen || isAccountOpen}
-              hasTVPreferredFocus={isTV && !isDrawerOpen && !isAccountOpen}
+              disabled={effectiveDrawerOpen || isAccountOpen}
+              hasTVPreferredFocus={isTV && !effectiveDrawerOpen && !isAccountOpen}
               nextFocusRight={searchNode ?? undefined}
               nextFocusDown={watchNowNode ?? undefined}
               nextFocusUp={hamburgerNode ?? undefined}
@@ -766,12 +1013,12 @@ const Hero = memo(
                 </AppText>
               </TVFocusable>
             ) : (
-              <TouchableOpacity
-                activeOpacity={0.78}
+              <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Switch catalog source, current ${provider.display_name}`}
-                hitSlop={{top: 10, bottom: 10, left: 10, right: 10}}
+                hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
                 onPress={onOpenDrawer}
+                android_ripple={{color: 'rgba(255, 255, 255, 0.08)', borderless: false}}
                 style={{
                   alignItems: 'center',
                   backgroundColor: glass.artworkPillFill,
@@ -780,19 +1027,33 @@ const Hero = memo(
                   borderWidth: 1,
                   flexDirection: 'row',
                   gap: 6,
-                  maxWidth: viewportWidth - 144,
-                  paddingHorizontal: 11,
+                  maxWidth: Math.max(140, viewportWidth - insets.left - insets.right - 144),
+                  minHeight: 34,
+                  overflow: 'hidden',
+                  paddingHorizontal: 12,
                   paddingVertical: 5,
                 }}>
+                <View
+                  pointerEvents="none"
+                  style={{
+                    backgroundColor: 'rgba(255, 255, 255, 0.24)',
+                    height: StyleSheet.hairlineWidth,
+                    left: 12,
+                    position: 'absolute',
+                    right: 12,
+                    top: 0,
+                  }}
+                />
                 <AakBrandMark size="xs" showWordmark={false} />
                 <AppText
                   role="labelSmallEmphasized"
                   numberOfLines={1}
                   style={{
                     color: '#F4F2ED',
-                    fontSize: 10.5,
-                    fontWeight: '700',
-                    letterSpacing: 1.3,
+                    fontFamily: FONT_FAMILIES.brand,
+                    fontSize: 12,
+                    fontWeight: '400',
+                    letterSpacing: 1.2,
                   }}>
                   AAK STREAM
                 </AppText>
@@ -810,22 +1071,22 @@ const Hero = memo(
                       role="labelSmall"
                       numberOfLines={1}
                       style={{
-                        color: 'rgba(244, 242, 237, 0.86)',
+                        color: 'rgba(244, 242, 237, 0.88)',
                         flexShrink: 1,
                         fontSize: 10.5,
-                        fontWeight: '600',
+                        paddingRight: 1,
                       }}>
                       {provider.display_name}
                     </AppText>
                   </>
                 ) : null}
-              </TouchableOpacity>
+              </Pressable>
             )}
             <HeroTopButton
               ref={searchRef}
               onLayout={updateSearchNode}
               icon="magnify"
-              iconColor={searchButtonColor}
+              iconColor="#F4F2ED"
               label={`Search in ${provider.display_name}`}
               nextFocusLeft={hamburgerNode ?? undefined}
               nextFocusRight={searchNode ?? undefined}
@@ -836,25 +1097,21 @@ const Hero = memo(
           </TVFocusGuide>
 
           <Animated.View
-            entering={FadeInDown.delay(100)
-              .springify()
-              .damping(18)
-              .stiffness(180)}
             onLayout={event =>
               setContentHeight(event.nativeEvent.layout.height)
             }
-            style={{
-              alignItems: 'center',
-              bottom: HERO_CONTENT_BOTTOM,
-              left: 20,
-              position: 'absolute',
-              right: 20,
-            }}>
+            style={[
+              {
+                alignItems: 'center',
+                bottom: HERO_CONTENT_BOTTOM,
+                left: 20,
+                position: 'absolute',
+                right: 20,
+              },
+              contentTransitionStyle,
+            ]}>
             {textReady ? (
-              <Animated.View
-                key={hero?.link || 'empty'}
-                entering={FadeIn.duration(350)}
-                style={{alignItems: 'center', width: '100%'}}>
+              <View style={{alignItems: 'center', width: '100%'}}>
                 {(heroData?.title || hero?.title) ? (
                   <View
                     style={{
@@ -866,15 +1123,15 @@ const Hero = memo(
                     }}>
                     <View
                       style={{
-                        backgroundColor: isDark
-                          ? glass.pillFill
-                          : 'rgba(24, 26, 31, 0.08)',
-                        borderColor: glass.border,
+                        backgroundColor: 'transparent',
+                        borderColor: getLiquidGlassBorderColor(isDark),
                         borderRadius: 999,
-                        borderWidth: 1,
+                        borderWidth: StyleSheet.hairlineWidth,
+                        overflow: 'hidden',
                         paddingHorizontal: 9,
                         paddingVertical: 2.5,
                       }}>
+                      <LiquidGlassBackdrop variant="pill" isDark={isDark} topRimInset={8} />
                       <AppText
                         role="labelSmallEmphasized"
                         style={{
@@ -905,8 +1162,8 @@ const Hero = memo(
                           role="labelSmallEmphasized"
                           style={{
                             color: '#181A1F',
-                            fontSize: 10,
-                            fontWeight: '800',
+                            fontSize: 10.5,
+                            paddingHorizontal: 1,
                           }}>
                           {heroRating}
                         </AppText>
@@ -930,8 +1187,8 @@ const Hero = memo(
                     resizeMethod="resize"
                     style={
                       posterLike
-                        ? {height: 58, width: 220}
-                        : {height: 92, width: 290}
+                        ? {height: 58, width: heroLogoWidth}
+                        : {height: 92, width: heroLogoWidth}
                     }
                   />
                 ) : heroData?.title || hero?.title ? (
@@ -940,7 +1197,7 @@ const Hero = memo(
                     role={posterLike ? 'titleLargeEmphasized' : 'headlineLarge'}
                     style={{
                       color: colors.onBackground,
-                      maxWidth: 320,
+                      maxWidth: heroTextMaxWidth,
                       textAlign: 'center',
                     }}>
                     {heroData?.title || hero?.title}
@@ -954,7 +1211,7 @@ const Hero = memo(
                     style={{
                       color: colors.onSurfaceVariant,
                       marginTop: 6,
-                      maxWidth: 340,
+                      maxWidth: heroTextMaxWidth,
                       textAlign: 'center',
                     }}>
                     {heroBlurb}
@@ -974,15 +1231,15 @@ const Hero = memo(
                       <View
                         key={genre}
                         style={{
-                          backgroundColor: isDark
-                            ? glass.pillFill
-                            : 'rgba(250, 248, 244, 0.90)',
-                          borderColor: glass.border,
+                          backgroundColor: 'transparent',
+                          borderColor: getLiquidGlassBorderColor(isDark),
                           borderRadius: 999,
-                          borderWidth: 1,
-                          paddingHorizontal: posterLike ? 10 : 12,
-                          paddingVertical: posterLike ? 3 : 4.5,
+                          borderWidth: StyleSheet.hairlineWidth,
+                          overflow: 'hidden',
+                          paddingHorizontal: posterLike ? 12 : 14,
+                          paddingVertical: posterLike ? 3.5 : 4.5,
                         }}>
+                        <LiquidGlassBackdrop variant="pill" isDark={isDark} topRimInset={10} />
                         <AppText
                           role={
                             posterLike
@@ -996,7 +1253,7 @@ const Hero = memo(
                     ))}
                   </View>
                 ) : null}
-              </Animated.View>
+              </View>
             ) : null}
 
             <View
@@ -1012,12 +1269,8 @@ const Hero = memo(
                 ref={watchNowRef}
                 onLayout={updateWatchNowNode}
                 variant="filled"
-                containerColor={isDark ? searchButtonColor : colors.primary}
-                contentColor={
-                  isDark
-                    ? getReadableContentColor(searchButtonColor)
-                    : colors.onPrimary
-                }
+                containerColor={colors.primary}
+                contentColor={colors.onPrimary}
                 nextFocusUp={hamburgerNode ?? undefined}
                 onPress={openDetails}>
                 Watch now
@@ -1129,18 +1382,20 @@ const Hero = memo(
                   <Pressable
                     accessibilityLabel="Close search"
                     accessibilityRole="button"
+                    android_ripple={{color: 'rgba(128, 128, 128, 0.2)', borderless: true}}
                     onPress={() => {
                       setSearchActive(false);
                       setSearchText('');
                       setSuggestions([]);
                     }}
-                    style={({pressed}) => ({
+                    style={{
                       alignItems: 'center',
+                      borderRadius: 22,
                       height: 48,
                       justifyContent: 'center',
-                      opacity: pressed ? 0.62 : 1,
+                      overflow: 'hidden',
                       width: 44,
-                    })}>
+                    }}>
                     <MaterialCommunityIcons
                       name="arrow-left"
                       size={26}
@@ -1173,13 +1428,12 @@ const Hero = memo(
                       setSearchText('');
                       setSuggestions([]);
                     }}
-                    style={({pressed}) => ({
+                    style={{
                       alignItems: 'center',
                       height: 48,
                       justifyContent: 'center',
-                      opacity: pressed ? 0.62 : 1,
                       width: 36,
-                    })}>
+                    }}>
                     <MaterialCommunityIcons
                       name="close"
                       size={22}
@@ -1201,21 +1455,24 @@ const Hero = memo(
           </Modal>
         </View>
       </GestureDetector>
-      {/* Soft vintage ambient feather spilling smoothly below the hero banner */}
-      <LinearGradient
+      <SmoothCrossfadeGradient
         pointerEvents="none"
         colors={[
-          heroFadeColor,
-          withHexAlpha(heroFadeColor, 0.56),
-          withHexAlpha(heroFadeColor, 0),
+          withHexAlpha(heroSeamColor, 0),
+          withHexAlpha(heroSeamColor, 0.86),
+          heroSeamColor,
+          withHexAlpha(heroSeamColor, 0.62),
+          withHexAlpha(heroSeamColor, 0.20),
+          withHexAlpha(heroSeamColor, 0),
         ]}
-        locations={[0, 0.45, 1]}
+        locations={[0, 0.22, 0.36, 0.58, 0.80, 1]}
+        durationMs={1500}
         style={{
-          bottom: -52,
-          height: 54,
+          height: 88,
           left: 0,
           position: 'absolute',
           right: 0,
+          top: heroHeight - 28,
         }}
       />
     </View>

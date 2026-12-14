@@ -153,6 +153,56 @@ export class WatchListStorage {
   }
 
   /**
+   * Batch-remove items from the watchlist in a single storage write.
+   */
+  removeManyFromWatchList(links: Iterable<string>): WatchListItem[] {
+    const targets = new Set(links);
+    if (targets.size === 0) {
+      return this.getWatchList();
+    }
+    const newWatchList = this.getWatchList().filter(item => !targets.has(item.link));
+    mainStorage.setArray(WatchListKeys.WATCH_LIST, newWatchList);
+    return newWatchList;
+  }
+
+  /**
+   * Remove all target links from a single collection in one storage write.
+   */
+  removeManyFromCollection(
+    links: ReadonlySet<string>,
+    collectionId: string,
+    existingIds: ReadonlySet<string>,
+  ): {watchList: WatchListItem[]; removed: WatchListItem[]} {
+    const watchList = this.getWatchList();
+    const removed: WatchListItem[] = [];
+    const now = Date.now();
+    const nextList: WatchListItem[] = [];
+    let dirty = false;
+
+    for (const item of watchList) {
+      if (!links.has(item.link)) {
+        nextList.push(item);
+        continue;
+      }
+      const nextIds = getItemCollectionIds(item, existingIds).filter(
+        id => id !== collectionId,
+      );
+      dirty = true;
+      if (nextIds.length === 0) {
+        removed.push(item);
+      } else {
+        nextList.push({...item, collections: nextIds, updatedAt: now});
+      }
+    }
+
+    if (dirty) {
+      mainStorage.setArray(WatchListKeys.WATCH_LIST, nextList);
+      return {watchList: nextList, removed};
+    }
+    return {watchList, removed};
+  }
+
+  /**
    * Clear all items from the watchlist
    */
   clearWatchList(): WatchListItem[] {

@@ -72,7 +72,7 @@ const Appearance = ({navigation}: Props) => {
             </AppText>
           </View>
           <AppText role="bodyLarge" style={{color: colors.onSurfaceVariant}}>
-            Theme mode, accent colors, and launcher identity
+            Theme mode and custom matte accent color
           </AppText>
         </View>
         <AppearancePreference />

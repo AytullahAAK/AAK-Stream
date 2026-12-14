@@ -3,7 +3,7 @@ import type {SettingsStackParamList} from '../../App';
 type SearchEntry = {
   label: string;
   page: string;
-  route: Exclude<keyof SettingsStackParamList, 'DisableProviders' | 'Info'>;
+  route: Exclude<keyof SettingsStackParamList, 'Info'>;
   target?: string;
   keywords?: string;
   standalone?: boolean;
@@ -19,12 +19,12 @@ const entries: SearchEntry[] = [
   {label: 'My Devices', page: 'Account & Membership', route: 'MyDevices', keywords: 'devices activation hardware code request'},
   {label: 'Privacy & Security', page: 'Account & Membership', route: 'PrivacySecurity', keywords: 'activation keystore privacy security'},
   {label: 'Downloads', page: 'Downloads', route: 'DownloadsStack', keywords: 'offline saved videos'},
-  ...['Appearance', 'Theme mode', 'Matte Light', 'Refined Dark', 'System Default', 'Accent color', 'Dynamic info accent', 'Launcher icon'].map(
-    (label): SearchEntry => ({label, page: 'Appearance', route: 'Appearance', keywords: 'theme light dark system matte wallpaper color icon'}),
+  ...['Appearance', 'Theme mode', 'Light', 'Dark', 'System default', 'Wallpaper colors', 'Accent color', 'Dynamic info accent'].map(
+    (label): SearchEntry => ({label, page: 'Appearance', route: 'Appearance', keywords: 'theme light dark system wallpaper color matte'}),
   ),
   ...['Preferences', 'Auto update providers', 'Hide 18+ providers', 'Provider verification windows', 'Haptic feedback',
-    'Hold to preview', 'Hero Add to Library', 'Disable drawer', 'External downloader', 'Skip in-app webview', 'Excluded qualities',
-    'TMDB API key', 'Download location', 'Reset download location', 'Connections per download',
+    'Hold to preview', 'Hero Add to Library', 'External downloader', 'Preferred downloader app', 'Skip in-app webview', 'Usage and crash reports', 'Excluded qualities',
+    'TMDB API key', 'Download location', 'Reset download location', 'Concurrent Downloads', 'Connections per download',
     'Automatically try next server'].map(
     (label): SearchEntry => ({
       label,
@@ -38,10 +38,11 @@ const entries: SearchEntry[] = [
     }),
   ),
   {label: 'Only show preview while holding', page: 'Preferences', route: 'Preferences', keywords: 'preview hold release trailer gif video', phoneOnly: true},
-  ...['Player settings', 'Open videos from other apps', 'Playback speed', 'Ambient lighting',
-    'Ambient intensity', 'Ambient spread', 'Ambient responsiveness', 'External player',
-    'Notification media controls', 'Hide seek buttons', 'Seek interval', 'Auto play next episode',
+  ...['Player settings', 'Open videos from other apps', 'Playback speed', 'Default video fit', 'Ambient lighting',
+    'Ambient intensity', 'Ambient spread', 'Ambient responsiveness', 'External player', 'Preferred player app',
+    'Notification media controls', 'Seek interval', 'Auto play next episode',
     'Show remaining time', 'Swipe gestures', 'Volume boost', 'Download full torrent',
+    'Full movie pre-buffering', 'Movie pre-buffer limit',
     'Forward buffer', 'Back buffer', 'Faster playback on slow servers'].map(
     (label): SearchEntry => ({label, page: 'Player settings', route: 'PlayerSettings'}),
   ),
